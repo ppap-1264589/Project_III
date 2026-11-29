@@ -1,4 +1,5 @@
 import { escapeHtml, readResponse } from "./helpers.js";
+import { confirmDelete } from "./table-grid.js?v=delete-layout";
 
 const distributions = [
   ["same_session", "Cho phép cùng buổi (mặc định)"],
@@ -10,6 +11,17 @@ const stateKey = "admin.lesson-blocks.v1";
 
 let cachedState;
 
+export function discardBlockDrafts() {
+  const state = editorState();
+  state.drafts = {};
+  state.selections = {};
+  try {
+    sessionStorage.removeItem(stateKey);
+  } catch {
+    // The in-memory drafts are already cleared.
+  }
+}
+
 function editorState() {
   if (cachedState) return cachedState;
   try {
@@ -20,9 +32,10 @@ function editorState() {
   return cachedState ??= { view: "class", scope: {}, selections: {}, drafts: {} };
 }
 
-async function request(path = "", payload) {
-  const options = payload === undefined ? undefined : {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+async function request(path = "", payload, method = payload === undefined ? "GET" : "PUT") {
+  const options = {
+    method, headers: payload ? { "Content-Type": "application/json" } : undefined,
+    body: payload ? JSON.stringify(payload) : undefined,
   };
   const response = await fetch(endpoint + path, options);
   const result = await readResponse(response);
@@ -37,7 +50,7 @@ const total = (sizes) => sizes.reduce((sum, size) => sum + Number(size), 0);
 const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === row.periods;
 const stale = (row) => row.rule && total(row.rule.sizes) !== row.periods;
 
-export async function renderLessonBlocks(wrap) {
+export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
   const panel = document.createElement("div");
   panel.className = "lesson-blocks";
   wrap.replaceChildren(panel);
@@ -50,6 +63,7 @@ export async function renderLessonBlocks(wrap) {
     panel.textContent = error.message;
     return;
   }
+  if (!panel.isConnected) return;
   if (!data.subjects.length || !data.classes.length) {
     panel.textContent = "Hãy lưu ít nhất một môn học và một lớp trong phần Dữ liệu.";
     return;
@@ -68,8 +82,8 @@ export async function renderLessonBlocks(wrap) {
     <div class="block-editor" hidden>
       <h2>Chia cụm tiết</h2>
       <div class="block-cards"></div>
-      <div><button type="button" data-action="save-split">Lưu cách chia</button></div>
     </div>
+    <button type="button" class="secondary" data-cancel-split hidden>Hủy thao tác</button>
     <p class="block-message" role="status"></p>`;
 
   const scope = panel.querySelector("#blockScope");
@@ -77,11 +91,13 @@ export async function renderLessonBlocks(wrap) {
   const editor = panel.querySelector(".block-editor");
   const cards = panel.querySelector(".block-cards");
   const message = panel.querySelector(".block-message");
-  const saveSplit = panel.querySelector('[data-action="save-split"]');
+  const undo = panel.querySelector("[data-cancel-split]");
+  clearScope.hidden = false;
   const state = editorState();
   let view = state.view;
   let rows = [];
   let saving = false;
+  const undoStack = [];
 
   const scopeKeyOf = () => JSON.stringify([view, scope.value]);
   const pairKey = (row) => JSON.stringify([row.classId, row.subjectId]);
@@ -127,6 +143,7 @@ export async function renderLessonBlocks(wrap) {
   }
 
   function startScope() {
+    undoStack.length = 0;
     const byClass = view === "class";
     const scopeKey = byClass ? "class_id" : "subject_id";
     const rowKey = byClass ? "subject_id" : "class_id";
@@ -158,7 +175,13 @@ export async function renderLessonBlocks(wrap) {
     message.textContent = "";
     drawOverview();
     drawEditor();
+    updateClearScope();
     rememberState();
+  }
+
+  function updateClearScope() {
+    clearScope.textContent = view === "class" ? "Xóa toàn bộ cách chia theo lớp" : "Xóa toàn bộ cách chia theo môn";
+    clearScope.disabled = !rows.some((row) => row.rule);
   }
 
   function drawOverview() {
@@ -177,7 +200,7 @@ export async function renderLessonBlocks(wrap) {
             ? `<strong>${row.rule.sizes.join(" + ")}</strong> <span class="${outdated ? "block-stale" : "muted"}">
                 ${outdated ? "Cần cập nhật" : "Đã lưu"}</span>`
             : '<span class="muted">Chưa chia cụm</span>';
-          const canDistribute = row.rule?.sizes.length > 1 && !outdated;
+          const canDistribute = row.sizes.length > 1;
           return `<tr data-index="${index}">
             <th scope="row">${byClass ? escapeHtml(row.name)
               : `<label><input type="checkbox" data-pick ${row.selected ? "checked" : ""}> ${escapeHtml(row.name)}</label>`}</th>
@@ -185,17 +208,15 @@ export async function renderLessonBlocks(wrap) {
             <td><div class="row">${splitStatus}
               ${byClass ? `<button type="button" class="secondary" data-edit aria-expanded="${row.selected}"
                 aria-label="Sửa cách chia môn ${escapeHtml(row.name)}">Sửa cách chia</button>` : ""}
-            </div>${row.rule?.same_teacher ? '<small class="muted">Cùng một giáo viên</small>' : ""}</td>
-            <td>${canDistribute ? `<div class="row">
+            </div></td>
+            <td>${canDistribute ? `<div class="block-distribution">
               <select data-distribution aria-label="Phân bố cụm của ${escapeHtml(row.name)}">
                 ${distributions.map(([value, label]) => `<option value="${value}"
                   ${value === row.distribution ? "selected" : ""}>${label}</option>`).join("")}
               </select>
-              <button type="button" class="secondary" data-save-distribution ${row.distribution === row.rule.distribution ? "disabled" : ""}>
-                Lưu phân bố</button>
-            </div>` : outdated && row.rule.sizes.length > 1
-              ? `<span class="muted">${distributions.find(([value]) => value === row.rule.distribution)?.[1] ?? ""}</span>`
-              : "—"}</td>
+              <label><input type="checkbox" data-same-teacher ${row.sameTeacher ? "checked" : ""}>
+                Cùng một giáo viên dạy tất cả các cụm</label>
+            </div>` : "-"}</td>
           </tr>`;
         }).join("")}</tbody>
       </table>`;
@@ -222,8 +243,6 @@ export async function renderLessonBlocks(wrap) {
           ${canCopy ? '<button type="button" class="secondary" data-action="copy">Áp dụng cho lớp cùng số tiết</button>' : ""}
         </div>
         <p class="muted block-total" role="status"></p>
-        ${row.sizes.length > 1 ? `<label><input type="checkbox" data-same-teacher ${row.sameTeacher ? "checked" : ""}>
-          Cùng một giáo viên dạy tất cả các cụm</label>` : ""}
       </article>`;
     }).join("");
     updateEditor();
@@ -232,7 +251,8 @@ export async function renderLessonBlocks(wrap) {
   function changed(row) {
     const sizes = row.sizes.map(Number).sort((a, b) => b - a);
     return sizes.join() !== (row.rule?.sizes ?? []).join()
-      || (sizes.length > 1 && row.sameTeacher) !== (row.rule?.same_teacher ?? false);
+      || (sizes.length > 1 && (row.sameTeacher !== (row.rule?.same_teacher ?? false)
+        || row.distribution !== (row.rule?.distribution ?? "same_session")));
   }
 
   function updateEditor() {
@@ -256,17 +276,21 @@ export async function renderLessonBlocks(wrap) {
       const copy = card.querySelector('[data-action="copy"]');
       if (copy) copy.disabled = !row.sizes.length || !validSplit(row);
     }
-    const pending = rows.filter((row) => row.selected && changed(row));
-    saveSplit.disabled = !pending.length || pending.some((row) => row.sizes.length && !validSplit(row));
+    undo.hidden = !undoStack.length && editor.hidden;
+    undo.disabled = !undoStack.length;
+    const pending = rows.filter(changed);
+    saveSplit.disabled = pending.some((row) => row.sizes.length && !validSplit(row));
   }
 
   const indexOf = (element) => Number(element.closest("[data-index]").dataset.index);
   const rowOf = (element) => rows[indexOf(element)];
 
-  async function saveChange(action, successMessage, refreshEditor = false) {
+  async function saveChange(action, successMessage) {
     if (saving) return;
     saving = true;
-    const controls = [...panel.querySelectorAll("input, select, button")].filter((control) => !control.disabled);
+    panel.setAttribute("aria-busy", "true");
+    const controls = [...panel.querySelectorAll("input, select, button"), saveSplit, clearScope]
+      .filter((control) => !control.disabled);
     controls.forEach((control) => { control.disabled = true; });
     message.textContent = "Đang lưu...";
     try {
@@ -276,9 +300,11 @@ export async function renderLessonBlocks(wrap) {
       message.textContent = error.message;
     } finally {
       saving = false;
+      panel.removeAttribute("aria-busy");
       controls.forEach((control) => { control.disabled = false; });
       drawOverview();
-      if (refreshEditor) drawEditor();
+      drawEditor();
+      updateClearScope();
       if (panel.isConnected) rememberState();
     }
   }
@@ -294,46 +320,65 @@ export async function renderLessonBlocks(wrap) {
     if (button && button.dataset.view !== view) setView(button.dataset.view);
   });
   scope.addEventListener("change", startScope);
+  function rememberUndo(affected) {
+    undoStack.push(affected.map((row) => ({
+      row, values: { sizes: [...row.sizes], sameTeacher: row.sameTeacher, distribution: row.distribution },
+    })));
+  }
+
+  undo.addEventListener("click", () => {
+    for (const { row, values } of undoStack.pop()) Object.assign(row, values);
+    drawOverview();
+    drawEditor();
+    rememberState();
+    message.textContent = "Đã hoàn tác thay đổi gần nhất.";
+  });
+  clearScope.onclick = () => {
+    if (!confirmDelete(clearScope)) return;
+    clearScope.blur();
+    const query = new URLSearchParams({ scope: view, scope_id: scope.value });
+    saveChange(async () => {
+      await request("?" + query, undefined, "DELETE");
+      const key = view === "class" ? "class_id" : "subject_id";
+      data.rules = data.rules.filter((rule) => rule[key] !== scope.value);
+      for (const row of rows) delete state.drafts[pairKey(row)];
+      delete state.selections[scopeKeyOf()];
+      startScope();
+    }, "Đã xóa cách chia của " + (view === "class" ? "lớp" : "môn") + " đang chọn.");
+  };
   overview.addEventListener("change", (event) => {
     const input = event.target;
     if (input.matches("[data-pick]")) {
       rowOf(input).selected = input.checked;
       drawEditor();
-    } else if (input.matches("[data-distribution]")) {
+    } else if (input.matches("[data-distribution], [data-same-teacher]")) {
       const row = rowOf(input);
-      row.distribution = input.value;
-      input.closest("td").querySelector("[data-save-distribution]").disabled = input.value === row.rule.distribution;
+      rememberUndo([row]);
+      if (input.matches("[data-distribution]")) row.distribution = input.value;
+      else row.sameTeacher = input.checked;
+      updateEditor();
     }
     rememberState();
   });
   overview.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-edit], [data-save-distribution]");
+    const button = event.target.closest("[data-edit]");
     if (!button) return;
     const row = rowOf(button);
-    if (button.hasAttribute("data-edit")) {
-      for (const other of rows) other.selected = other === row;
-      overview.querySelectorAll("[data-edit]").forEach((edit) => {
-        edit.setAttribute("aria-expanded", String(edit === button));
-      });
-      drawEditor();
-      rememberState();
-      cards.querySelector("input, button:not(:disabled)")?.focus();
-      return;
-    }
-    saveChange(async () => {
-      const { rule } = await request("/distribution", {
-        class_id: row.classId, subject_id: row.subjectId, distribution: row.distribution,
-      });
-      storeRule(row, rule);
-    }, `Đã lưu phân bố cụm của ${row.name}.`);
+    for (const other of rows) other.selected = other === row;
+    overview.querySelectorAll("[data-edit]").forEach((edit) => {
+      edit.setAttribute("aria-expanded", String(edit === button));
+    });
+    drawEditor();
+    rememberState();
+    cards.querySelector("input, button:not(:disabled)")?.focus();
   });
 
   cards.addEventListener("input", (event) => {
     const input = event.target;
-    if (!input.matches("[data-size], [data-same-teacher]")) return;
+    if (!input.matches("[data-size]")) return;
     const row = rowOf(input);
-    if (input.hasAttribute("data-size")) row.sizes[Number(input.dataset.size)] = input.value;
-    else row.sameTeacher = input.checked;
+    rememberUndo([row]);
+    row.sizes[Number(input.dataset.size)] = input.value;
     message.textContent = "";
     updateEditor();
     rememberState();
@@ -344,6 +389,8 @@ export async function renderLessonBlocks(wrap) {
     const index = indexOf(button);
     const row = rows[index];
     const action = button.dataset.action;
+    const affected = action === "copy" ? rows.filter((other) => other.selected && other.periods === row.periods) : [row];
+    rememberUndo(affected);
     if (action === "add") row.sizes.push("1");
     if (action === "remove") row.sizes.splice(Number(button.dataset.position), 1);
     if (action === "reset") {
@@ -351,35 +398,38 @@ export async function renderLessonBlocks(wrap) {
       row.sameTeacher = false;
     }
     if (action === "copy") {
-      for (const other of rows) {
-        if (other.selected && other.periods === row.periods) other.sizes = [...row.sizes];
-      }
+      for (const other of affected) other.sizes = [...row.sizes];
     }
     message.textContent = "";
+    drawOverview();
     drawEditor();
     rememberState();
     if (action === "add") cards.querySelector(`[data-index="${index}"] [data-size="${row.sizes.length - 1}"]`).focus();
   });
-  saveSplit.addEventListener("click", () => {
-    const pending = rows.filter((row) => row.selected && changed(row));
+  saveSplit.onclick = () => {
+    const pending = rows.filter(changed);
+    if (!pending.length) {
+      message.textContent = "Dữ liệu tiết liền nhau đã được lưu.";
+      return;
+    }
     saveChange(async () => {
       const { rules } = await request("", {
-        subject_id: pending[0].subjectId,
-        classes: pending.map((row) => ({
-          class_id: row.classId, sizes: row.sizes.map(Number), same_teacher: row.sameTeacher,
+        rules: pending.map((row) => ({
+          class_id: row.classId, subject_id: row.subjectId,
+          sizes: row.sizes.map(Number), same_teacher: row.sameTeacher, distribution: row.distribution,
         })),
       });
-      const byClass = new Map(rules.map((rule) => [rule.class_id, rule]));
+      const saved = new Map(rules.map((rule) => [JSON.stringify([rule.class_id, rule.subject_id]), rule]));
       for (const row of pending) {
-        const rule = byClass.get(row.classId);
-        const hasDistributionDraft = row.rule && row.distribution !== row.rule.distribution;
+        const rule = saved.get(pairKey(row));
         storeRule(row, rule);
         row.sizes = rule?.sizes.map(String) ?? [];
         row.sameTeacher = rule?.same_teacher ?? false;
-        if (!hasDistributionDraft || row.sizes.length < 2) row.distribution = rule?.distribution ?? "same_session";
+        row.distribution = rule?.distribution ?? "same_session";
       }
-    }, "Đã lưu cách chia cụm.", true);
-  });
+      undoStack.length = 0;
+    }, "Đã lưu cách chia và phân bố cụm.");
+  };
 
   setView(view);
 }

@@ -64,6 +64,8 @@ def replace_all(session: Session, data: dict[str, list[dict]]) -> None:
         )
         session.flush()  # ghi bảng cha trước khi ghi bảng con
     rules = models.LessonBlockRule
+    pins = models.FixedLesson
+    session.execute(delete(pins).where(~pins.class_id.in_(select(models.SchoolClass.id))))
     session.execute(delete(rules).where(
         ~rules.class_id.in_(select(models.SchoolClass.id))
         | ~rules.subject_id.in_(select(models.Subject.id))

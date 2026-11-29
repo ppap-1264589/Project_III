@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from ortools.sat.python import cp_model
 
-from app.solver import solve_timetable
+from app.solver import check_fixed_lessons, solve_timetable
 
 
 class SolverTests(unittest.TestCase):
@@ -224,6 +224,29 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "timeout")
         self.assertNotIn("schedule", result)
         self.assertIn("Chưa đủ thông tin", result["message"])
+
+
+    def test_two_individually_valid_pins_conflict_with_a_lesson_block(self):
+        slots = [
+            {"id": f"{day}-{period}", "weekday": day, "session": "Sáng", "period": period}
+            for day in ("Thứ Hai", "Thứ Ba") for period in (1, 2)
+        ]
+        inputs = dict(
+            demands={("C1", "S1"): 2}, qualified={("T1", "S1")}, slots=slots,
+            busy=(), teacher_names={"T1": "Lan"}, class_names={"C1": "6A"},
+            subject_names={"S1": "Toán"}, block_rules={("C1", "S1"): ([2], "same_session", False)},
+        )
+        monday = {("C1", "Thứ Hai-1"): ("S1", None)}
+        tuesday = {("C1", "Thứ Ba-1"): (None, "T1")}
+        for pin in (monday, tuesday):
+            self.assertEqual(check_fixed_lessons(**inputs, fixed_lessons=pin)["status"], "feasible")
+        result = check_fixed_lessons(**inputs, fixed_lessons=monday | tuesday)
+        self.assertEqual(result["status"], "infeasible")
+        codes = [issue["code"] for issue in result["diagnostics"]]
+        self.assertEqual(codes.count("CONFLICT_FIXED_LESSON"), 2)
+        self.assertIn("CONFLICT_LESSON_BLOCK", codes)
+        result = solve_timetable(**inputs, fixed_lessons=tuesday, workers=1)
+        self.assertEqual({lesson["slot_id"] for lesson in result["schedule"]}, {"Thứ Ba-1", "Thứ Ba-2"})
 
 
 if __name__ == "__main__":

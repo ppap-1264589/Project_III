@@ -213,7 +213,8 @@ def _limit_daily_loads(model, slots, lessons_of_teacher_slot, minimum, maximum, 
             require(model.Add(load <= upper), group)
 
 
-def _build_model(data, min_periods, max_periods, block_rules, min_daily_periods, max_daily_periods, assumptions=None):
+def _build_model(data, min_periods, max_periods, block_rules, min_daily_periods, max_daily_periods,
+                 assumptions=None, fixed_lessons=None, *, optimize=True):
     """Dựng mô hình cho cả các cặp lớp–môn có cụm và các cặp xếp theo từng tiết."""
     model = cp_model.CpModel()
     def require(constraint, group):
@@ -230,11 +231,18 @@ def _build_model(data, min_periods, max_periods, block_rules, min_daily_periods,
     lessons_of_teacher_slot = defaultdict(list)  # (giáo viên, khung) -> các biến teach
     periods_of_teacher = defaultdict(list)       # giáo viên -> các biểu thức nhu_cau · assign
 
+    fixed_lessons = fixed_lessons or {}
+    matching_pins = defaultdict(list)
     sessions = _slots_by_session(data.slots)
 
     def add_lesson(var, class_id, subject_id, teacher_id, slot):
         lessons.append(Lesson(var, class_id, subject_id, teacher_id, slot))
-        lessons_of_class_slot[(class_id, slot["id"])].append(var)
+        key = (class_id, slot["id"])
+        lessons_of_class_slot[key].append(var)
+        if key in fixed_lessons:
+            subject, teacher = fixed_lessons[key]
+            if subject in (None, subject_id) and teacher in (None, teacher_id):
+                matching_pins[key].append(var)
         lessons_of_teacher_slot[(teacher_id, slot["id"])].append(var)
 
     for (class_id, subject_id), periods in sorted(data.demands.items()):
@@ -267,6 +275,9 @@ def _build_model(data, min_periods, max_periods, block_rules, min_daily_periods,
         else:
             require(model.Add(sum(assign_vars) == 1), ("demand", pair))
 
+    for key in fixed_lessons:
+        require(model.Add(sum(matching_pins[key]) == 1), ("pin", key))
+
     for same_class_slot in lessons_of_class_slot.values():
         model.AddAtMostOne(same_class_slot)  # (3)
     for same_teacher_slot in lessons_of_teacher_slot.values():
@@ -283,16 +294,16 @@ def _build_model(data, min_periods, max_periods, block_rules, min_daily_periods,
         _limit_daily_loads(
             model, data.slots, lessons_of_teacher_slot, min_daily_periods, max_daily_periods, require
         )
-    if assumptions is None:
+    if assumptions is None and optimize:
         _minimize_teacher_gaps(model, data, lessons_of_teacher_slot)
     return model, lessons
 
 
-def _find_conflict(data, block_rules, limits, time_limit):
+def _find_conflict(data, block_rules, limits, time_limit, fixed_lessons):
     """Tìm một nhóm yêu cầu đủ gây vô nghiệm với giờ rảnh và chuyên môn hiện tại."""
     min_week, max_week, min_day, max_day = limits
     assumptions = {}
-    model, _ = _build_model(data, min_week, max_week, block_rules, min_day, max_day, assumptions)
+    model, _ = _build_model(data, min_week, max_week, block_rules, min_day, max_day, assumptions, fixed_lessons)
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = min(5.0, time_limit)
     solver.parameters.num_workers = 1
@@ -391,6 +402,10 @@ def _count_teacher_loads(schedule, data, teacher_names, gaps):
 # Hàm chính
 # ---------------------------------------------------------------------------
 
+def check_fixed_lessons(**inputs):
+    return solve_timetable(**inputs, time_limit=1.0, workers=4, check_only=True)
+
+
 def solve_timetable(
     *,
     demands,          # {(class_id, subject_id): số tiết/tuần}               (NhuCau)
@@ -406,17 +421,24 @@ def solve_timetable(
     block_rules=None,
     min_daily_periods=0,
     max_daily_periods=None,
+    fixed_lessons=None,
+    check_only=False,
 ):
     block_rules = block_rules or {}
+    fixed_lessons = fixed_lessons or {}
     demands = {key: periods for key, periods in demands.items() if periods > 0}
     data = _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names)
     names = (teacher_names, class_names, subject_names)
     limits = (min_periods, max_periods, min_daily_periods, max_daily_periods)
+    pin_failure = diagnostics.check_pins(data, fixed_lessons, names, block_rules)
+    if pin_failure:
+        return pin_failure
     input_failure = diagnostics.check_input(data, block_rules, limits, names)
     if input_failure:
         return input_failure
 
-    model, lessons = _build_model(data, min_periods, max_periods, block_rules, min_daily_periods, max_daily_periods)
+    model, lessons = _build_model(data, min_periods, max_periods, block_rules, min_daily_periods,
+                                  max_daily_periods, fixed_lessons=fixed_lessons, optimize=not check_only)
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = float(time_limit)
@@ -424,12 +446,15 @@ def solve_timetable(
     status = solver.Solve(model)
 
     if status == cp_model.INFEASIBLE:
-        conflict = _find_conflict(data, block_rules, limits, float(time_limit))
-        return diagnostics.infeasible_result(conflict, data, block_rules, limits, names)
+        diagnostic_limit = min(0.5, time_limit) if check_only else time_limit
+        conflict = _find_conflict(data, block_rules, limits, float(diagnostic_limit), fixed_lessons)
+        return diagnostics.infeasible_result(conflict, data, block_rules, limits, names, fixed_lessons)
     if status == cp_model.MODEL_INVALID:
         return diagnostics.model_error()
     if status == cp_model.UNKNOWN:
         return diagnostics.timeout_result(time_limit)
+    if check_only:
+        return {"status": "feasible", "diagnostics": []}
 
     schedule = _read_schedule(solver, lessons, teacher_names, class_names, subject_names)
     gaps = _count_teacher_gaps(schedule, data)

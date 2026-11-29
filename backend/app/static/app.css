@@ -47,6 +47,17 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 .admin-controls select{min-width:220px;padding:10px;border:1px solid #cbd7e4;border-radius:7px;background:#fff}
 .grid-wrap{max-width:100%;overflow:auto;border:1px solid #e1e8f0;border-radius:8px}
 .lesson-blocks{padding:16px}
+.pin-grid{overflow:auto}
+#clearConstraint{margin-inline-start:8px}
+.fixed-lessons [data-clear-pins].is-confirming-delete{background:#b42318;color:#fff}
+.block-distribution{display:grid;justify-items:start;gap:6px}
+.lesson-blocks [data-cancel-split]{margin-top:12px}
+.pin-grid td button{width:100%;min-width:4.5rem;min-height:2.5rem}
+.pin-grid [aria-expanded="true"]{outline:2px solid #1e5d92;outline-offset:2px}
+.pin-editor{position:fixed;inset:auto;margin:0;width:min(34rem,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;padding:14px;border:1px solid #cbd7e4;border-radius:10px;background:#fff;color:#203047;box-shadow:0 8px 28px #172e4d40}
+.pin-title{justify-content:space-between;margin-bottom:10px}
+.pin-title h2{margin:0}
+.pin-editor select,.fixed-lessons #pinClass{max-width:100%;padding:8px;border:1px solid #cbd7e4;border-radius:7px;background:#fff}
 .lesson-blocks [hidden]{display:none}
 .lesson-blocks select{max-width:100%;padding:8px;border:1px solid #cbd7e4;border-radius:7px;background:#fff}
 .block-toolbar{margin-bottom:14px}
@@ -65,7 +76,8 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 .block-card{min-width:0;padding:12px;border:1px solid #e1e8f0;border-radius:8px}
 .block-card h3{margin:0 0 10px}
 .block-card small{margin-left:6px;font-weight:400}
-.block-size input{width:62px}
+.block-size input{width:62px;padding:8px;border:1px solid #cbd7e4;border-radius:7px}
+.block-size button{width:34px;height:34px;padding:0;border-radius:7px}
 .block-size input[aria-invalid="true"]{border-color:#b42318}
 .block-message{margin:12px 0 0}
 .block-message:empty{display:none}
@@ -86,6 +98,8 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 .delete-row{padding:7px 10px;background:#fff0ee;color:#9b3025}
 .empty-grid{padding:16px}
 .status{margin-top:14px;padding:11px 13px;border-radius:8px;background:#eef3f8}
+.status:empty{display:none}
+#settingMessage.bad{color:#9b3025}
 .status.ok{background:#e8f6ee;color:#17633a}.status.bad{background:#fff0ee;color:#9b3025}.status.warn{background:#fff7e5;color:#805900}
 .issue{margin:9px 0;padding:11px 13px;border-left:3px solid #d9a426;border-radius:4px;background:#fffbef}
 .issue.error{border-color:#c53d35;background:#fff5f4}.issue-title{margin-bottom:3px;font-weight:700;color:#263b52}

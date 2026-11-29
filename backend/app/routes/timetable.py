@@ -79,6 +79,8 @@ def load_solver_input(session) -> dict:
         "max_periods": get_maximum(session),
         "min_daily_periods": get_optional_limit(session, DAILY_MINIMUM_KEY) or 0,
         "max_daily_periods": get_optional_limit(session, DAILY_MAXIMUM_KEY),
+        "fixed_lessons": {(r.class_id, r.slot_id): (r.subject_id, r.teacher_id)
+                          for r in session.scalars(select(models.FixedLesson))},
         "block_rules": {
             (r.class_id, r.subject_id): (r.sizes, r.distribution, r.same_teacher)
             for r in session.scalars(select(models.LessonBlockRule))
