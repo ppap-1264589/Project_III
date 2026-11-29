@@ -39,14 +39,14 @@ class SavedResult(BaseModel):
 @router.head("/timetable/saved")
 def saved_timetable_status():
     with SessionLocal() as session:
-        exists = session.scalar(select(models.SavedTimetable.id).where(models.SavedTimetable.id == 1))
+        exists = session.scalar(select(models.SavedTimetable.id).where(models.SavedTimetable.id == models.SAVED_TIMETABLE_ID))
     return Response(status_code=200 if exists else 404)
 
 
 @router.get("/timetable/saved")
 def load_saved_timetable() -> dict:
     with SessionLocal() as session:
-        saved = session.get(models.SavedTimetable, 1)
+        saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is None:
             raise HTTPException(status_code=404, detail="Chưa có thời khóa biểu đã lưu.")
         return saved.result
@@ -54,7 +54,7 @@ def load_saved_timetable() -> dict:
 
 @router.put("/timetable/saved")
 def save_timetable(payload: SavedResult) -> dict:
-    statement = insert(models.SavedTimetable).values(id=1, result=payload.model_dump())
+    statement = insert(models.SavedTimetable).values(id=models.SAVED_TIMETABLE_ID, result=payload.model_dump())
     with SessionLocal.begin() as session:
         session.execute(statement.on_conflict_do_update(index_elements=["id"], set_={"result": statement.excluded.result}))
     return {"saved": True}

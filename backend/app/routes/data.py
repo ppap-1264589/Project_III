@@ -80,7 +80,7 @@ def data_summary() -> dict:
             return session.scalar(select(func.count()).select_from(model)) or 0
 
         semester = session.scalars(select(models.SemesterConfig)).first()
-        saved = session.get(models.SavedTimetable, 1)
+        saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         return {
             "counts": {
                 "classes": count(models.SchoolClass), "subjects": count(models.Subject),
@@ -103,7 +103,7 @@ def data_summary() -> dict:
 def list_teachers() -> list[dict]:
     """Số tiết trong tuần mẫu của thời khóa biểu đã lưu."""
     with SessionLocal() as session:
-        saved = session.get(models.SavedTimetable, 1)
+        saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None:
             loads = sorted(saved.result["teacher_loads"], key=lambda item: item["teacher_id"])
             return [{"id": t["teacher_id"], "name": t["teacher"], "assigned_periods": t["periods"]} for t in loads]
@@ -176,7 +176,7 @@ def clear_all_data() -> dict:
     """Xóa sạch dữ liệu đầu vào và các ràng buộc cụm theo lớp–môn."""
     with SessionLocal.begin() as session:
         replace_all(session, {name: [] for name in SHEETS})
-        saved = session.get(models.SavedTimetable, 1)
+        saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None:
             session.delete(saved)
     clear_previews()

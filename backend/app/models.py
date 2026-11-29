@@ -118,6 +118,9 @@ class AppSetting(Base):
     value: Mapped[str] = mapped_column(String(300), nullable=False)
 
 
+SAVED_TIMETABLE_ID = 1  # Chỉ lưu một lời giải, luôn ở dòng này.
+
+
 class SavedTimetable(Base):
     __tablename__ = "saved_timetable"
     id: Mapped[int] = mapped_column(primary_key=True)
