@@ -22,6 +22,14 @@ Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ 
 - **Giờ lớp không thể học** và **Giờ giáo viên không thể dạy** dùng cùng khung giờ. Chọn lớp hoặc giáo viên trong dropdown, rồi bấm một tiết, **Sáng**, **Chiều** hoặc tên ngày để chặn hay bỏ chặn theo tuần. Ô đỏ có dấu **X** là tiết bị chặn. Nút buổi chuyển đỏ khi cả buổi đã bị chặn.
 - **Cấu hình học kỳ** và **Ngày nghỉ cố định** hỗ trợ gõ ngày theo `dd/mm/yy` hoặc bấm **Mở lịch**. Mã của dòng mới được sinh khi lưu. Dòng trống hoàn toàn được bỏ qua. Nếu ngày sai, thông báo chỉ rõ bảng, dòng và cột.
 
+## Ràng buộc theo tiết và cụm tiết
+
+- **Cho phép / ngăn cấm tiết** có ba bảng theo lớp, giáo viên và môn. Danh sách giáo viên sắp theo mã tăng dần và hiển thị **Tên giáo viên (Mã giáo viên)**. Danh sách môn theo thứ tự của bảng **Môn học**.
+- Chọn một ô tiết rồi bấm **+** để tìm và thêm tổ hợp lớp, môn, giáo viên. Xác nhận phương án ở từng phía đã chỉnh, xác nhận tiết bằng dấu **✓**, rồi bấm **Kiểm tra và lưu**. Bấm lại ô tiết đang chọn để bỏ chọn và hủy chỉnh sửa chưa xác nhận của tiết đó.
+- Ô giờ bận của lớp hoặc giáo viên không chọn được trong bảng tương ứng. Cả ba bảng loại tổ hợp trùng giờ bận khỏi danh sách thêm mới, kể cả giờ bận vừa đánh dấu trên lưới. Muốn sử dụng lại một giờ bận đã lưu, hãy bỏ chặn rồi lưu bảng giờ bận.
+- Danh sách **Cho phép** giới hạn các tổ hợp có thể xếp vào tiết đó. Tiết vẫn có thể để trống. Danh sách **Ngăn cấm** loại các tổ hợp đã chọn khỏi tiết.
+- **Cụm tiết liền nhau** có ba chế độ **Theo lớp**, **Theo môn** và **Theo bảng** trên một hàng riêng. Theo lớp và theo môn có thể sao chép hoặc xóa cách chia của mục đang chọn. Nút **Xóa toàn bộ cách chia** áp dụng cho toàn bảng.
+
 ## Cách xếp thời khóa biểu
 
 Ở [trang xếp lịch](http://localhost:8000/timetable), bấm **Tạo thời khóa biểu**. Bộ giải tạo một tuần mẫu từ nhu cầu tiết học, chuyên môn giáo viên và các khung giờ của trường. Mỗi cặp lớp–môn có một giáo viên đủ chuyên môn. Bộ giải tránh trùng lịch, loại tiết đã chặn theo lớp hoặc giáo viên và buộc mỗi giáo viên đạt số tiết tối thiểu đã cấu hình. Khung giờ học được phép để trống khi lớp đã đủ số tiết hoặc khi cần để thỏa các ràng buộc. Trong các lịch hợp lệ, bộ giải tìm lịch có ít tiết trống của giáo viên nhất. Trạng thái `optimal` nghĩa là đã chứng minh được số tiết trống nhỏ nhất. Trạng thái `feasible` nghĩa là hết thời gian giải trước khi chứng minh được, nên lịch hợp lệ nhưng có thể còn giảm được tiết trống. Tiết trống là tiết giáo viên rảnh nhưng nằm giữa hai tiết có dạy trong cùng một buổi, ví dụ dạy tiết 1 và tiết 4 thì có 2 tiết trống. Tiết giáo viên đã báo bận không tính là tiết trống. Bảng số tiết giáo viên có thêm cột **Tiết trống**.
@@ -52,3 +60,12 @@ SQLite lưu tại `backend/data/timetable.db`. Ứng dụng tự tạo bảng c�
 | `backend/app/static/` | Giao diện HTML, CSS và JavaScript |
 
 Xem [tài liệu API](http://localhost:8000/docs) khi phát triển. Xem `CLAUDE.md` để nắm chi tiết luồng dữ liệu và hành vi cần giữ khi sửa mã.
+
+## Kiểm thử khi phát triển
+
+Sau khi tạo môi trường bằng `backend\run.bat`, chạy từ thư mục gốc:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+```

@@ -9,7 +9,7 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 | Page | Purpose |
 | --- | --- |
 | `/` | Excel import, saved-data counts, and minimum weekly periods per teacher |
-| `/admin` | Data editing and weekly availability |
+| `/admin` | Data editing, weekly availability, lesson options, and consecutive-period rules |
 | `/timetable` | Solve and view the timetable by week |
 | `/docs` | API documentation |
 
@@ -33,9 +33,21 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 
 ## Solver semantics
 
+- `routes/lesson_options.py` exposes `GET /api/lesson-options` for weekly slot metadata and eligible assignments and `PUT /api/lesson-options/batch` for atomic scope updates. The batch request carries the original rows to detect concurrent changes. Copy and bulk apply use `preview=true` before changing the draft.
+- Each option targets a weekday teaching slot and an exact class, subject, and teacher tuple. The solver applies every relevant allow list and excludes matching forbids. These checks apply to single periods and each period of a consecutive block. Availability, teacher qualifications, and positive lesson demand also constrain eligible assignments.
+- The former fixed-lesson editor and route were removed. The current timetable endpoint reads `lesson_options`. The solver and diagnostics still accept legacy fixed lessons in direct calls covered by tests. Existing SQLite files may retain the unused `fixed_lessons` table because startup only creates missing tables.
+
 `routes/timetable.py` reads the database and calls `solver.py`. CP-SAT solves one sample week using `NhuCau`, `GV_Mon`, teaching slots from `KhungGio`, `GV_Ban`, and `Lop_Ban`. Each class–subject pair is assigned to one qualified teacher. Classes and teachers cannot be double-booked. The solver excludes blocked slots and enforces the configured weekly minimum for every teacher. Unused teaching slots are allowed. The minimum applies to the sample week. The objective minimizes teacher gaps: a free, non-blocked teaching slot between two taught slots in the same weekday and session. A `feasible` status means the time limit ended before the minimum was proven, and the message says so. Teacher loads include a `gaps` count per teacher.
 
-`calendar_expand.py` repeats the sample week across the semester and omits lessons on fixed holidays. Holiday weeks may therefore have fewer lessons. Make-up scheduling, date-specific availability, further optimization objectives, and an automated regression suite remain future work.
+`calendar_expand.py` repeats the sample week across the semester and omits lessons on fixed holidays. Holiday weeks may therefore have fewer lessons. Make-up scheduling and date-specific availability remain future work.
+
+## Lesson option and block editor handoff
+
+- `static/admin/lesson-options.js` renders the three scopes. It maintains pane edits, pending slot changes, and confirmed draft rows. Confirm a changed pane before confirming its slot, then save the scope. Clicking a selected slot again discards that slot's pending edits. Clicking save with an unchanged draft is allowed when no slot confirmation is pending.
+- Use `dataSet.Mon` for subject order and numeric comparison of teacher IDs for teacher order. Teacher selectors and copy dialogs render the display name followed by the ID in parentheses.
+- The option editor combines saved availability from the API with blocks currently marked in `Lop_Ban` and `GV_Ban`. An unsaved block takes effect immediately in the editor, and removing a saved block takes effect after the availability grid is saved. Busy owner cells cannot be selected. The picker excludes unavailable combinations in both panes. Existing rows visible in an open editor can be marked unavailable and removed manually.
+- `static/admin/lesson-blocks.js` puts its three view switches on a separate row. The current class or subject clear action sits beside the copy action. The global clear action stays in the main admin toolbar.
+- Run `python -m unittest discover -s tests` from `backend` with the project virtual environment active. `test_lesson_options.py` covers cross-scope conflicts, batch preview and persistence, and availability filtering. For UI verification, block a class period, switch to the option tables before saving, check the blocked cell and picker, then verify that a second click on a selected unblocked slot cancels its pending edit.
 
 ## Weekly results and export
 
@@ -44,4 +56,3 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 - `/api/timetable/saved` uses HEAD for availability, GET to reload, and PUT to replace the single saved SQLite snapshot. The homepage reads the saved sample-week teacher loads. An explicit all-data clear also deletes the saved timetable.
 - The admin table selection is stored in session storage so a page reload keeps the table open in the same tab.
 - `POST /api/timetable/export` uses `timetable_export.py` to write the displayed grid to an XLSX with OpenPyXL. The export covers one week and one class or teacher per download.
-- Consecutive-period rules for classes by session remain future work.

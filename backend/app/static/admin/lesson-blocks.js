@@ -1,6 +1,6 @@
 import { errorText, escapeHtml, readResponse } from "./helpers.js?v=refactor";
 import { confirmDelete } from "./table-grid.js?v=delete-layout";
-import { createBlockMatrix } from "./lesson-block-matrix.js?v=copy-subject";
+import { createBlockMatrix } from "./lesson-block-matrix.js?v=copy-subject-scope";
 
 const distributions = [
   ["same_session", "Cho phép cùng buổi (mặc định)"],
@@ -73,20 +73,23 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   }
   if (!panel.isConnected) return;
   if (!data.subjects.length || !data.classes.length) {
+    saveSplit.disabled = false;
+    saveSplit.onclick = showSaveSuccess;
     panel.textContent = "Hãy lưu ít nhất một môn học và một lớp trong phần Dữ liệu.";
     return;
   }
 
   panel.innerHTML = `
+    <div class="row block-toolbar" data-view-tabs role="group" aria-label="Góc nhìn">
+      <button type="button" data-view="class">Theo lớp</button>
+      <button type="button" data-view="subject">Theo môn</button>
+      <button type="button" data-view="matrix">Theo bảng</button>
+    </div>
     <div class="row block-toolbar">
-      <div class="row" role="group" aria-label="Góc nhìn">
-        <button type="button" data-view="class">Theo lớp</button>
-        <button type="button" data-view="subject">Theo môn</button>
-        <button type="button" data-view="matrix">Theo bảng</button>
-      </div>
       <label for="blockScope"></label>
       <select id="blockScope"></select>
       <button type="button" class="secondary" data-copy-scope>Sao chép cấu hình lớp</button>
+      <button type="button" class="danger" data-clear-scope></button>
     </div>
     <div class="block-workspace">
       <div class="block-overview"></div>
@@ -166,7 +169,11 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     busy: () => saving,
   });
   const copyScope = panel.querySelector("[data-copy-scope]");
-  copyScope.addEventListener("click", () => matrix.copyClass(data.classes.findIndex(({ id }) => id === scope.value)));
+  const clearCurrent = panel.querySelector("[data-clear-scope]");
+  copyScope.addEventListener("click", () => {
+    if (view === "class") matrix.copyClass(data.classes.findIndex(({ id }) => id === scope.value));
+    else matrix.copySubject(data.subjects.findIndex(({ id }) => id === scope.value));
+  });
 
   function rememberState() {
     state.view = view;
@@ -211,7 +218,10 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     const label = panel.querySelector('label[for="blockScope"]');
     label.hidden = scope.hidden = overview.hidden = inMatrix;
     matrix.element.hidden = !inMatrix;
-    copyScope.hidden = !byClass;
+    copyScope.hidden = clearCurrent.hidden = inMatrix;
+    copyScope.textContent = byClass ? "Sao chép cấu hình lớp" : "Sao chép cấu hình môn";
+    clearCurrent.blur();
+    clearCurrent.textContent = byClass ? "Xóa cách chia theo lớp hiện tại" : "Xóa cách chia theo môn hiện tại";
     if (inMatrix) {
       rows = [];
       showMessage("");
@@ -246,17 +256,16 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     rememberState();
   }
 
-  function rowsToClear() {
+  function rowsToClear(scopeRows) {
     const activeRows = new Set(rows.filter((row) => row.selected));
-    const scopeRows = view === "matrix" ? [...pairs.values()] : rows;
     return scopeRows.filter((row) => row.sizes.length || (activeRows.has(row) && row.cardSizes?.length));
   }
 
   function updateClearScope() {
-    clearScope.textContent = "Xóa toàn bộ cách chia" + (
-      view === "matrix" ? "" : view === "class" ? " theo lớp" : " theo môn"
-    );
-    clearScope.disabled = !rowsToClear().length;
+    clearScope.disabled = !rowsToClear([...pairs.values()]).length;
+    clearCurrent.disabled = !rowsToClear(rows).length;
+    copyScope.disabled = (view === "class" ? data.classes : data.subjects).length < 2
+      || (view === "subject" && !rows.some((row) => row.sizes.length && validSplit(row)));
   }
 
   function drawOverview() {
@@ -405,7 +414,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     }
   }
 
-  panel.querySelector(".block-toolbar").addEventListener("click", (event) => {
+  panel.querySelector("[data-view-tabs]").addEventListener("click", (event) => {
     const button = event.target.closest("[data-view]");
     if (button && button.dataset.view !== view) setView(button.dataset.view);
   });
@@ -430,10 +439,11 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     showMessage("Đã hoàn tác thay đổi gần nhất.");
   }
   undo.addEventListener("click", undoLast);
-  clearScope.onclick = () => {
-    const affected = rowsToClear();
-    if (saving || !affected.length || !confirmDelete(clearScope)) return;
-    clearScope.blur();
+  clearScope.textContent = "Xóa toàn bộ cách chia";
+  function clearRules(button, scopeRows) {
+    const affected = rowsToClear(scopeRows);
+    if (saving || !affected.length || !confirmDelete(button)) return;
+    button.blur();
     rememberUndo(affected);
     for (const row of affected) {
       Object.assign(row, { sizes: [], sameTeacher: false, distribution: "same_session" });
@@ -441,7 +451,9 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     }
     finishEdit();
     showMessage("Đã xóa cách chia trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.");
-  };
+  }
+  clearScope.onclick = () => clearRules(clearScope, [...pairs.values()]);
+  clearCurrent.onclick = () => clearRules(clearCurrent, rows);
   overview.addEventListener("click", (event) => {
     const button = event.target.closest("[data-copy-subject]");
     if (!button) return;

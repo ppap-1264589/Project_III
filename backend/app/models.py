@@ -96,12 +96,15 @@ class ClassUnavailableSlot(Base):
     period_number: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
-class FixedLesson(Base):
-    __tablename__ = "fixed_lessons"
-    class_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+class LessonOption(Base):
+    __tablename__ = "lesson_options"
+    # Parent input tables are rebuilt together. replace_all prunes obsolete rows.
+    scope: Mapped[str] = mapped_column(String(10), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(10), primary_key=True)
     slot_id: Mapped[str] = mapped_column(String(60), primary_key=True)
-    subject_id: Mapped[str | None] = mapped_column(String(40))
-    teacher_id: Mapped[str | None] = mapped_column(String(40))
+    class_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    teacher_id: Mapped[str] = mapped_column(String(40), primary_key=True)
 
 
 class TeacherUnavailableSlot(Base):

@@ -40,6 +40,32 @@ class SolverTests(unittest.TestCase):
                          {"WEEKLY_MINIMUM_EXCEEDS_DEMAND", "TEACHER_WITHOUT_SUBJECT"})
         self.assertTrue(all(item["cause"] and item["action"] for item in result["diagnostics"]))
 
+    def test_lesson_options_apply_to_single_periods_and_blocks(self):
+        inputs = {
+            "demands": {("C1", "S1"): 2},
+            "qualified": {("T1", "S1"), ("T2", "S1")},
+            "slots": [{"id": f"P{i}", "weekday": "Thứ Hai", "session": "Sáng", "period": i}
+                      for i in range(1, 4)],
+            "busy": set(),
+            "class_busy": set(),
+            "class_names": {"C1": "C1"},
+            "subject_names": {"S1": "S1"},
+            "teacher_names": {"T1": "T1", "T2": "T2"},
+            "min_periods": 0,
+            "workers": 1,
+            "lesson_options": [
+                ("class", "allow", "P2", "C1", "S1", "T1"),
+                ("teacher", "forbid", "P1", "C1", "S1", "T1"),
+                ("subject", "forbid", "P3", "C1", "S1", "T2"),
+            ],
+        }
+        for block_rules in ({}, {("C1", "S1"): ([2], "same_session", True)}):
+            with self.subTest(block_rules=block_rules):
+                result = solve_timetable(**inputs, block_rules=block_rules)
+                self.assertEqual(result["status"], "optimal")
+                self.assertEqual([(row["slot_id"], row["teacher_id"]) for row in result["schedule"]],
+                                 [("P2", "T1"), ("P3", "T1")])
+
     def test_objective_balances_load_when_assignment_allows_it(self):
         result = self.solve(
             demands={("C1", "S1"): 1, ("C2", "S1"): 1},

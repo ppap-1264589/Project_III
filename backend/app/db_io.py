@@ -64,8 +64,17 @@ def replace_all(session: Session, data: dict[str, list[dict]]) -> None:
         )
         session.flush()  # ghi bảng cha trước khi ghi bảng con
     rules = models.LessonBlockRule
-    pins = models.FixedLesson
-    session.execute(delete(pins).where(~pins.class_id.in_(select(models.SchoolClass.id))))
+    options = models.LessonOption
+    demand = models.ClassSubjectDemand
+    qualified = models.TeacherSubject
+    session.execute(delete(options).where(
+        ~select(demand).where(demand.class_id == options.class_id,
+                              demand.subject_id == options.subject_id,
+                              demand.periods_per_week > 0).exists()
+        | ~select(qualified).where(qualified.teacher_id == options.teacher_id,
+                                   qualified.subject_id == options.subject_id).exists()
+        | ~options.slot_id.in_(select(models.TimeSlot.id).where(models.TimeSlot.slot_type == "Tiết học"))
+    ))
     session.execute(delete(rules).where(
         ~rules.class_id.in_(select(models.SchoolClass.id))
         | ~rules.subject_id.in_(select(models.Subject.id))
