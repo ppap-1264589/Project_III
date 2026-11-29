@@ -403,7 +403,7 @@ def _count_teacher_loads(schedule, data, teacher_names, gaps):
 # ---------------------------------------------------------------------------
 
 def check_fixed_lessons(**inputs):
-    return solve_timetable(**inputs, time_limit=1.0, workers=4, check_only=True)
+    return solve_timetable(**inputs, time_limit=3.0, workers=4, check_only=True)
 
 
 def solve_timetable(

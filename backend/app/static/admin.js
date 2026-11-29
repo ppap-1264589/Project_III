@@ -1,4 +1,4 @@
-import { byId, escapeHtml, readResponse } from "./admin/helpers.js";
+import { byId, escapeHtml, readResponse, saveSuccessMessage } from "./admin/helpers.js?v=save-message";
 import { columns, issueTitles, labels, sheetLabels } from "./admin/labels.js?v=class-busy";
 import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js?v=delete-layout";
 import { pruneTeacherSubjects, renderTeacherSubjects } from "./admin/teacher-subjects.js?v=delete-layout";
@@ -6,8 +6,8 @@ import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=day-sessions";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=class-activities";
-import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=admin-feedback";
-import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=admin-feedback";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=save-position";
+import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=save-position";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -31,6 +31,20 @@ let busyClass = "";
 let loadSettingsRequested = false;
 
 const reloadMessage = "Đã tải lại dữ liệu từ database";
+
+function showSaveSuccess() {
+  const status = byId("status");
+  status.className = "status ok";
+  status.textContent = saveSuccessMessage;
+}
+
+saveButton.addEventListener("click", () => {
+  const status = byId("status");
+  if (status.textContent === saveSuccessMessage) {
+    status.className = "status";
+    status.textContent = "";
+  }
+}, { capture: true });
 
 async function loadData(successMessage = reloadMessage, discardDrafts = false) {
   byId("status").className = "status";
@@ -115,6 +129,8 @@ async function saveTeachingLimits() {
     input.id, input.value === "" ? null : input.valueAsNumber,
   ]));
   loadSettings.setAttribute("aria-busy", "true");
+  settingMessage.classList.remove("bad");
+  settingMessage.textContent = "Đang lưu mức tiết dạy...";
   saveButton.disabled = true;
   loadControls.forEach((control) => { control.disabled = true; });
   try {
@@ -128,8 +144,8 @@ async function saveTeachingLimits() {
       throw new Error(typeof settings.detail === "string" ? settings.detail : "Không lưu được mức tiết dạy.");
     }
     for (const input of inputs) input.value = settings[input.id] ?? "";
-    settingMessage.classList.remove("bad");
-    settingMessage.textContent = "Đã lưu giới hạn số tiết dạy theo " + group.dataset.loadUnit + ".";
+    settingMessage.textContent = "";
+    showSaveSuccess();
   } catch (error) {
     settingMessage.classList.add("bad");
     settingMessage.textContent = error.message;
@@ -142,7 +158,8 @@ async function saveTeachingLimits() {
 
 function renderGrid() {
   const status = byId("status");
-  if (status.textContent === reloadMessage) {
+  if (status.textContent === reloadMessage
+      || (activeTable !== tableSelect.value && status.textContent === saveSuccessMessage)) {
     status.className = "status";
     status.textContent = "";
   }
@@ -173,9 +190,9 @@ function renderGrid() {
   }
   byId("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
   if (activeTable === pinOption) {
-    renderFixedLessons(gridWrap, saveButton, clearConstraint);
+    renderFixedLessons(gridWrap, saveButton, clearConstraint, showSaveSuccess);
   } else if (activeTable === blockOption) {
-    renderLessonBlocks(gridWrap, saveButton, clearConstraint);
+    renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess);
   } else if (activeTable === "GV_Mon") {
     renderTeacherSubjects(gridWrap, dataSet);
   } else if (activeTable === "NhuCau") {
@@ -334,7 +351,7 @@ async function saveGridData() {
     }
     byId("status").className = result.warnings?.length ? "status warn" : "status ok";
     byId("status").textContent = result.message + (result.warnings?.length ? " Có " + result.warnings.length + " cảnh báo về tải tiết." : "");
-    await loadData("Đã kiểm tra và lưu thành công dữ liệu vào database");
+    await loadData(saveSuccessMessage);
     if (removedBusy) {
       byId("status").className = "status warn";
       byId("status").textContent = result.message + " Đã bỏ " + removedBusy + " giờ bận không còn khớp khung giờ mới.";

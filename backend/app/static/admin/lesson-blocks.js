@@ -48,9 +48,8 @@ async function request(path = "", payload, method = payload === undefined ? "GET
 const validSize = (size) => /^\d+$/.test(size) && Number.isSafeInteger(Number(size)) && Number(size) > 0;
 const total = (sizes) => sizes.reduce((sum, size) => sum + Number(size), 0);
 const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === row.periods;
-const stale = (row) => row.rule && total(row.rule.sizes) !== row.periods;
 
-export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
+export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) {
   const panel = document.createElement("div");
   panel.className = "lesson-blocks";
   wrap.replaceChildren(panel);
@@ -84,13 +83,18 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
       <div class="block-cards"></div>
     </div>
     <button type="button" class="secondary" data-cancel-split hidden>Hủy thao tác</button>
-    <p class="block-message" role="status"></p>`;
+    <p class="status block-message" role="status"></p>`;
 
   const scope = panel.querySelector("#blockScope");
   const overview = panel.querySelector(".block-overview");
   const editor = panel.querySelector(".block-editor");
   const cards = panel.querySelector(".block-cards");
   const message = panel.querySelector(".block-message");
+  function showMessage(text, style = "") {
+    message.classList.toggle("ok", style === "ok");
+    message.classList.toggle("bad", style === "bad");
+    message.textContent = text;
+  }
   const undo = panel.querySelector("[data-cancel-split]");
   clearScope.hidden = false;
   const state = editorState();
@@ -171,8 +175,9 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
         row.sameTeacher = draft.sameTeacher;
         row.distribution = draft.distribution;
       }
+      row.cardSizes = [...row.sizes];
     }
-    message.textContent = "";
+    showMessage("");
     drawOverview();
     drawEditor();
     updateClearScope();
@@ -195,20 +200,16 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
         <thead><tr><th scope="col">${byClass ? "Môn học" : "Lớp"}</th><th scope="col">Tiết/tuần</th>
           <th scope="col">Chia cụm</th><th scope="col">Phân bố cụm trong tuần</th></tr></thead>
         <tbody>${rows.map((row, index) => {
-          const outdated = stale(row);
-          const splitStatus = row.rule
-            ? `<strong>${row.rule.sizes.join(" + ")}</strong> <span class="${outdated ? "block-stale" : "muted"}">
-                ${outdated ? "Cần cập nhật" : "Đã lưu"}</span>`
+          const outdated = row.sizes.length && !validSplit(row);
+          const splitStatus = row.sizes.length
+            ? `<strong>${row.sizes.join(" + ")}</strong>${outdated
+              ? ' <span class="block-stale">Cần cập nhật</span>' : ""}`
             : '<span class="muted">Chưa chia cụm</span>';
           const canDistribute = row.sizes.length > 1;
           return `<tr data-index="${index}">
-            <th scope="row">${byClass ? escapeHtml(row.name)
-              : `<label><input type="checkbox" data-pick ${row.selected ? "checked" : ""}> ${escapeHtml(row.name)}</label>`}</th>
+            <th scope="row"><label><input type="checkbox" data-pick ${row.selected ? "checked" : ""}> ${escapeHtml(row.name)}</label></th>
             <td>${row.periods}</td>
-            <td><div class="row">${splitStatus}
-              ${byClass ? `<button type="button" class="secondary" data-edit aria-expanded="${row.selected}"
-                aria-label="Sửa cách chia môn ${escapeHtml(row.name)}">Sửa cách chia</button>` : ""}
-            </div></td>
+            <td>${splitStatus}</td>
             <td>${canDistribute ? `<div class="block-distribution">
               <select data-distribution aria-label="Phân bố cụm của ${escapeHtml(row.name)}">
                 ${distributions.map(([value, label]) => `<option value="${value}"
@@ -227,19 +228,25 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
     editor.hidden = !selected.length;
     cards.innerHTML = rows.map((row, index) => {
       if (!row.selected) return "";
-      const canCopy = selected.some((other) => other !== row && other.periods === row.periods);
+      const canCopy = view === "subject" && selected.some((other) => other !== row && other.periods === row.periods);
       return `<article class="block-card" data-index="${index}">
-        <h3>${escapeHtml(row.name)} <small>${row.periods} tiết/tuần</small></h3>
+        <div class="block-card-header">
+          <h3>${escapeHtml(row.name)} <small>${row.periods} tiết/tuần</small></h3>
+          <div class="block-card-actions">
+            <button type="button" class="secondary" data-action="cancel" aria-label="Hủy sửa cách chia của ${escapeHtml(row.name)}" title="Hủy sửa">×</button>
+            <button type="button" data-action="apply" aria-label="Áp dụng cách chia của ${escapeHtml(row.name)}" title="Áp dụng cách chia">✓</button>
+          </div>
+        </div>
         <div class="block-sizes">
-          ${row.sizes.map((size, position) => `<div class="block-size">
+          ${row.cardSizes.map((size, position) => `<div class="block-size">
             <input type="text" inputmode="numeric" value="${escapeHtml(size)}"
               data-size="${position}" aria-label="Số tiết của cụm ${position + 1}">
             <button type="button" class="secondary" data-action="remove" data-position="${position}"
               aria-label="Bỏ cụm ${position + 1}">×</button>
           </div>`).join("")}
           <button type="button" class="secondary" data-action="add"
-            ${row.sizes.length >= row.periods ? "disabled" : ""}>+ Thêm cụm</button>
-          ${row.sizes.length ? '<button type="button" class="secondary" data-action="reset">Bỏ chia cụm</button>' : ""}
+            ${row.cardSizes.length >= row.periods ? "disabled" : ""}>+ Thêm cụm</button>
+          ${row.cardSizes.length ? '<button type="button" class="secondary" data-action="reset">Bỏ chia cụm</button>' : ""}
           ${canCopy ? '<button type="button" class="secondary" data-action="copy">Áp dụng cho lớp cùng số tiết</button>' : ""}
         </div>
         <p class="muted block-total" role="status"></p>
@@ -258,11 +265,11 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
   function updateEditor() {
     for (const card of cards.querySelectorAll(".block-card")) {
       const row = rows[Number(card.dataset.index)];
-      const sizesValid = row.sizes.every(validSize);
-      const used = total(row.sizes);
+      const sizesValid = row.cardSizes.every(validSize);
+      const used = total(row.cardSizes);
       const exceeds = sizesValid && used > row.periods;
       let summary = row.periods ? "Chưa chia cụm." : "Không có nhu cầu tiết học.";
-      if (row.sizes.length) {
+      if (row.cardSizes.length) {
         summary = sizesValid ? `Đã chia ${used}/${row.periods} tiết.`
           : "Mỗi cụm cần một số nguyên từ 1 trở lên.";
       }
@@ -274,7 +281,9 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
       }
       card.querySelector('[data-action="add"]').disabled = !sizesValid || used >= row.periods;
       const copy = card.querySelector('[data-action="copy"]');
-      if (copy) copy.disabled = !row.sizes.length || !validSplit(row);
+      const canApply = sizesValid && used === row.periods;
+      if (copy) copy.disabled = !row.cardSizes.length || !canApply;
+      card.querySelector('[data-action="apply"]').disabled = row.cardSizes.length > 0 && !canApply;
     }
     undo.hidden = !undoStack.length && editor.hidden;
     undo.disabled = !undoStack.length;
@@ -285,19 +294,19 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
   const indexOf = (element) => Number(element.closest("[data-index]").dataset.index);
   const rowOf = (element) => rows[indexOf(element)];
 
-  async function saveChange(action, successMessage) {
+  async function saveChange(action, successMessage = "") {
     if (saving) return;
     saving = true;
     panel.setAttribute("aria-busy", "true");
     const controls = [...panel.querySelectorAll("input, select, button"), saveSplit, clearScope]
       .filter((control) => !control.disabled);
     controls.forEach((control) => { control.disabled = true; });
-    message.textContent = "Đang lưu...";
+    showMessage("Đang lưu...");
     try {
       await action();
-      message.textContent = successMessage;
+      showMessage(successMessage, "ok");
     } catch (error) {
-      message.textContent = error.message;
+      showMessage(error.message, "bad");
     } finally {
       saving = false;
       panel.removeAttribute("aria-busy");
@@ -331,7 +340,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
     drawOverview();
     drawEditor();
     rememberState();
-    message.textContent = "Đã hoàn tác thay đổi gần nhất.";
+    showMessage("Đã hoàn tác thay đổi gần nhất.");
   });
   clearScope.onclick = () => {
     if (!confirmDelete(clearScope)) return;
@@ -349,7 +358,9 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
   overview.addEventListener("change", (event) => {
     const input = event.target;
     if (input.matches("[data-pick]")) {
-      rowOf(input).selected = input.checked;
+      const row = rowOf(input);
+      row.selected = input.checked;
+      row.cardSizes = [...row.sizes];
       drawEditor();
     } else if (input.matches("[data-distribution], [data-same-teacher]")) {
       const row = rowOf(input);
@@ -360,28 +371,13 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
     }
     rememberState();
   });
-  overview.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-edit]");
-    if (!button) return;
-    const row = rowOf(button);
-    for (const other of rows) other.selected = other === row;
-    overview.querySelectorAll("[data-edit]").forEach((edit) => {
-      edit.setAttribute("aria-expanded", String(edit === button));
-    });
-    drawEditor();
-    rememberState();
-    cards.querySelector("input, button:not(:disabled)")?.focus();
-  });
-
   cards.addEventListener("input", (event) => {
     const input = event.target;
     if (!input.matches("[data-size]")) return;
     const row = rowOf(input);
-    rememberUndo([row]);
-    row.sizes[Number(input.dataset.size)] = input.value;
-    message.textContent = "";
+    row.cardSizes[Number(input.dataset.size)] = input.value;
+    showMessage("");
     updateEditor();
-    rememberState();
   });
   cards.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
@@ -389,27 +385,39 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
     const index = indexOf(button);
     const row = rows[index];
     const action = button.dataset.action;
-    const affected = action === "copy" ? rows.filter((other) => other.selected && other.periods === row.periods) : [row];
-    rememberUndo(affected);
-    if (action === "add") row.sizes.push("1");
-    if (action === "remove") row.sizes.splice(Number(button.dataset.position), 1);
-    if (action === "reset") {
-      row.sizes = [];
-      row.sameTeacher = false;
+    if (action === "apply" || action === "cancel") {
+      if (action === "apply" && row.cardSizes.join() !== row.sizes.join()) {
+        rememberUndo([row]);
+        row.sizes = [...row.cardSizes];
+        if (row.sizes.length <= 1) {
+          row.sameTeacher = false;
+          row.distribution = "same_session";
+        }
+      }
+      row.selected = false;
+      drawOverview();
+      drawEditor();
+      rememberState();
+      overview.querySelector(`[data-index="${index}"] [data-pick]`)?.focus();
+      return;
     }
+    if (action === "add") row.cardSizes.push("1");
+    if (action === "remove") row.cardSizes.splice(Number(button.dataset.position), 1);
+    if (action === "reset") row.cardSizes = [];
     if (action === "copy") {
-      for (const other of affected) other.sizes = [...row.sizes];
+      for (const other of rows) {
+        if (other.selected && other.periods === row.periods) other.cardSizes = [...row.cardSizes];
+      }
     }
-    message.textContent = "";
-    drawOverview();
+    showMessage("");
     drawEditor();
-    rememberState();
-    if (action === "add") cards.querySelector(`[data-index="${index}"] [data-size="${row.sizes.length - 1}"]`).focus();
+    if (action === "add") cards.querySelector(`[data-index="${index}"] [data-size="${row.cardSizes.length - 1}"]`).focus();
   });
   saveSplit.onclick = () => {
     const pending = rows.filter(changed);
     if (!pending.length) {
-      message.textContent = "Dữ liệu tiết liền nhau đã được lưu.";
+      showMessage("");
+      showSaveSuccess();
       return;
     }
     saveChange(async () => {
@@ -428,7 +436,8 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope) {
         row.distribution = rule?.distribution ?? "same_session";
       }
       undoStack.length = 0;
-    }, "Đã lưu cách chia và phân bố cụm.");
+      showSaveSuccess();
+    });
   };
 
   setView(view);

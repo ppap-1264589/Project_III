@@ -27,7 +27,7 @@ function optionsHtml(values, labels, selected) {
   ).join("");
 }
 
-export async function renderFixedLessons(wrap, save, clearAll) {
+export async function renderFixedLessons(wrap, save, clearAll, showSaveSuccess) {
   const panel = document.createElement("div");
   panel.className = "lesson-blocks fixed-lessons";
   wrap.replaceChildren(panel);
@@ -274,7 +274,8 @@ export async function renderFixedLessons(wrap, save, clearAll) {
   async function persist(clearScope) {
     if (loading || saving || !data) return;
     if (!clearScope && !drafts.size) {
-      show("Dữ liệu các tiết đã ghim đã được lưu.", "ok");
+      show("");
+      showSaveSuccess();
       return;
     }
     const classId = data.class_id;
@@ -306,8 +307,12 @@ export async function renderFixedLessons(wrap, save, clearAll) {
           if (drafts.get(key) === choice) drafts.delete(key);
         }
         if (panel.isConnected) await load(data.class_id);
-        show(result.status === "timeout" ? "Đã lưu. Cần kiểm tra lại khi xếp lịch."
-          : "Đã lưu các tiết đã ghim.", result.status === "timeout" ? "warn" : "ok");
+        if (result.status === "timeout") {
+          show("Đã lưu. Cần kiểm tra lại khi xếp lịch.", "warn");
+        } else {
+          show("");
+          showSaveSuccess();
+        }
       } else {
         show(result.message, "bad", result.diagnostics);
       }
