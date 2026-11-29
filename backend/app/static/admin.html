@@ -4,12 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nhập và chỉnh sửa dữ liệu - Project 3</title>
-  <link rel="stylesheet" href="/static/app.css?v=lesson-block-overview">
+  <link rel="stylesheet" href="/static/app.css?v=main-nav">
   <script type="module" src="/static/admin.js?v=daily-teaching-limits"></script>
 </head>
 <body>
   <header>
     <h1>Nhập và chỉnh sửa dữ liệu</h1>
+    <nav class="main-nav" aria-label="Điều hướng chính">
+      <a href="/">Trang chủ</a>
+      <a href="/admin" aria-current="page">Quản trị dữ liệu</a>
+      <a href="/timetable">Xếp lịch</a>
+    </nav>
     <p>Chế độ quản trị cục bộ</p>
   </header>
   <main>
@@ -19,7 +24,6 @@
           <h2>Bảng dữ liệu nghiệp vụ</h2>
           <p class="muted">Chọn bảng, sửa từng ô như bảng tính, thêm hoặc xóa dòng. Bấm lưu để kiểm tra toàn bộ rồi ghi vào database.</p>
         </div>
-    <a class="button-link" href="/">Trở về trang chủ</a>
       </div>
       <div class="row" id="adminSections" role="group" aria-label="Phần quản trị">
         <button type="button" id="dataSection" aria-pressed="true" aria-controls="tableSelect gridWrap" disabled>Dữ liệu</button>
