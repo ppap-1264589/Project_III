@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch
+
+from ortools.sat.python import cp_model
 
 from app.solver import solve_timetable
 
@@ -33,6 +36,9 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "infeasible")
         self.assertNotIn("schedule", result)
         self.assertTrue(any("Teacher 2" in problem for problem in result["problems"]))
+        self.assertEqual({item["code"] for item in result["diagnostics"]},
+                         {"WEEKLY_MINIMUM_EXCEEDS_DEMAND", "TEACHER_WITHOUT_SUBJECT"})
+        self.assertTrue(all(item["cause"] and item["action"] for item in result["diagnostics"]))
 
     def test_objective_balances_load_when_assignment_allows_it(self):
         result = self.solve(
@@ -65,6 +71,10 @@ class SolverTests(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], "infeasible")
+        self.assertTrue(any("Lớp C1" in reason and "tiết 1" in reason for reason in result["problems"]))
+        self.assertTrue(any("Lớp C2" in reason and "tiết 1" in reason for reason in result["problems"]))
+        self.assertEqual([item["code"] for item in result["diagnostics"]],
+                         ["CONFLICT_DEMAND", "CONFLICT_DEMAND"])
 
     def test_blocked_class_slot_is_not_assigned(self):
         result = self.solve(
@@ -155,6 +165,8 @@ class SolverTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "error")
         self.assertIn("nhu cầu 3 tiết/tuần", result["problems"][0])
+        self.assertEqual([item["code"] for item in result["diagnostics"]],
+                         ["LESSON_BLOCK_DEMAND_MISMATCH", "MISSING_LESSON_SLOTS"])
 
 
     def test_daily_minimum_combines_sessions_and_allows_a_day_off(self):
@@ -180,6 +192,38 @@ class SolverTests(unittest.TestCase):
                     block_rules={pair: ([2], "same_session", False)},
                 )
                 self.assertEqual(result["status"], status)
+                if status == "infeasible":
+                    self.assertTrue(any(f"T1, Thứ Hai: tối đa {cap} tiết" in reason
+                                        for reason in result["problems"]))
+
+    def test_feasible_schedule_names_remaining_gaps(self):
+        slots = [{"id": str(i), "weekday": "Thứ Hai", "session": "Sáng", "period": i} for i in (1, 2, 3)]
+        solve_model = cp_model.CpSolver.Solve
+
+        def stop_after_solution(solver, model):
+            self.assertEqual(solve_model(solver, model), cp_model.OPTIMAL)
+            return cp_model.FEASIBLE
+
+        with patch.object(cp_model.CpSolver, "Solve", stop_after_solution), \
+             patch.object(cp_model.CpSolver, "BestObjectiveBound", return_value=0):
+            result = self.solve(
+                demands={("C1", "S1"): 2}, qualified={("T1", "S1")}, slots=slots,
+                class_busy={("C1", "Thứ Hai", "Sáng", 2)},
+            )
+        self.assertEqual(result["status"], "feasible")
+        self.assertEqual(len(result["schedule"]), 2)
+        self.assertIn("đáp ứng toàn bộ ràng buộc bắt buộc", result["message"])
+        self.assertIn("T1 · Thứ Hai · Sáng · trống tiết 2.", result["warnings"])
+
+    def test_timeout_does_not_report_a_conflict(self):
+        result = self.solve(
+            demands={("C1", "S1"): 1}, qualified={("T1", "S1")},
+            slots=[{"id": "P1", "weekday": "Thứ Hai", "session": "Sáng", "period": 1}],
+            time_limit=0,
+        )
+        self.assertEqual(result["status"], "timeout")
+        self.assertNotIn("schedule", result)
+        self.assertIn("Chưa đủ thông tin", result["message"])
 
 
 if __name__ == "__main__":

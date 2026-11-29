@@ -2,6 +2,12 @@
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const listHtml = (items) => (items && items.length ? "<ul>" + items.map((i) => `<li>${esc(i)}</li>`).join("") + "</ul>" : "");
+
+function diagnosticsHtml(data) {
+  if (!data.diagnostics?.length) return listHtml(data.problems);
+  return "<ul>" + data.diagnostics.map(({ cause, action }) =>
+    `<li><strong>${esc(cause)}</strong><br>${esc(action)}</li>`).join("") + "</ul>";
+}
 const vnDate = (iso) => iso.split("-").reverse().join("/");
 
 const dayNames = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"];
@@ -111,9 +117,10 @@ let hasSaved = false;
 let unsaved = false;
 
 function renderSchedule(data, message) {
-  $("result").className = "status ok";
+  const feasible = data.status === "feasible";
+  $("result").className = feasible ? "status warn" : "status ok";
   $("result").innerHTML = `${esc(message)} Học kỳ “${esc(data.semester.name)}”: ${data.semester.weeks} tuần, ` +
-    `tổng ${data.lessons.length} tiết (${esc(data.status)}).` + listHtml(data.warnings);
+    `tổng ${data.lessons.length} tiết.` + listHtml(data.warnings);
 
   $("loads").innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số tiết/tuần</th><th>Tiết trống</th></tr></thead><tbody>' +
     data.teacher_loads.map((t) => `<tr><td>${esc(t.teacher)} (${esc(t.teacher_id)})</td><td>${t.periods}</td><td>${t.gaps ?? "—"}</td></tr>`).join("") +
@@ -156,10 +163,11 @@ async function scheduleRequest(url, options, pending, onSuccess) {
 }
 
 function solve() {
-  return scheduleRequest("/api/solve", { method: "POST" }, "Đang tìm lịch…", (data) => {
+  return scheduleRequest("/api/solve", { method: "POST" }, "Đang tìm lịch và kiểm tra ràng buộc…", (data) => {
     if (!data.lessons) {
       $("result").className = "status bad";
-      $("result").innerHTML = esc(data.message) + listHtml(data.problems) + listHtml(data.warnings);
+      $("result").innerHTML = esc(data.message) + diagnosticsHtml(data) + listHtml(data.warnings) +
+        (schedule ? "<p>Bảng bên dưới vẫn là thời khóa biểu từ lần trước.</p>" : "");
       return;
     }
     renderSchedule(data, data.message + " Lời giải chưa lưu.");
@@ -169,7 +177,7 @@ function solve() {
 
 function loadSaved() {
   return scheduleRequest(savedUrl, {}, "Đang tải lời giải…", (data) => {
-    renderSchedule(data, "Đã tải thời khóa biểu đã lưu.");
+    renderSchedule(data, "Đã tải thời khóa biểu đã lưu. " + data.message);
     unsaved = false;
   });
 }
