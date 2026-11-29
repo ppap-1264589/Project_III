@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nhập và chỉnh sửa dữ liệu - Project 3</title>
-  <link rel="stylesheet" href="/static/app.css?v=class-activity-picker">
-  <script type="module" src="/static/admin.js?v=class-activities"></script>
+  <link rel="stylesheet" href="/static/app.css?v=lesson-block-overview">
+  <script type="module" src="/static/admin.js?v=lesson-block-overview"></script>
 </head>
 <body>
   <header>
@@ -21,8 +21,12 @@
         </div>
     <a class="button-link" href="/">Trở về trang chủ</a>
       </div>
+      <div class="row" id="adminSections" role="group" aria-label="Phần quản trị">
+        <button type="button" id="dataSection" aria-pressed="true" aria-controls="tableSelect gridWrap" disabled>Dữ liệu</button>
+        <button type="button" id="constraintsSection" class="secondary" aria-pressed="false" aria-controls="tableSelect gridWrap" disabled>Ràng buộc</button>
+      </div>
       <div class="admin-controls">
-        <label for="tableSelect">Bảng</label>
+        <label id="tableSelectLabel" for="tableSelect">Bảng</label>
         <select id="tableSelect"></select>
         <button id="addRow" class="secondary">Thêm dòng</button>
         <button id="reloadData" class="secondary">Tải lại từ database</button>
@@ -32,6 +36,20 @@
       <div id="status" class="status">Đang tải dữ liệu...</div>
       <div id="issues"></div>
       <div id="gridWrap" class="grid-wrap"></div>
+      <div id="loadSettings" hidden>
+        <form class="row">
+          <label for="minimum_periods_per_teacher">Tối thiểu (tiết/tuần)</label>
+          <input id="minimum_periods_per_teacher" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
+          <button type="submit" disabled>Lưu mức tối thiểu</button>
+        </form>
+        <form class="row section-heading">
+          <label for="maximum_periods_per_teacher">Tối đa (tiết/tuần)</label>
+          <input id="maximum_periods_per_teacher" type="number" min="0" placeholder="Bỏ trống" disabled>
+          <button type="submit" disabled>Lưu mức tối đa</button>
+        </form>
+        <p class="muted">Để trống một ô rồi bấm nút lưu tương ứng để bỏ giới hạn đó.</p>
+        <p id="settingMessage" class="muted" role="status"></p>
+      </div>
     </section>
     <section>
       <details id="destructiveActions">

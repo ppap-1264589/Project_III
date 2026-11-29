@@ -4,11 +4,11 @@ from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from .. import models
 from ..database import SessionLocal
-from ..db_io import MINIMUM_KEY, get_minimum, read_all, replace_all
+from ..db_io import MAXIMUM_KEY, MINIMUM_KEY, get_maximum, get_minimum, read_all, replace_all
 from ..excel_import import validate_tables
 from ..input_schema import SHEETS
 from .data_storage import save_tables
@@ -17,7 +17,8 @@ from .excel import clear_previews
 router = APIRouter(prefix="/api")
 
 class SettingsUpdate(BaseModel):
-    minimum_periods_per_teacher: int = Field(ge=0, le=40)
+    minimum_periods_per_teacher: int | None = Field(default=None, ge=0, le=40)
+    maximum_periods_per_teacher: int | None = Field(default=None, ge=0)
 
 
 # ---------- Cài đặt ----------
@@ -25,19 +26,30 @@ class SettingsUpdate(BaseModel):
 @router.get("/settings")
 def get_settings() -> dict:
     with SessionLocal() as session:
-        return {"minimum_periods_per_teacher": get_minimum(session)}
+        return {MINIMUM_KEY: get_minimum(session), MAXIMUM_KEY: get_maximum(session)}
 
 
 @router.put("/settings")
 def update_settings(payload: SettingsUpdate) -> dict:
-    value = str(payload.minimum_periods_per_teacher)
+    changes = payload.model_dump(exclude_unset=True)
     with SessionLocal.begin() as session:
-        item = session.get(models.AppSetting, MINIMUM_KEY)
-        if item is None:
-            session.add(models.AppSetting(key=MINIMUM_KEY, value=value))
-        else:
-            item.value = value
-    return {"minimum_periods_per_teacher": payload.minimum_periods_per_teacher}
+        session.execute(text("BEGIN IMMEDIATE"))
+        minimum = changes.get(MINIMUM_KEY, get_minimum(session))
+        maximum = changes.get(MAXIMUM_KEY, get_maximum(session))
+        if minimum is not None and maximum is not None and minimum > maximum:
+            raise HTTPException(422, "Mức tối thiểu không được lớn hơn mức tối đa.")
+        for key, value in changes.items():
+            item = session.get(models.AppSetting, key)
+            if key == MINIMUM_KEY and value is None:
+                value = ""  # Phân biệt bỏ giới hạn với chưa từng cấu hình.
+            if value is None:
+                if item is not None:
+                    session.delete(item)
+            elif item is None:
+                session.add(models.AppSetting(key=key, value=str(value)))
+            else:
+                item.value = str(value)
+    return {MINIMUM_KEY: minimum, MAXIMUM_KEY: maximum}
 
 
 # ---------- Thống kê trang chủ ----------
@@ -129,7 +141,7 @@ def save_admin_data(payload: dict) -> dict:
 
     fill_auto_ids(tables)
     with SessionLocal() as session:
-        minimum = get_minimum(session)
+        minimum = get_minimum(session) or 0
     validation = validate_tables(tables, minimum)
     if not validation["valid"]:
         raise HTTPException(status_code=422, detail={
@@ -142,7 +154,7 @@ def save_admin_data(payload: dict) -> dict:
 
 @router.delete("/admin/data")
 def clear_all_data() -> dict:
-    """Xóa sạch mọi bảng dữ liệu đầu vào (Excel hoặc nhập tay). Cài đặt mức tiết tối thiểu được giữ nguyên."""
+    """Xóa sạch dữ liệu đầu vào và các ràng buộc cụm theo lớp–môn."""
     with SessionLocal.begin() as session:
         replace_all(session, {name: [] for name in SHEETS})
         saved = session.get(models.SavedTimetable, 1)

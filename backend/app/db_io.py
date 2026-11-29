@@ -8,6 +8,7 @@ from . import models
 from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
 
 MINIMUM_KEY = "minimum_periods_per_teacher"
+MAXIMUM_KEY = "maximum_periods_per_teacher"
 
 # Tên sheet Excel -> (model, {tên cột Excel: tên thuộc tính của model})
 # THỨ TỰ QUAN TRỌNG: bảng cha (Lop, Mon, GiaoVien) phải đứng trước bảng con.
@@ -60,6 +61,11 @@ def replace_all(session: Session, data: dict[str, list[dict]]) -> None:
             for row in data[sheet]
         )
         session.flush()  # ghi bảng cha trước khi ghi bảng con
+    rules = models.LessonBlockRule
+    session.execute(delete(rules).where(
+        ~rules.class_id.in_(select(models.SchoolClass.id))
+        | ~rules.subject_id.in_(select(models.Subject.id))
+    ))
 
 
 def read_all(session: Session) -> dict[str, list[dict]]:
@@ -71,10 +77,17 @@ def read_all(session: Session) -> dict[str, list[dict]]:
     return result
 
 
-def get_minimum(session: Session) -> int:
-    """Mức tiết tối thiểu mỗi giáo viên (chỉ dùng để cảnh báo)."""
+def get_minimum(session: Session) -> int | None:
+    """Mức tiết tối thiểu mỗi giáo viên, hoặc None nếu đã bỏ giới hạn."""
     item = session.get(models.AppSetting, MINIMUM_KEY)
+    if item is not None and item.value == "":
+        return None
     try:
         return max(0, int(item.value)) if item else DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
     except ValueError:
         return DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
+
+
+def get_maximum(session: Session) -> int | None:
+    item = session.get(models.AppSetting, MAXIMUM_KEY)
+    return int(item.value) if item is not None else None

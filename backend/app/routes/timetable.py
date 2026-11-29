@@ -3,13 +3,13 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.sqlite import insert
 
 from .. import models
 from ..calendar_expand import expand_to_semester
 from ..database import SessionLocal
-from ..db_io import get_minimum
+from ..db_io import get_maximum, get_minimum
 from ..helpers import session_order, weekday_index
 from ..solver import solve_timetable
 from ..timetable_export import WeeklyGrid, export_weekly_grid
@@ -75,21 +75,27 @@ def load_solver_input(session) -> dict:
         "teacher_names": {t.id: t.display_name for t in session.scalars(select(models.Teacher))},
         "class_names": {c.id: c.name for c in session.scalars(select(models.SchoolClass))},
         "subject_names": {s.id: s.name for s in session.scalars(select(models.Subject))},
-        "min_periods": get_minimum(session),
+        "min_periods": get_minimum(session) or 0,
+        "max_periods": get_maximum(session),
+        "block_rules": {
+            (r.class_id, r.subject_id): (r.sizes, r.distribution, r.same_teacher)
+            for r in session.scalars(select(models.LessonBlockRule))
+        },
     }
 
 
 @router.post("/solve")
 def solve() -> dict:
     with SessionLocal() as session:
+        session.execute(text("BEGIN"))
         semester = session.scalars(select(models.SemesterConfig)).first()
         if semester is None:
             raise HTTPException(status_code=422, detail="Chưa có cấu hình học kỳ (HocKy). Hãy nhập ở trang Excel hoặc /admin.")
         inputs = load_solver_input(session)
-        result = solve_timetable(**inputs)
         holidays = {h.date: h.name for h in session.scalars(select(models.SchoolHoliday))}
         start_date, weeks, semester_name = semester.start_date, semester.duration_weeks, semester.name
 
+    result = solve_timetable(**inputs)
     schedule = result.pop("schedule", None)
     if schedule is not None:
         result["weeks"], result["lessons"] = expand_to_semester(schedule, start_date, weeks, holidays)

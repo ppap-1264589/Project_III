@@ -38,6 +38,16 @@ class ClassSubjectDemand(Base):
     periods_per_week: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class LessonBlockRule(Base):
+    __tablename__ = "lesson_block_rules"
+    # The admin grid replaces parent tables wholesale. replace_all prunes deleted pairs.
+    class_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    sizes: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    distribution: Mapped[str] = mapped_column(String(20), nullable=False)
+    same_teacher: Mapped[bool] = mapped_column(nullable=False)
+
+
 class TeachingAssignment(Base):
     """Imported reference assignment rows; not an algorithm-generated schedule."""
     __tablename__ = "teaching_assignments"

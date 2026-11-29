@@ -55,10 +55,9 @@ const countLabels = {
 };
 
 async function refreshData() {
-  const responses = await Promise.all([fetch("/api/settings"), fetch("/api/data/summary"), fetch("/api/teachers")]);
+  const responses = await Promise.all([fetch("/api/data/summary"), fetch("/api/teachers")]);
   if (responses.some((response) => !response.ok)) return;
-  const [settings, summary, teachers] = await Promise.all(responses.map((response) => response.json()));
-  byId("minimum").value = settings.minimum_periods_per_teacher;
+  const [summary, teachers] = await Promise.all(responses.map((response) => response.json()));
   const counts = Object.entries(summary.counts).filter(([name]) => name !== "reference_assignments");
   byId("counts").innerHTML = counts.map(([name, count]) =>
     '<div class="metric"><b>' + count + "</b><span>" + escapeHtml(countLabels[name] ?? name.replaceAll("_", " ")) + "</span></div>",
@@ -148,21 +147,6 @@ byId("save").addEventListener("click", async () => {
   } catch (error) {
     byId("result").className = "status bad";
     byId("result").textContent = error.message;
-  }
-});
-
-byId("saveSetting").addEventListener("click", async () => {
-  try {
-    const response = await fetch("/api/settings", {
-      method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ minimum_periods_per_teacher: Number(byId("minimum").value) }),
-    });
-    const data = await readResponse(response);
-    if (!response.ok) throw new Error(data.detail || "Mức phải từ 0 đến 40.");
-    byId("settingMessage").textContent = "Đã lưu mức " + data.minimum_periods_per_teacher + " tiết/tuần.";
-    await refreshData();
-  } catch (error) {
-    byId("settingMessage").textContent = error.message;
   }
 });
 
