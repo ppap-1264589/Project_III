@@ -6,11 +6,54 @@ Các hàm ở đây nhận dữ liệu do solver.py chuẩn bị:
   names:       Names, tra tên lớp/môn/giáo viên theo mã
   block_rules: {(lớp, môn): BlockRule(sizes, distribution, same_teacher)}
   pins:        {(lớp, khung): (môn | None, giáo viên | None)}
+Các hàm công khai cũng nhận tuple thường theo đúng thứ tự trường trên.
 """
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
+from typing import NamedTuple
 
 from .helpers import slot_sort_key
+
+
+class BlockRule(NamedTuple):
+    """Cách chia số tiết/tuần của một cặp lớp–môn thành các cụm tiết liền nhau."""
+    sizes: list          # độ dài từng cụm, ví dụ [2, 1, 1]
+    distribution: str    # "same_session" | "different_sessions" | "different_days"
+    same_teacher: bool   # mọi cụm phải do cùng một giáo viên dạy
+
+
+class Limits(NamedTuple):
+    """Giới hạn số tiết dạy của mỗi giáo viên. None nghĩa là không giới hạn."""
+    min_week: int
+    max_week: int | None
+    min_day: int
+    max_day: int | None
+
+
+class Names(NamedTuple):
+    """Tra tên hiển thị theo mã. Mã không có tên thì hiện chính mã đó."""
+    teachers: dict
+    classes: dict
+    subjects: dict
+
+    def teacher(self, teacher_id):
+        return self.teachers.get(teacher_id, teacher_id)
+
+    def class_(self, class_id):
+        return self.classes.get(class_id, class_id)
+
+    def subject(self, subject_id):
+        return self.subjects.get(subject_id, subject_id)
+
+
+def _named(block_rules=None, limits=None, names=None):
+    """Chuyển tuple thường thành BlockRule/Limits/Names (tuple có tên giữ nguyên)."""
+    return (
+        {pair: BlockRule(*rule) for pair, rule in (block_rules or {}).items()},
+        Limits(*limits) if limits is not None else None,
+        Names(*names) if names is not None else None,
+    )
+
 
 DISTRIBUTION_TEXT = {
     "same_session": "được phép cùng buổi",
@@ -152,6 +195,7 @@ def _check_missing_data(data, block_rules, names):
 
 def check_input(data, block_rules, limits, names):
     """Trả về kết quả lỗi nếu dữ liệu chắc chắn không giải được, ngược lại trả về None."""
+    block_rules, limits, names = _named(block_rules, limits, names)
     issues = _check_missing_data(data, block_rules, names)
     capacity_issues = _check_capacity(data, limits, names) if data.demands and data.slots else []
     if issues:
@@ -194,6 +238,7 @@ def _invalid_pin_reason(data, key, subject, teacher, slots, names):
 
 def check_pins(data, pins, names, block_rules):
     """Trả về kết quả lỗi nếu các ô ghim mâu thuẫn rõ ràng, ngược lại trả về None."""
+    block_rules, _, names = _named(block_rules, names=names)
     slots = {slot["id"]: slot for slot in data.slots}
     issues = []
     pin_of_teacher_slot = {}                 # (giáo viên, khung) -> ô ghim đầu tiên dùng
@@ -339,6 +384,7 @@ def _describe_conflict(conflict, data, block_rules, limits, names, pins):
 
 
 def infeasible_result(conflict, data, block_rules, limits, names, pins):
+    block_rules, limits, names = _named(block_rules, limits, names)
     if conflict:
         return _failure(
             "infeasible",

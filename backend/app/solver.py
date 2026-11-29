@@ -58,48 +58,17 @@ Chế độ chẩn đoán
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from math import ceil
-from typing import NamedTuple
 
 from ortools.sat.python import cp_model
 
 from . import timetable_diagnostics as diagnostics
+from .timetable_diagnostics import BlockRule, Limits, Names
 from .helpers import fold, slot_sort_key, weekday_index
 
 
 # ---------------------------------------------------------------------------
 # Cấu trúc dữ liệu
 # ---------------------------------------------------------------------------
-
-class BlockRule(NamedTuple):
-    """Cách chia số tiết/tuần của một cặp lớp–môn thành các cụm tiết liền nhau."""
-    sizes: list          # độ dài từng cụm, ví dụ [2, 1, 1]
-    distribution: str    # "same_session" | "different_sessions" | "different_days"
-    same_teacher: bool   # mọi cụm phải do cùng một giáo viên dạy
-
-
-class Limits(NamedTuple):
-    """Giới hạn số tiết dạy của mỗi giáo viên. None nghĩa là không giới hạn."""
-    min_week: int
-    max_week: int | None
-    min_day: int
-    max_day: int | None
-
-
-class Names(NamedTuple):
-    """Tra tên hiển thị theo mã. Mã không có tên thì hiện chính mã đó."""
-    teachers: dict
-    classes: dict
-    subjects: dict
-
-    def teacher(self, teacher_id):
-        return self.teachers.get(teacher_id, teacher_id)
-
-    def class_(self, class_id):
-        return self.classes.get(class_id, class_id)
-
-    def subject(self, subject_id):
-        return self.subjects.get(subject_id, subject_id)
-
 
 @dataclass
 class PreparedData:
