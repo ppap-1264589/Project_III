@@ -6,8 +6,8 @@ import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=day-sessions";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=class-activities";
-import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=save-position";
-import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=save-position";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=draft-clear";
+import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=remember-class";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -85,7 +85,7 @@ function showSection(section, preferredTable = lastTableBySection[section]) {
     '<option value="' + escapeHtml(name) + '">' + escapeHtml(
       { [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
         [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
-        [blockOption]: "Tiết liền nhau theo môn",
+        [blockOption]: "Tiết liền nhau theo lớp/môn",
         [pinOption]: "Cố định tiết theo lớp" }[name] || labels[name] || name,
     ) + "</option>",
   ).join("");

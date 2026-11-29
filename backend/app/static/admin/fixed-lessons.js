@@ -2,7 +2,8 @@ import { escapeHtml as esc, readResponse } from "./helpers.js";
 import { confirmDelete } from "./table-grid.js?v=delete-layout";
 
 const endpoint = "/api/fixed-lessons";
-let selectedClass = "";
+const selectedClassKey = "admin.fixedLessons.selectedClass";
+let selectedClass = sessionStorage.getItem(selectedClassKey) ?? "";
 const drafts = new Map();
 export function discardPinDrafts() {
   drafts.clear();
@@ -151,6 +152,7 @@ export async function renderFixedLessons(wrap, save, clearAll, showSaveSuccess) 
       if (version !== generation || !panel.isConnected) return;
       data = result;
       selectedClass = data.class_id ?? "";
+      sessionStorage.setItem(selectedClassKey, selectedClass);
       classes.innerHTML = Object.entries(data.classes).sort((a, b) => a[1].localeCompare(b[1], "vi"))
         .map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join("");
       classes.value = selectedClass;
@@ -233,7 +235,11 @@ export async function renderFixedLessons(wrap, save, clearAll, showSaveSuccess) 
     previewTimer = setTimeout(preview, 180);
   }
 
-  classes.addEventListener("change", () => load(classes.value));
+  classes.addEventListener("change", () => {
+    selectedClass = classes.value;
+    sessionStorage.setItem(selectedClassKey, selectedClass);
+    load(selectedClass);
+  });
   grid.addEventListener("click", (event) => {
     const button = event.target.closest("[data-slot]");
     if (!button || saving) return;

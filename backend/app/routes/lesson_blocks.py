@@ -51,8 +51,8 @@ def read_block_editor() -> dict:
         session.execute(text("BEGIN"))
         return {
             "subjects": [{"id": row.id, "name": row.name}
-                         for row in session.scalars(select(models.Subject).order_by(models.Subject.name))],
-            "classes": [{"id": row.id, "name": row.name}
+                         for row in session.scalars(select(models.Subject).order_by(models.Subject.id))],
+            "classes": [{"id": row.id, "name": row.name, "grade": row.grade}
                         for row in session.scalars(select(models.SchoolClass).order_by(models.SchoolClass.name))],
             "demands": [{"class_id": row.class_id, "subject_id": row.subject_id, "periods": row.periods_per_week}
                         for row in session.scalars(select(models.ClassSubjectDemand))],
