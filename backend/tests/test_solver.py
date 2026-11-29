@@ -157,5 +157,30 @@ class SolverTests(unittest.TestCase):
         self.assertIn("nhu cầu 3 tiết/tuần", result["problems"][0])
 
 
+    def test_daily_minimum_combines_sessions_and_allows_a_day_off(self):
+        pair = ("C1", "S1")
+        slots = [
+            {"id": "morning", "weekday": "Thứ Hai", "session": "Sáng", "period": 1},
+            {"id": "afternoon", "weekday": "Thứ 2", "session": "Chiều", "period": 1},
+            {"id": "next-day", "weekday": "Thứ Ba", "session": "Sáng", "period": 1},
+        ]
+        result = self.solve(
+            demands={pair: 2}, qualified={("T1", "S1")}, slots=slots, min_daily_periods=2,
+        )
+        self.assertEqual(result["status"], "optimal")
+        self.assertEqual({row["slot_id"] for row in result["schedule"]}, {"morning", "afternoon"})
+
+    def test_daily_maximum_counts_each_period_of_a_block(self):
+        pair = ("C1", "S1")
+        slots = [{"id": str(i), "weekday": "Thứ Hai", "session": "Sáng", "period": i} for i in (1, 2)]
+        for cap, status in [(0, "infeasible"), (1, "infeasible"), (2, "optimal")]:
+            with self.subTest(cap=cap):
+                result = self.solve(
+                    demands={pair: 2}, qualified={("T1", "S1")}, slots=slots, max_daily_periods=cap,
+                    block_rules={pair: ([2], "same_session", False)},
+                )
+                self.assertEqual(result["status"], status)
+
+
 if __name__ == "__main__":
     unittest.main()

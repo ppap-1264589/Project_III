@@ -11,12 +11,12 @@ import { renderLessonBlocks } from "./admin/lesson-blocks.js?v=overview";
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
 const minimumOption = "minimum_periods_per_teacher";
-const maximumOption = "maximum_periods_per_teacher";
+const dailyOption = "minimum_periods_per_teacher_per_day";
 const loadSettings = byId("loadSettings");
 const loadControls = loadSettings.querySelectorAll("input, button");
 const settingMessage = byId("settingMessage");
 const blockOption = "lesson_blocks";
-const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, blockOption];
+const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption];
 const lastTableBySection = { data: null, constraints: null };
 
 let dataSet = {};
@@ -53,12 +53,13 @@ function sectionForTable(table) {
 }
 
 function showSection(section, preferredTable = lastTableBySection[section]) {
-  const tables = [...Object.keys(tableColumns), minimumOption, blockOption].filter(
+  const tables = [...Object.keys(tableColumns), minimumOption, dailyOption, blockOption].filter(
     (name) => name !== "PhanCong" && sectionForTable(name) === section,
   );
   tableSelect.innerHTML = tables.map((name) =>
     '<option value="' + escapeHtml(name) + '">' + escapeHtml(
       { [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
+        [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
         [blockOption]: "Tiết liền nhau theo môn" }[name] || labels[name] || name,
     ) + "</option>",
   ).join("");
@@ -80,7 +81,7 @@ async function loadTeachingLimits() {
     const response = await fetch("/api/settings");
     const settings = await readResponse(response);
     if (!response.ok) throw new Error("Không tải được mức tiết dạy.");
-    for (const key of [minimumOption, maximumOption]) byId(key).value = settings[key] ?? "";
+    for (const input of loadSettings.querySelectorAll("input")) input.value = settings[input.id] ?? "";
     loadControls.forEach((control) => { control.disabled = false; });
     settingMessage.textContent = "";
   } catch (error) {
@@ -94,7 +95,8 @@ loadSettings.addEventListener("submit", async (event) => {
   const input = event.target.querySelector("input");
   const key = input.id;
   const value = input.value === "" ? null : input.valueAsNumber;
-  const label = key === minimumOption ? "tối thiểu" : "tối đa";
+  const label = key.startsWith("minimum_") ? "tối thiểu" : "tối đa";
+  const unit = input.closest("[data-load-unit]").dataset.loadUnit;
   loadControls.forEach((control) => { control.disabled = true; });
   try {
     const response = await fetch("/api/settings", {
@@ -108,8 +110,8 @@ loadSettings.addEventListener("submit", async (event) => {
     }
     input.value = settings[key] ?? "";
     settingMessage.textContent = settings[key] === null
-      ? "Đã bỏ giới hạn " + label + "."
-      : "Đã lưu mức " + label + " " + settings[key] + " tiết/tuần.";
+      ? "Đã bỏ giới hạn " + label + " theo " + unit + "."
+      : "Đã lưu mức " + label + " " + settings[key] + " tiết/" + unit + ".";
   } catch (error) {
     settingMessage.textContent = error.message;
   } finally {
@@ -121,13 +123,18 @@ function renderGrid() {
   activeTable = tableSelect.value;
   lastTableBySection[sectionForTable(activeTable)] = activeTable;
   gridWrap.onclick = gridWrap.onchange = gridWrap.oninput = gridWrap.onkeydown = gridWrap.onpointerdown = null;
-  const isLoadSetting = activeTable === minimumOption;
+  const isLoadSetting = activeTable === minimumOption || activeTable === dailyOption;
   const isBlockSetting = activeTable === blockOption;
   loadSettings.hidden = !isLoadSetting;
   for (const id of ["reloadData", "saveData", "clearTable", "status", "issues", "gridWrap"]) {
     byId(id).hidden = isLoadSetting || (isBlockSetting && id !== "gridWrap");
   }
   if (isLoadSetting) {
+    const unit = activeTable === dailyOption ? "ngày" : "tuần";
+    for (const group of loadSettings.querySelectorAll("[data-load-unit]")) {
+      group.hidden = group.dataset.loadUnit !== unit;
+    }
+    if (loadSettingsRequested && !loadSettings.querySelector("input:disabled")) settingMessage.textContent = "";
     byId("addRow").hidden = true;
     gridWrap.innerHTML = "";
     if (!loadSettingsRequested) loadTeachingLimits();

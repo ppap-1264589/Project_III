@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nhập và chỉnh sửa dữ liệu - Project 3</title>
   <link rel="stylesheet" href="/static/app.css?v=lesson-block-overview">
-  <script type="module" src="/static/admin.js?v=lesson-block-overview"></script>
+  <script type="module" src="/static/admin.js?v=daily-teaching-limits"></script>
 </head>
 <body>
   <header>
@@ -37,16 +37,31 @@
       <div id="issues"></div>
       <div id="gridWrap" class="grid-wrap"></div>
       <div id="loadSettings" hidden>
-        <form class="row">
-          <label for="minimum_periods_per_teacher">Tối thiểu (tiết/tuần)</label>
-          <input id="minimum_periods_per_teacher" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
-          <button type="submit" disabled>Lưu mức tối thiểu</button>
-        </form>
-        <form class="row section-heading">
-          <label for="maximum_periods_per_teacher">Tối đa (tiết/tuần)</label>
-          <input id="maximum_periods_per_teacher" type="number" min="0" placeholder="Bỏ trống" disabled>
-          <button type="submit" disabled>Lưu mức tối đa</button>
-        </form>
+        <div data-load-unit="tuần">
+          <form class="row">
+            <label for="minimum_periods_per_teacher">Tối thiểu (tiết/tuần)</label>
+            <input id="minimum_periods_per_teacher" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
+            <button type="submit" disabled>Lưu mức tối thiểu</button>
+          </form>
+          <form class="row section-heading">
+            <label for="maximum_periods_per_teacher">Tối đa (tiết/tuần)</label>
+            <input id="maximum_periods_per_teacher" type="number" min="0" placeholder="Bỏ trống" disabled>
+            <button type="submit" disabled>Lưu mức tối đa</button>
+          </form>
+        </div>
+        <div data-load-unit="ngày" hidden>
+          <form class="row">
+            <label for="minimum_periods_per_teacher_per_day">Tối thiểu (tiết/ngày)</label>
+            <input id="minimum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+            <button type="submit" disabled>Lưu mức tối thiểu</button>
+          </form>
+          <form class="row section-heading">
+            <label for="maximum_periods_per_teacher_per_day">Tối đa (tiết/ngày)</label>
+            <input id="maximum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+            <button type="submit" disabled>Lưu mức tối đa</button>
+          </form>
+          <p class="muted">Áp dụng cho từng giáo viên trong tuần mẫu, tính tổng cả sáng và chiều. Mức tối thiểu chỉ áp dụng vào ngày có dạy.</p>
+        </div>
         <p class="muted">Để trống một ô rồi bấm nút lưu tương ứng để bỏ giới hạn đó.</p>
         <p id="settingMessage" class="muted" role="status"></p>
       </div>

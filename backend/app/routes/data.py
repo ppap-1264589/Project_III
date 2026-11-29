@@ -8,7 +8,10 @@ from sqlalchemy import func, select, text
 
 from .. import models
 from ..database import SessionLocal
-from ..db_io import MAXIMUM_KEY, MINIMUM_KEY, get_maximum, get_minimum, read_all, replace_all
+from ..db_io import (
+    DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY,
+    get_maximum, get_minimum, get_optional_limit, read_all, replace_all,
+)
 from ..excel_import import validate_tables
 from ..input_schema import SHEETS
 from .data_storage import save_tables
@@ -19,14 +22,26 @@ router = APIRouter(prefix="/api")
 class SettingsUpdate(BaseModel):
     minimum_periods_per_teacher: int | None = Field(default=None, ge=0, le=40)
     maximum_periods_per_teacher: int | None = Field(default=None, ge=0)
+    minimum_periods_per_teacher_per_day: int | None = Field(default=None, ge=0)
+    maximum_periods_per_teacher_per_day: int | None = Field(default=None, ge=0)
 
 
 # ---------- Cài đặt ----------
 
+def teaching_limits(session) -> dict:
+    return {
+        MINIMUM_KEY: get_minimum(session),
+        MAXIMUM_KEY: get_maximum(session),
+        DAILY_MINIMUM_KEY: get_optional_limit(session, DAILY_MINIMUM_KEY),
+        DAILY_MAXIMUM_KEY: get_optional_limit(session, DAILY_MAXIMUM_KEY),
+    }
+
+
 @router.get("/settings")
 def get_settings() -> dict:
     with SessionLocal() as session:
-        return {MINIMUM_KEY: get_minimum(session), MAXIMUM_KEY: get_maximum(session)}
+        session.execute(text("BEGIN"))
+        return teaching_limits(session)
 
 
 @router.put("/settings")
@@ -34,10 +49,14 @@ def update_settings(payload: SettingsUpdate) -> dict:
     changes = payload.model_dump(exclude_unset=True)
     with SessionLocal.begin() as session:
         session.execute(text("BEGIN IMMEDIATE"))
-        minimum = changes.get(MINIMUM_KEY, get_minimum(session))
-        maximum = changes.get(MAXIMUM_KEY, get_maximum(session))
-        if minimum is not None and maximum is not None and minimum > maximum:
-            raise HTTPException(422, "Mức tối thiểu không được lớn hơn mức tối đa.")
+        limits = teaching_limits(session) | changes
+        for min_key, max_key, unit in [
+            (MINIMUM_KEY, MAXIMUM_KEY, "tuần"),
+            (DAILY_MINIMUM_KEY, DAILY_MAXIMUM_KEY, "ngày"),
+        ]:
+            minimum, maximum = limits[min_key], limits[max_key]
+            if minimum is not None and maximum is not None and minimum > maximum:
+                raise HTTPException(422, f"Mức tối thiểu theo {unit} không được lớn hơn mức tối đa.")
         for key, value in changes.items():
             item = session.get(models.AppSetting, key)
             if key == MINIMUM_KEY and value is None:
@@ -49,7 +68,7 @@ def update_settings(payload: SettingsUpdate) -> dict:
                 session.add(models.AppSetting(key=key, value=str(value)))
             else:
                 item.value = str(value)
-    return {MINIMUM_KEY: minimum, MAXIMUM_KEY: maximum}
+    return limits
 
 
 # ---------- Thống kê trang chủ ----------

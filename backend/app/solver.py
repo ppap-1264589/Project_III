@@ -249,7 +249,28 @@ def _add_lesson_blocks(model, data, pair, rule, sessions, add_lesson, periods_of
                 model.AddAtMostOne(covers_slot[previous["id"]] + starts_at[current["id"]])
 
 
-def _build_model(data, min_periods, max_periods, block_rules):
+def _limit_daily_loads(model, slots, lessons_of_teacher_slot, minimum, maximum):
+    day_by_slot = {slot["id"]: _session_key(slot)[0] for slot in slots}
+    daily_lessons = defaultdict(list)
+    available_slots = Counter()
+    for (teacher_id, slot_id), lessons in lessons_of_teacher_slot.items():
+        key = (teacher_id, day_by_slot[slot_id])
+        daily_lessons[key].extend(lessons)
+        available_slots[key] += 1
+
+    for key, lessons in daily_lessons.items():
+        upper = available_slots[key] if maximum is None else min(available_slots[key], maximum)
+        load = sum(lessons)
+        if upper < minimum or upper == 0:
+            model.Add(load == 0)
+        elif minimum > 1:
+            # Một ngày có thể để trống hoặc đạt mức tối thiểu.
+            model.AddLinearExpressionInDomain(load, cp_model.Domain.FromIntervals([[0, 0], [minimum, upper]]))
+        elif upper < available_slots[key]:
+            model.Add(load <= upper)
+
+
+def _build_model(data, min_periods, max_periods, block_rules, min_daily_periods, max_daily_periods):
     """Dựng mô hình cho cả các cặp lớp–môn có cụm và các cặp xếp theo từng tiết."""
     model = cp_model.CpModel()
     lessons = []
@@ -301,6 +322,8 @@ def _build_model(data, min_periods, max_periods, block_rules):
         if max_periods is not None and max_periods < len(data.slots):
             model.Add(periods <= max_periods)
 
+    if min_daily_periods > 1 or max_daily_periods is not None:
+        _limit_daily_loads(model, data.slots, lessons_of_teacher_slot, min_daily_periods, max_daily_periods)
     _minimize_teacher_gaps(model, data, lessons_of_teacher_slot)
     return model, lessons
 
@@ -413,6 +436,8 @@ def solve_timetable(
     time_limit=30.0,
     workers=8,
     block_rules=None,
+    min_daily_periods=0,
+    max_daily_periods=None,
 ):
     block_rules = block_rules or {}
     demands = {key: periods for key, periods in demands.items() if periods > 0}
@@ -435,7 +460,7 @@ def solve_timetable(
     if problems:
         return _fail("infeasible", "Không thể xếp lịch vì dữ liệu chưa đủ.", problems)
 
-    model, lessons = _build_model(data, min_periods, max_periods, block_rules)
+    model, lessons = _build_model(data, min_periods, max_periods, block_rules, min_daily_periods, max_daily_periods)
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = float(time_limit)
@@ -446,6 +471,8 @@ def solve_timetable(
         problems = ["Thử bớt giờ bận của giáo viên, thêm giáo viên cho môn có tải sát giới hạn, hoặc giảm nhu cầu tiết."]
         if block_rules:
             problems.append("Kiểm tra số tiết liền có thể xếp trong mỗi buổi, cách phân bố cụm và lựa chọn cùng giáo viên.")
+        if min_daily_periods > 1 or max_daily_periods is not None:
+            problems.append("Kiểm tra giới hạn số tiết dạy mỗi ngày cùng với tải tuần và giờ bận của giáo viên.")
         return _fail("infeasible",
                      "Bộ giải chứng minh được không có lịch thỏa mọi ràng buộc.",
                      problems)
