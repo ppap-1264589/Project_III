@@ -45,6 +45,21 @@ class DistributionUpdate(BaseModel):
     distribution: Distribution
 
 
+def _rule_values(choice):
+    """Giá trị cần ghi cho một cách chia cụm hợp lệ.
+
+    Cụm sắp từ dài đến ngắn. Chỉ có một cụm thì không cần "cùng giáo viên" và luôn là "same_session".
+    Không gửi distribution thì giữ phân bố đang lưu (dòng mới mặc định "same_session").
+    """
+    sizes = sorted(choice.sizes, reverse=True)
+    values = {"sizes": sizes, "same_teacher": len(sizes) > 1 and choice.same_teacher}
+    if len(sizes) == 1:
+        values["distribution"] = "same_session"
+    elif choice.distribution is not None:
+        values["distribution"] = choice.distribution
+    return values
+
+
 @router.get("")
 def read_block_editor() -> dict:
     with SessionLocal() as session:
@@ -95,15 +110,7 @@ def save_block_rules(payload: BlockUpdate | BlockBatchUpdate) -> dict:
             if demand is None or sum(choice.sizes) != demand.periods_per_week:
                 raise HTTPException(422, f"Tổng số tiết trong các cụm của lớp {school_class.name} "
                                     "phải bằng nhu cầu tiết học đã lưu. Hãy tải lại nếu nhu cầu vừa thay đổi.")
-            sizes = sorted(choice.sizes, reverse=True)
-            values = {
-                "sizes": sizes,
-                "same_teacher": len(sizes) > 1 and choice.same_teacher,
-            }
-            if len(sizes) == 1:
-                values["distribution"] = "same_session"
-            elif choice.distribution is not None:
-                values["distribution"] = choice.distribution
+            values = _rule_values(choice)
             statement = insert(models.LessonBlockRule).values(
                 class_id=choice.class_id, subject_id=choice.subject_id,
                 **({"distribution": "same_session"} | values),
