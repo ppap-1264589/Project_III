@@ -120,6 +120,7 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 .empty-grid{padding:16px}
 .status{margin-top:14px;padding:11px 13px;border-radius:8px;background:#eef3f8}
 .status:empty{display:none}
+.lesson-options .status{white-space:pre-line}
 .status.ok{background:#e8f6ee;color:#17633a}.status.bad{background:#fff0ee;color:#9b3025}.status.warn{background:#fff7e5;color:#805900}
 .issue{margin:9px 0;padding:11px 13px;border-left:3px solid #d9a426;border-radius:4px;background:#fffbef}
 .issue.error{border-color:#c53d35;background:#fff5f4}.issue-title{margin-bottom:3px;font-weight:700;color:#263b52}

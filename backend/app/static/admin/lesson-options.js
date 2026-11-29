@@ -52,8 +52,8 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
     </div>
     <div class="pin-grid" data-week></div>
     <div data-selection></div>
-    <div data-editor></div>
-    <div class="status" role="status" hidden></div>`;
+    <div class="status" role="status" hidden></div>
+    <div data-editor></div>`;
   const entity = panel.querySelector("[data-entity]");
   const week = panel.querySelector("[data-week]");
   const editor = panel.querySelector("[data-editor]");
@@ -73,6 +73,8 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
   };
   const slotTime = (slot) => busySlotKey({ thu: slot.weekday, buoi: slot.session, tiet_so: slot.period });
   const locallyBlocked = (kind, owner, slot) => unsavedBusy[kind]?.has(keyOf([owner, slotTime(slot)]));
+  const assignmentBlocked = (kind, owner, slot) =>
+    locallyBlocked(kind, owner, slot) || metadata.busy_slots_by_kind?.[kind]?.[owner]?.includes(slot.id);
   const blockedSlots = (owner) => metadata.slots.filter((slot) =>
     metadata.busy_slots[owner]?.includes(slot.id) || locallyBlocked(scope, owner, slot)
   ).map((slot) => slot.id);
@@ -109,7 +111,7 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
           if (!slot) return "<td>–</td>";
           if (unavailable.has(slot.id)) {
             const reason = scope === "class" ? "Lớp không thể học" : "Giáo viên không thể dạy";
-            return `<td title="${reason}"><span class="muted">${reason}</span></td>`;
+            return `<td title="${reason}" style="text-align: center; vertical-align: middle"><span class="muted">${reason}</span></td>`;
           }
           const allow = countBySlot.get(keyOf(["allow", slot.id])) ?? 0;
           const forbid = countBySlot.get(keyOf(["forbid", slot.id])) ?? 0;
@@ -204,15 +206,25 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
           <div class="lesson-option-choices"></div>
           <button type="button" class="secondary" data-confirm>Thêm mục đã chọn</button>
         </div>
+        <div class="row">
+          <input type="search" data-search-rows aria-label="Tìm phương án ${caption.toLowerCase()} đã thêm"
+            placeholder="Tìm trong phương án đã thêm">
+          <button type="button" class="secondary" data-remove-matches>Bỏ các kết quả tìm được</button>
+        </div>
         <ul data-rows></ul>
+        <button type="button" class="secondary" data-remove-all
+          aria-label="Bỏ tất cả phương án ${caption.toLowerCase()}">Bỏ tất cả</button>
         <button type="button" data-confirm-mode>Xác nhận phương án ${caption.toLowerCase()}</button>`;
       const list = pane.querySelector("[data-rows]");
+      const searchRows = pane.querySelector("[data-search-rows]");
+      const removeMatches = pane.querySelector("[data-remove-matches]");
       const picker = pane.querySelector("[data-picker]");
       const add = pane.querySelector("[data-add]");
       const search = pane.querySelector("[data-search]");
       const choiceList = pane.querySelector(".lesson-option-choices");
       const confirm = pane.querySelector("[data-confirm]");
       const selectAll = pane.querySelector("[data-select-all]");
+      const removeAll = pane.querySelector("[data-remove-all]");
       const confirmMode = pane.querySelector("[data-confirm-mode]");
       const checked = new Set();
       function visibleChoices() {
@@ -235,15 +247,29 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
         selectAll.setAttribute("aria-pressed", String(allSelected));
         selectAll.textContent = allSelected ? "Bỏ chọn tất cả" : "Chọn tất cả";
         confirm.disabled = !checked.size;
+        removeAll.disabled = !rows.size && !checked.size;
         confirmMode.disabled = !edits[mode] && !checked.size;
         if (focusIndex !== undefined) choiceList.querySelector(`[value="${focusIndex}"]`)?.focus();
       }
+      function matchingRows() {
+        const term = searchRows.value.trim().toLocaleLowerCase("vi");
+        return [...rows].filter(([, ids]) => {
+          const searchable = ids.map((id, index) => metadata.names[kinds[index]][id] ?? id)
+            .concat(ids).join(" ").toLocaleLowerCase("vi");
+          return searchable.includes(term);
+        });
+      }
       function drawRows() {
-        list.innerHTML = [...rows].sort(([, a], [, b]) => compareAssignments(a, b))
+        const matches = matchingRows();
+        removeMatches.disabled = !searchRows.value.trim() || !matches.length;
+        list.innerHTML = matches.sort(([, a], [, b]) => compareAssignments(a, b))
           .map(([key, ids]) => `<li><span>${esc(label(ids))}
             ${availableKeys.has(key) ? "" : '<small class="muted"> · Không còn khả dụng</small>'}</span>
             <button type="button" class="secondary" data-remove="${esc(key)}"
               aria-label="Bỏ ${esc(label(ids))}">×</button></li>`).join("") || "<li class='muted'>Chưa có phương án.</li>";
+        if (!matches.length && rows.size) {
+          list.innerHTML = "<li class='muted'>Không tìm thấy phương án khớp từ khóa.</li>";
+        }
         drawChoices();
       }
       function stageRows() {
@@ -300,6 +326,17 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
       list.onclick = ({ target }) => {
         if (!target.dataset.remove) return;
         rows.delete(target.dataset.remove);
+        stageRows();
+      };
+      removeAll.onclick = () => {
+        rows.clear();
+        checked.clear();
+        stageRows();
+      };
+      searchRows.oninput = drawRows;
+      removeMatches.onclick = () => {
+        if (removeMatches.disabled) return;
+        for (const [key] of matchingRows()) rows.delete(key);
         stageRows();
       };
       drawRows();
@@ -372,15 +409,31 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
     const others = new Set(kinds.filter((kind) => kind !== scope && drafts.has(kind))
       .flatMap((kind) => confirmedRows(drafts.get(kind), kind)).map(keyOf));
     const previous = new Set(state.rows.map(keyOf));
-    for (const row of rows) {
-      const slot = metadata.slots.find(({ id }) => id === row[1]);
-      if (!previous.has(keyOf(row)) && slot &&
-          (locallyBlocked("class", row[2], slot) || locallyBlocked("teacher", row[4], slot))) {
-        throw new Error("Có phương án trùng giờ lớp không thể học hoặc giờ giáo viên không thể dạy.");
-      }
-      if (!previous.has(keyOf(row)) && others.has(keyOf([oppositeMode(row[0]), ...row.slice(1)]))) {
-        throw new Error("Phương án trùng với một phương án đối diện đã xác nhận ở bảng khác.");
-      }
+    const additions = rows.filter((row) => !previous.has(keyOf(row)));
+    const conflictsBySlot = new Map();
+    const slotsById = new Map(metadata.slots.map((slot) => [slot.id, slot]));
+    for (const [mode, id, classId, subjectId, teacherId] of additions) {
+      const slot = slotsById.get(id);
+      if (!slot) continue;
+      const className = metadata.names.class[classId] ?? classId;
+      const subjectName = metadata.names.subject[subjectId] ?? subjectId;
+      const teacherName = metadata.names.teacher[teacherId] ?? teacherId;
+      const reasons = [];
+      if (assignmentBlocked("class", classId, slot)) reasons.push(`lớp ${className} không thể học`);
+      if (assignmentBlocked("teacher", teacherId, slot)) reasons.push(`giáo viên ${teacherName} (${teacherId}) không thể dạy`);
+      if (!reasons.length) continue;
+      if (!conflictsBySlot.has(id)) conflictsBySlot.set(id, []);
+      conflictsBySlot.get(id).push(
+        `• ${modes[mode]} — ${className} · ${subjectName} · ${teacherName} (${teacherId}): ${reasons.join("; ")}.`
+      );
+    }
+    if (conflictsBySlot.size) {
+      const details = metadata.slots.flatMap((slot) => conflictsBySlot.has(slot.id)
+        ? [slotLabel(slot), ...conflictsBySlot.get(slot.id)] : []);
+      throw new Error(["Kiểm tra các phương án trùng giờ dưới đây.", ...details].join("\n"));
+    }
+    if (additions.some(([mode, ...ids]) => others.has(keyOf([oppositeMode(mode), ...ids])))) {
+      throw new Error("Phương án trùng với một phương án đối diện đã xác nhận ở bảng khác.");
     }
     return request({ scope, preview }, { rows, previous: state.previous });
   }

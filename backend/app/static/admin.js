@@ -7,7 +7,7 @@ import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=clear-toolbar";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=clear-toolbar";
 import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=view-row";
-import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=teacher-id-order";
+import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=search-added-options";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
