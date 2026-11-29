@@ -6,14 +6,25 @@ import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=day-sessions";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=class-activities";
+import { renderLessonBlocks } from "./admin/lesson-blocks.js?v=overview";
 
 const gridWrap = byId("gridWrap");
+const tableSelect = byId("tableSelect");
+const minimumOption = "minimum_periods_per_teacher";
+const maximumOption = "maximum_periods_per_teacher";
+const loadSettings = byId("loadSettings");
+const loadControls = loadSettings.querySelectorAll("input, button");
+const settingMessage = byId("settingMessage");
+const blockOption = "lesson_blocks";
+const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, blockOption];
+const lastTableBySection = { data: null, constraints: null };
 
 let dataSet = {};
 let tableColumns = {};
 let activeTable = null;
 let busyTeacher = "";
 let busyClass = "";
+let loadSettingsRequested = false;
 
 async function loadData(successMessage = "Đã tải lại dữ liệu từ database") {
   byId("status").className = "status";
@@ -25,14 +36,9 @@ async function loadData(successMessage = "Đã tải lại dữ liệu từ data
     dataSet = result.tables;
     tableColumns = result.columns;
     const previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
-    const select = byId("tableSelect");
-    const visibleTables = Object.keys(tableColumns).filter((name) => name !== "PhanCong");
-    select.innerHTML = visibleTables.map((name) =>
-      '<option value="' + escapeHtml(name) + '">' + escapeHtml(labels[name] || name) + "</option>",
-    ).join("");
-    activeTable = visibleTables.includes(previous) ? previous : visibleTables[0];
-    select.value = activeTable;
-    renderGrid();
+    showSection(sectionForTable(previous), previous);
+    byId("dataSection").disabled = false;
+    byId("constraintsSection").disabled = false;
     byId("status").className = "status ok";
     byId("status").textContent = successMessage;
     byId("issues").innerHTML = "";
@@ -42,11 +48,95 @@ async function loadData(successMessage = "Đã tải lại dữ liệu từ data
   }
 }
 
+function sectionForTable(table) {
+  return constraintTables.includes(table) ? "constraints" : "data";
+}
+
+function showSection(section, preferredTable = lastTableBySection[section]) {
+  const tables = [...Object.keys(tableColumns), minimumOption, blockOption].filter(
+    (name) => name !== "PhanCong" && sectionForTable(name) === section,
+  );
+  tableSelect.innerHTML = tables.map((name) =>
+    '<option value="' + escapeHtml(name) + '">' + escapeHtml(
+      { [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
+        [blockOption]: "Tiết liền nhau theo môn" }[name] || labels[name] || name,
+    ) + "</option>",
+  ).join("");
+  tableSelect.value = tables.includes(preferredTable) ? preferredTable : tables[0];
+
+  for (const name of ["data", "constraints"]) {
+    const button = byId(name + "Section");
+    button.setAttribute("aria-pressed", String(name === section));
+    button.classList.toggle("secondary", name !== section);
+  }
+  byId("tableSelectLabel").textContent = section === "constraints" ? "Loại ràng buộc" : "Bảng";
+  renderGrid();
+}
+
+async function loadTeachingLimits() {
+  loadSettingsRequested = true;
+  settingMessage.textContent = "Đang tải mức tiết dạy...";
+  try {
+    const response = await fetch("/api/settings");
+    const settings = await readResponse(response);
+    if (!response.ok) throw new Error("Không tải được mức tiết dạy.");
+    for (const key of [minimumOption, maximumOption]) byId(key).value = settings[key] ?? "";
+    loadControls.forEach((control) => { control.disabled = false; });
+    settingMessage.textContent = "";
+  } catch (error) {
+    loadSettingsRequested = false;
+    settingMessage.textContent = error.message;
+  }
+}
+
+loadSettings.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = event.target.querySelector("input");
+  const key = input.id;
+  const value = input.value === "" ? null : input.valueAsNumber;
+  const label = key === minimumOption ? "tối thiểu" : "tối đa";
+  loadControls.forEach((control) => { control.disabled = true; });
+  try {
+    const response = await fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [key]: value }),
+    });
+    const settings = await readResponse(response);
+    if (!response.ok) {
+      throw new Error(typeof settings.detail === "string" ? settings.detail : "Không lưu được mức tiết dạy.");
+    }
+    input.value = settings[key] ?? "";
+    settingMessage.textContent = settings[key] === null
+      ? "Đã bỏ giới hạn " + label + "."
+      : "Đã lưu mức " + label + " " + settings[key] + " tiết/tuần.";
+  } catch (error) {
+    settingMessage.textContent = error.message;
+  } finally {
+    loadControls.forEach((control) => { control.disabled = false; });
+  }
+});
+
 function renderGrid() {
-  activeTable = byId("tableSelect").value;
+  activeTable = tableSelect.value;
+  lastTableBySection[sectionForTable(activeTable)] = activeTable;
   gridWrap.onclick = gridWrap.onchange = gridWrap.oninput = gridWrap.onkeydown = gridWrap.onpointerdown = null;
-  byId("addRow").hidden = ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
-  if (activeTable === "GV_Mon") {
+  const isLoadSetting = activeTable === minimumOption;
+  const isBlockSetting = activeTable === blockOption;
+  loadSettings.hidden = !isLoadSetting;
+  for (const id of ["reloadData", "saveData", "clearTable", "status", "issues", "gridWrap"]) {
+    byId(id).hidden = isLoadSetting || (isBlockSetting && id !== "gridWrap");
+  }
+  if (isLoadSetting) {
+    byId("addRow").hidden = true;
+    gridWrap.innerHTML = "";
+    if (!loadSettingsRequested) loadTeachingLimits();
+    return;
+  }
+  byId("addRow").hidden = isBlockSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
+  if (isBlockSetting) {
+    renderLessonBlocks(gridWrap);
+  } else if (activeTable === "GV_Mon") {
     renderTeacherSubjects(gridWrap, dataSet);
   } else if (activeTable === "NhuCau") {
     renderDemandMatrix(gridWrap, dataSet);
@@ -61,11 +151,20 @@ function renderGrid() {
   }
 }
 
-byId("tableSelect").addEventListener("change", () => {
-  sessionStorage.setItem("admin.activeTable", byId("tableSelect").value);
+tableSelect.addEventListener("change", () => {
   captureVisibleInputs(gridWrap, dataSet[activeTable]);
   renderGrid();
+  sessionStorage.setItem("admin.activeTable", activeTable);
 });
+
+for (const section of ["data", "constraints"]) {
+  byId(section + "Section").addEventListener("click", () => {
+    if (sectionForTable(activeTable) === section) return;
+    captureVisibleInputs(gridWrap, dataSet[activeTable]);
+    showSection(section);
+    sessionStorage.setItem("admin.activeTable", activeTable);
+  });
+}
 
 gridWrap.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;   // isComposing: không chặn Enter khi đang gõ Telex/VNI

@@ -42,7 +42,7 @@ Hàm mục tiêu: giảm tổng số tiết trống của giáo viên
   Khi tổng nhỏ nhất, gap[g, k] = 1 đúng khi k là tiết trống.
   Hàm mục tiêu không ảnh hưởng ràng buộc (1)-(5). Khung giờ vẫn được phép để trống.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from ortools.sat.python import cp_model
@@ -120,7 +120,7 @@ def _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names):
 # Bước 2: kiểm tra nhanh để báo lỗi dễ hiểu trước khi giải
 # ---------------------------------------------------------------------------
 
-def _find_data_problems(data, min_periods, teacher_names, class_names, subject_names):
+def _find_data_problems(data, min_periods, max_periods, teacher_names, class_names, subject_names):
     """Trả về danh sách lỗi dữ liệu chắc chắn làm bài toán vô nghiệm."""
     problems = []
 
@@ -133,6 +133,14 @@ def _find_data_problems(data, min_periods, teacher_names, class_names, subject_n
             f"Để {len(data.all_teachers)} giáo viên đều dạy ít nhất {min_periods} tiết/tuần, "
             f"cần ít nhất {minimum_total} tiết/tuần."
         )
+
+    if max_periods is not None:
+        maximum_total = len(data.all_teachers) * max_periods
+        if total_periods > maximum_total:
+            problems.append(
+                f"Tổng nhu cầu là {total_periods} tiết/tuần, nhưng {len(data.all_teachers)} giáo viên "
+                f"chỉ có thể dạy tối đa {maximum_total} tiết/tuần với mức {max_periods} tiết mỗi người."
+            )
 
     # Mỗi giáo viên phải có đủ khung rảnh để đạt mức tối thiểu
     if min_periods > 0:
@@ -185,15 +193,82 @@ def _slots_by_session(slots):
     return [sorted(group, key=lambda slot: slot["period"]) for group in groups.values()]
 
 
-def _build_model(data, min_periods):
-    """Tạo biến, ràng buộc (1)-(6) và hàm mục tiêu ở đầu file. Trả về (model, danh sách Lesson)."""
+def _add_lesson_blocks(model, data, pair, rule, sessions, add_lesson, periods_of_teacher):
+    """Chọn vị trí và giáo viên cho từng cụm bằng các biến đặt cụm."""
+    class_id, subject_id = pair
+    sizes, distribution, same_teacher = rule
+    required_counts = Counter(sizes)
+    placements_by_size = defaultdict(list)
+    placements_by_group = defaultdict(list)
+    starts_at = defaultdict(list)
+    covers_slot = defaultdict(list)
+    teachers = data.teachers_of_subject[subject_id]
+    blocked = data.blocked_slots_of_class[class_id]
+    teacher_choices = {}
+    if same_teacher:
+        teacher_choices = {
+            teacher_id: model.NewBoolVar(f"block_teacher_{class_id}_{subject_id}_{teacher_id}")
+            for teacher_id in teachers
+        }
+        model.AddExactlyOne(teacher_choices.values())
+
+    for teacher_id in teachers:
+        available = {slot["id"] for slot in data.free_slots_of_teacher[teacher_id]} - blocked
+        for session in sessions:
+            session_key = _session_key(session[0])
+            group = session_key[0] if distribution == "different_days" else session_key
+            for size in required_counts:
+                for start in range(len(session) - size + 1):
+                    window = session[start:start + size]
+                    first = window[0]
+                    if window[-1]["period"] - first["period"] != size - 1:
+                        continue
+                    if any(slot["id"] not in available for slot in window):
+                        continue
+                    placed = model.NewBoolVar(f"block_{class_id}_{subject_id}_{teacher_id}_{first['id']}_{size}")
+                    placements_by_size[size].append(placed)
+                    placements_by_group[group].append(placed)
+                    periods_of_teacher[teacher_id].append(size * placed)
+                    if same_teacher:
+                        model.AddImplication(placed, teacher_choices[teacher_id])
+                    starts_at[first["id"]].append(placed)
+                    for slot in window:
+                        covers_slot[slot["id"]].append(placed)
+                        add_lesson(placed, class_id, subject_id, teacher_id, slot)
+
+    for size, count in required_counts.items():
+        model.Add(sum(placements_by_size[size]) == count)
+    if distribution != "same_session":
+        for placements in placements_by_group.values():
+            model.AddAtMostOne(placements)
+
+    # Hai cụm của cùng một lớp–môn không được chạm nhau trong một buổi.
+    for session in sessions:
+        for previous, current in zip(session, session[1:]):
+            if current["period"] == previous["period"] + 1:
+                model.AddAtMostOne(covers_slot[previous["id"]] + starts_at[current["id"]])
+
+
+def _build_model(data, min_periods, max_periods, block_rules):
+    """Dựng mô hình cho cả các cặp lớp–môn có cụm và các cặp xếp theo từng tiết."""
     model = cp_model.CpModel()
     lessons = []
     lessons_of_class_slot = defaultdict(list)    # (lớp, khung)       -> các biến teach
     lessons_of_teacher_slot = defaultdict(list)  # (giáo viên, khung) -> các biến teach
     periods_of_teacher = defaultdict(list)       # giáo viên -> các biểu thức nhu_cau · assign
 
+    sessions = _slots_by_session(data.slots)
+
+    def add_lesson(var, class_id, subject_id, teacher_id, slot):
+        lessons.append(Lesson(var, class_id, subject_id, teacher_id, slot))
+        lessons_of_class_slot[(class_id, slot["id"])].append(var)
+        lessons_of_teacher_slot[(teacher_id, slot["id"])].append(var)
+
     for (class_id, subject_id), periods in sorted(data.demands.items()):
+        pair = (class_id, subject_id)
+        if pair in block_rules:
+            _add_lesson_blocks(model, data, pair, block_rules[pair], sessions, add_lesson, periods_of_teacher)
+            continue
         blocked = data.blocked_slots_of_class[class_id]
         assign_vars = []
 
@@ -208,9 +283,7 @@ def _build_model(data, min_periods):
                     continue
                 teach = model.NewBoolVar(f"teach_{class_id}_{subject_id}_{teacher_id}_{slot['id']}")
                 teach_vars.append(teach)
-                lessons.append(Lesson(teach, class_id, subject_id, teacher_id, slot))
-                lessons_of_class_slot[(class_id, slot["id"])].append(teach)
-                lessons_of_teacher_slot[(teacher_id, slot["id"])].append(teach)
+                add_lesson(teach, class_id, subject_id, teacher_id, slot)
 
             model.Add(sum(teach_vars) == periods * assign)  # (2)
 
@@ -221,9 +294,12 @@ def _build_model(data, min_periods):
     for same_teacher_slot in lessons_of_teacher_slot.values():
         model.AddAtMostOne(same_teacher_slot)  # (4)
 
-    if min_periods > 0:
-        for teacher_id in data.all_teachers:
-            model.Add(sum(periods_of_teacher[teacher_id]) >= min_periods)  # (5)
+    for teacher_id in data.all_teachers:
+        periods = sum(periods_of_teacher[teacher_id])
+        if min_periods > 0:
+            model.Add(periods >= min_periods)  # (5)
+        if max_periods is not None and max_periods < len(data.slots):
+            model.Add(periods <= max_periods)
 
     _minimize_teacher_gaps(model, data, lessons_of_teacher_slot)
     return model, lessons
@@ -333,10 +409,21 @@ def solve_timetable(
     teacher_names, class_names, subject_names,   # {id: tên}, dùng trong thông báo và kết quả
     class_busy=(),    # {(class_id, weekday, session, period)}                (Lop_Ban)
     min_periods=0,    # số tiết tối thiểu mỗi giáo viên trong tuần mẫu
+    max_periods=None, # số tiết tối đa mỗi giáo viên trong tuần mẫu
     time_limit=30.0,
     workers=8,
+    block_rules=None,
 ):
+    block_rules = block_rules or {}
     demands = {key: periods for key, periods in demands.items() if periods > 0}
+    outdated = [
+        f"Lớp {class_names.get(class_id, class_id)} · {subject_names.get(subject_id, subject_id)}: "
+        f"cụm {' + '.join(map(str, sizes))}, nhu cầu {demands.get((class_id, subject_id), 0)} tiết/tuần."
+        for (class_id, subject_id), (sizes, _, _) in block_rules.items()
+        if sum(sizes) != demands.get((class_id, subject_id), 0)
+    ]
+    if outdated:
+        return _fail("error", "Hãy cập nhật ràng buộc Tiết liền nhau theo môn trước khi xếp lịch.", outdated)
     if not demands:
         return _fail("error", "Chưa có nhu cầu tiết học (NhuCau) để xếp lịch.")
     if not slots:
@@ -344,11 +431,11 @@ def solve_timetable(
 
     data = _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names)
 
-    problems = _find_data_problems(data, min_periods, teacher_names, class_names, subject_names)
+    problems = _find_data_problems(data, min_periods, max_periods, teacher_names, class_names, subject_names)
     if problems:
         return _fail("infeasible", "Không thể xếp lịch vì dữ liệu chưa đủ.", problems)
 
-    model, lessons = _build_model(data, min_periods)
+    model, lessons = _build_model(data, min_periods, max_periods, block_rules)
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = float(time_limit)
@@ -356,9 +443,12 @@ def solve_timetable(
     status = solver.Solve(model)
 
     if status == cp_model.INFEASIBLE:
+        problems = ["Thử bớt giờ bận của giáo viên, thêm giáo viên cho môn có tải sát giới hạn, hoặc giảm nhu cầu tiết."]
+        if block_rules:
+            problems.append("Kiểm tra số tiết liền có thể xếp trong mỗi buổi, cách phân bố cụm và lựa chọn cùng giáo viên.")
         return _fail("infeasible",
                      "Bộ giải chứng minh được không có lịch thỏa mọi ràng buộc.",
-                     ["Thử bớt giờ bận của giáo viên, thêm giáo viên cho môn có tải sát giới hạn, hoặc giảm nhu cầu tiết."])
+                     problems)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return _fail("timeout", f"Chưa tìm được lịch trong {time_limit:g} giây (chưa kết luận là vô nghiệm). "
                                 "Thử tăng thời gian hoặc giảm tải giáo viên.")

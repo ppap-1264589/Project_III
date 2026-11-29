@@ -37,7 +37,7 @@ async def preview_input(file: Annotated[UploadFile, File(description="Workbook t
         raise HTTPException(status_code=400, detail="Tệp tải lên không có định dạng XLSX hợp lệ.")
 
     with SessionLocal() as session:
-        minimum = get_minimum(session)
+        minimum = get_minimum(session) or 0
     result = parse_and_validate(content, minimum)
     result["filename"] = file.filename
     result["preview_id"] = None
