@@ -1,4 +1,6 @@
 import { escapeHtml, readResponse } from "./helpers.js";
+import { confirmDelete } from "./table-grid.js?v=delete-layout";
+import { createBlockMatrix } from "./lesson-block-matrix.js?v=copy-subject";
 
 const distributions = [
   ["same_session", "Cho phép cùng buổi (mặc định)"],
@@ -6,12 +8,37 @@ const distributions = [
   ["different_days", "Mỗi cụm một ngày khác nhau"],
 ];
 const endpoint = "/api/lesson-blocks";
+const stateKey = "admin.lesson-blocks.v1";
 
-async function request(path = "", payload) {
-  const options = payload === undefined ? undefined : {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
-  };
-  const response = await fetch(endpoint + path, options);
+let cachedState;
+
+export function discardBlockDrafts() {
+  const state = editorState();
+  state.drafts = {};
+  state.selections = {};
+  try {
+    sessionStorage.removeItem(stateKey);
+  } catch {
+    // The in-memory drafts are already cleared.
+  }
+}
+
+function editorState() {
+  if (cachedState) return cachedState;
+  try {
+    cachedState = JSON.parse(sessionStorage.getItem(stateKey));
+  } catch {
+    // The editor can still keep its state in memory.
+  }
+  return cachedState ??= { view: "class", scope: {}, selections: {}, drafts: {} };
+}
+
+async function request(payload) {
+  const response = await fetch(endpoint, payload === undefined ? { cache: "no-store" } : {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
   const result = await readResponse(response);
   if (!response.ok) {
     throw new Error(typeof result.detail === "string" ? result.detail : "Không thể tải hoặc lưu ràng buộc tiết liền nhau.");
@@ -19,12 +46,11 @@ async function request(path = "", payload) {
   return result;
 }
 
-const validSize = (size) => Number.isInteger(Number(size)) && Number(size) > 0;
+const validSize = (size) => /^\d+$/.test(size) && Number.isSafeInteger(Number(size)) && Number(size) > 0;
 const total = (sizes) => sizes.reduce((sum, size) => sum + Number(size), 0);
 const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === row.periods;
-const stale = (row) => row.rule && total(row.rule.sizes) !== row.periods;
 
-export async function renderLessonBlocks(wrap) {
+export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) {
   const panel = document.createElement("div");
   panel.className = "lesson-blocks";
   wrap.replaceChildren(panel);
@@ -37,6 +63,7 @@ export async function renderLessonBlocks(wrap) {
     panel.textContent = error.message;
     return;
   }
+  if (!panel.isConnected) return;
   if (!data.subjects.length || !data.classes.length) {
     panel.textContent = "Hãy lưu ít nhất một môn học và một lớp trong phần Dữ liệu.";
     return;
@@ -47,30 +74,124 @@ export async function renderLessonBlocks(wrap) {
       <div class="row" role="group" aria-label="Góc nhìn">
         <button type="button" data-view="class">Theo lớp</button>
         <button type="button" data-view="subject">Theo môn</button>
+        <button type="button" data-view="matrix">Theo bảng</button>
       </div>
       <label for="blockScope"></label>
       <select id="blockScope"></select>
+      <button type="button" class="secondary" data-copy-scope>Sao chép cấu hình lớp</button>
     </div>
-    <div class="block-overview"></div>
-    <div class="block-editor" hidden>
-      <h2>Chia cụm tiết</h2>
-      <div class="block-cards"></div>
-      <div><button type="button" data-action="save-split">Lưu cách chia</button></div>
+    <div class="block-workspace">
+      <div class="block-overview"></div>
+      <div class="block-matrix" hidden></div>
+      <div class="block-editor" hidden>
+        <h2>Chia cụm tiết</h2>
+        <div class="block-cards"></div>
+      </div>
     </div>
-    <p class="block-message" role="status"></p>`;
+    <button type="button" class="secondary" data-cancel-split hidden>Hủy thao tác</button>
+    <p class="status block-message" role="status"></p>`;
 
   const scope = panel.querySelector("#blockScope");
   const overview = panel.querySelector(".block-overview");
   const editor = panel.querySelector(".block-editor");
   const cards = panel.querySelector(".block-cards");
   const message = panel.querySelector(".block-message");
-  const saveSplit = panel.querySelector('[data-action="save-split"]');
-  const selectedScope = { class: "", subject: "" };
-  let view = "class";
+  function showMessage(text, style = "") {
+    message.classList.toggle("ok", style === "ok");
+    message.classList.toggle("bad", style === "bad");
+    message.textContent = text;
+  }
+  const undo = panel.querySelector("[data-cancel-split]");
+  clearScope.hidden = false;
+  const state = editorState();
+  let view = state.view;
   let rows = [];
   let saving = false;
+  const undoStack = [];
 
-  function setView(nextView) {
+  const scopeKeyOf = () => JSON.stringify([view, scope.value]);
+  const pairKey = (row) => JSON.stringify([row.classId, row.subjectId]);
+  const ruleVersion = (row) => JSON.stringify(row.rule ?? null);
+  const keyOf = (classId, subjectId) => JSON.stringify([classId, subjectId]);
+  const pairs = new Map();
+  for (const entry of [...data.rules, ...data.demands]) {
+    const key = keyOf(entry.class_id, entry.subject_id);
+    if (!pairs.has(key)) pairs.set(key, {
+      classId: entry.class_id, subjectId: entry.subject_id,
+      periods: 0, selected: false,
+    });
+    const row = pairs.get(key);
+    if ("periods" in entry) row.periods = entry.periods;
+    else row.rule = entry;
+  }
+  for (const [key, row] of pairs) {
+    const draft = state.drafts[key];
+    const values = draft?.base === ruleVersion(row) ? draft : {
+      sizes: row.rule?.sizes.map(String) ?? [],
+      sameTeacher: row.rule?.same_teacher ?? false,
+      distribution: row.rule?.distribution ?? "same_session",
+    };
+    Object.assign(row, values, { sizes: [...values.sizes] });
+  }
+
+  const matrix = createBlockMatrix(panel.querySelector(".block-matrix"), {
+    data, state, getRow: (classId, subjectId) => pairs.get(keyOf(classId, subjectId)),
+    openScope: setView, showMessage, validSplit,
+    rememberSelection: persistState,
+    edit(row) {
+      rows = [row];
+      row.selected = true;
+      row.name = `${data.classes.find(({ id }) => id === row.classId).name} · ${data.subjects.find(({ id }) => id === row.subjectId).name}`;
+      row.cardSizes = [...row.sizes];
+      row.cardDistribution = row.distribution;
+      row.cardTeacher = row.sameTeacher;
+      drawEditor();
+    },
+    apply(changes) {
+      rememberUndo(changes.map(({ target }) => target));
+      for (const { target, values } of changes) {
+        Object.assign(target, values, { cardSizes: [...values.sizes] });
+        target.cardDistribution = target.distribution;
+        target.cardTeacher = target.sameTeacher;
+      }
+      finishEdit();
+    },
+    undo: undoLast,
+    busy: () => saving,
+  });
+  const copyScope = panel.querySelector("[data-copy-scope]");
+  copyScope.addEventListener("click", () => matrix.copyClass(data.classes.findIndex(({ id }) => id === scope.value)));
+
+  function rememberState() {
+    state.view = view;
+    if (view !== "matrix") {
+      state.scope[view] = scope.value;
+      state.selections[scopeKeyOf()] = rows.filter((row) => row.selected).map(pairKey);
+    }
+    for (const row of pairs.values()) {
+      const key = pairKey(row);
+      if (!changed(row) && row.distribution === (row.rule?.distribution ?? "same_session")) {
+        delete state.drafts[key];
+        continue;
+      }
+      state.drafts[key] = {
+        base: ruleVersion(row), sizes: [...row.sizes],
+        sameTeacher: row.sameTeacher, distribution: row.distribution,
+      };
+    }
+    persistState();
+  }
+
+  function persistState() {
+    try {
+      sessionStorage.setItem(stateKey, JSON.stringify(state));
+    } catch {
+      // In-memory state remains available while switching tables.
+    }
+  }
+
+  function setView(nextView, selectedId) {
+    if (view === "matrix" && !matrix.element.hidden) matrix.rememberScroll();
     view = nextView;
     const byClass = view === "class";
     const options = byClass ? data.classes : data.subjects;
@@ -79,38 +200,64 @@ export async function renderLessonBlocks(wrap) {
       button.setAttribute("aria-pressed", String(active));
       button.classList.toggle("secondary", !active);
     }
-    panel.querySelector('label[for="blockScope"]').textContent = byClass ? "Lớp" : "Môn học";
+    const inMatrix = view === "matrix";
+    panel.classList.toggle("is-matrix", inMatrix);
+    const label = panel.querySelector('label[for="blockScope"]');
+    label.hidden = scope.hidden = overview.hidden = inMatrix;
+    matrix.element.hidden = !inMatrix;
+    copyScope.hidden = !byClass;
+    if (inMatrix) {
+      rows = [];
+      showMessage("");
+      finishEdit();
+      matrix.focus();
+      return;
+    }
+    label.textContent = byClass ? "Lớp" : "Môn học";
     scope.innerHTML = options.map(({ id, name }) =>
       `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`).join("");
-    scope.value = selectedScope[view] || options[0].id;
+    const previous = selectedId ?? state.scope[view];
+    scope.value = options.some(({ id }) => id === previous) ? previous : options[0].id;
     startScope();
   }
 
   function startScope() {
-    selectedScope[view] = scope.value;
     const byClass = view === "class";
-    const scopeKey = byClass ? "class_id" : "subject_id";
-    const rowKey = byClass ? "subject_id" : "class_id";
-    const demands = new Map(data.demands.filter((row) => row[scopeKey] === scope.value)
-      .map((row) => [row[rowKey], row.periods]));
-    const rules = new Map(data.rules.filter((row) => row[scopeKey] === scope.value)
-      .map((row) => [row[rowKey], row]));
     const options = byClass ? data.subjects : data.classes;
-    rows = options.map(({ id, name }) => {
-      const rule = rules.get(id);
-      return {
-        name, classId: byClass ? scope.value : id, subjectId: byClass ? id : scope.value,
-        periods: demands.get(id) ?? 0, selected: false, rule,
-        sizes: rule?.sizes.map(String) ?? [], sameTeacher: rule?.same_teacher ?? false,
-        distribution: rule?.distribution ?? "same_session",
-      };
-    }).filter((row) => row.periods > 0 || row.rule);
-    message.textContent = "";
+    rows = options.flatMap(({ id, name }) => {
+      const row = pairs.get(byClass ? keyOf(scope.value, id) : keyOf(id, scope.value));
+      return row && (row.periods > 0 || row.rule) ? [Object.assign(row, { name })] : [];
+    });
+    const selected = new Set(state.selections[scopeKeyOf()]);
+    for (const row of rows) {
+      const key = pairKey(row);
+      row.selected = selected.has(key);
+      row.cardSizes = [...row.sizes];
+    }
+    showMessage("");
     drawOverview();
     drawEditor();
+    rememberState();
+  }
+
+  function rowsToClear() {
+    const activeRows = new Set(rows.filter((row) => row.selected));
+    const scopeRows = view === "matrix" ? [...pairs.values()] : rows;
+    return scopeRows.filter((row) => row.sizes.length || (activeRows.has(row) && row.cardSizes?.length));
+  }
+
+  function updateClearScope() {
+    clearScope.textContent = "Xóa toàn bộ cách chia" + (
+      view === "matrix" ? "" : view === "class" ? " theo lớp" : " theo môn"
+    );
+    clearScope.disabled = !rowsToClear().length;
   }
 
   function drawOverview() {
+    if (view === "matrix") {
+      matrix.draw();
+      return;
+    }
     const byClass = view === "class";
     if (!rows.length) {
       overview.textContent = "Chưa có nhu cầu tiết học đã lưu.";
@@ -119,32 +266,30 @@ export async function renderLessonBlocks(wrap) {
     overview.innerHTML = `
       <table class="block-overview-table">
         <thead><tr><th scope="col">${byClass ? "Môn học" : "Lớp"}</th><th scope="col">Tiết/tuần</th>
-          <th scope="col">Chia cụm</th><th scope="col">Phân bố cụm trong tuần</th></tr></thead>
+          <th scope="col">Chia cụm</th><th scope="col">Phân bố cụm trong tuần</th>
+          ${byClass ? "" : '<th scope="col">Thao tác</th>'}</tr></thead>
         <tbody>${rows.map((row, index) => {
-          const outdated = stale(row);
-          const splitStatus = row.rule
-            ? `<strong>${row.rule.sizes.join(" + ")}</strong> <span class="${outdated ? "block-stale" : "muted"}">
-                ${outdated ? "Cần cập nhật" : "Đã lưu"}</span>`
+          const outdated = row.sizes.length && !validSplit(row);
+          const splitStatus = row.sizes.length
+            ? `<strong>${row.sizes.join(" + ")}</strong>${outdated
+              ? ' <span class="block-stale">Cần cập nhật</span>' : ""}`
             : '<span class="muted">Chưa chia cụm</span>';
-          const canDistribute = row.rule?.sizes.length > 1 && !outdated;
+          const canDistribute = row.sizes.length > 1;
           return `<tr data-index="${index}">
-            <th scope="row">${byClass ? escapeHtml(row.name)
-              : `<label><input type="checkbox" data-pick ${row.selected ? "checked" : ""}> ${escapeHtml(row.name)}</label>`}</th>
+            <th scope="row"><label><input type="checkbox" data-pick ${row.selected ? "checked" : ""}> ${escapeHtml(row.name)}</label></th>
             <td>${row.periods}</td>
-            <td><div class="row">${splitStatus}
-              ${byClass ? `<button type="button" class="secondary" data-edit aria-expanded="${row.selected}"
-                aria-label="Sửa cách chia môn ${escapeHtml(row.name)}">Sửa cách chia</button>` : ""}
-            </div>${row.rule?.same_teacher ? '<small class="muted">Cùng một giáo viên</small>' : ""}</td>
-            <td>${canDistribute ? `<div class="row">
+            <td>${splitStatus}</td>
+            <td>${canDistribute ? `<div class="block-distribution">
               <select data-distribution aria-label="Phân bố cụm của ${escapeHtml(row.name)}">
                 ${distributions.map(([value, label]) => `<option value="${value}"
                   ${value === row.distribution ? "selected" : ""}>${label}</option>`).join("")}
               </select>
-              <button type="button" class="secondary" data-save-distribution ${row.distribution === row.rule.distribution ? "disabled" : ""}>
-                Lưu phân bố</button>
-            </div>` : outdated && row.rule.sizes.length > 1
-              ? `<span class="muted">${distributions.find(([value]) => value === row.rule.distribution)?.[1] ?? ""}</span>`
-              : "—"}</td>
+              <label><input type="checkbox" data-same-teacher ${row.sameTeacher ? "checked" : ""}>
+                Cùng một giáo viên dạy tất cả các cụm</label>
+            </div>` : "-"}</td>
+            ${byClass ? "" : `<td><button type="button" class="secondary" data-copy-subject
+              ${row.sizes.length && !outdated && data.classes.length > 1 ? "" : "disabled"}>
+              Sao chép cấu hình môn hiện tại của lớp</button></td>`}
           </tr>`;
         }).join("")}</tbody>
       </table>`;
@@ -155,24 +300,37 @@ export async function renderLessonBlocks(wrap) {
     editor.hidden = !selected.length;
     cards.innerHTML = rows.map((row, index) => {
       if (!row.selected) return "";
-      const canCopy = selected.some((other) => other !== row && other.periods === row.periods);
+      const canCopy = view === "subject" && selected.some((other) => other !== row && other.periods === row.periods);
       return `<article class="block-card" data-index="${index}">
-        <h3>${escapeHtml(row.name)} <small>${row.periods} tiết/tuần</small></h3>
+        <div class="block-card-header">
+          <h3>${escapeHtml(row.name)} <small>${row.periods} tiết/tuần</small></h3>
+          <div class="block-card-actions">
+            <button type="button" class="secondary" data-action="cancel" aria-label="Hủy sửa cách chia của ${escapeHtml(row.name)}" title="Hủy sửa">×</button>
+            <button type="button" data-action="apply" aria-label="Áp dụng cách chia của ${escapeHtml(row.name)}" title="Áp dụng cách chia">✓</button>
+          </div>
+        </div>
         <div class="block-sizes">
-          ${row.sizes.map((size, position) => `<div class="block-size">
-            <input type="number" min="1" step="1" max="${Math.max(1, row.periods)}" value="${escapeHtml(size)}"
+          ${row.cardSizes.map((size, position) => `<div class="block-size">
+            <input type="text" inputmode="numeric" value="${escapeHtml(size)}"
               data-size="${position}" aria-label="Số tiết của cụm ${position + 1}">
             <button type="button" class="secondary" data-action="remove" data-position="${position}"
               aria-label="Bỏ cụm ${position + 1}">×</button>
           </div>`).join("")}
           <button type="button" class="secondary" data-action="add"
-            ${row.sizes.length >= row.periods ? "disabled" : ""}>+ Thêm cụm</button>
-          ${row.sizes.length ? '<button type="button" class="secondary" data-action="reset">Bỏ chia cụm</button>' : ""}
+            ${row.cardSizes.length >= row.periods ? "disabled" : ""}>+ Thêm cụm</button>
+          ${row.cardSizes.length ? '<button type="button" class="secondary" data-action="reset">Bỏ chia cụm</button>' : ""}
           ${canCopy ? '<button type="button" class="secondary" data-action="copy">Áp dụng cho lớp cùng số tiết</button>' : ""}
         </div>
-        <p class="muted block-total"></p>
-        ${row.sizes.length > 1 ? `<label><input type="checkbox" data-same-teacher ${row.sameTeacher ? "checked" : ""}>
-          Cùng một giáo viên dạy tất cả các cụm</label>` : ""}
+        <div class="block-distribution" data-card-options ${view === "matrix" && row.cardSizes.length > 1 ? "" : "hidden"}>
+          <label>Phân bố cụm
+            <select data-card-distribution>
+              ${distributions.map(([value, label]) => `<option value="${value}" ${value === row.cardDistribution ? "selected" : ""}>${label}</option>`).join("")}
+            </select>
+          </label>
+          <label><input type="checkbox" data-card-teacher ${row.cardTeacher ? "checked" : ""}>
+            Cùng một giáo viên dạy tất cả các cụm</label>
+        </div>
+        <p class="muted block-total" role="status"></p>
       </article>`;
     }).join("");
     updateEditor();
@@ -181,55 +339,64 @@ export async function renderLessonBlocks(wrap) {
   function changed(row) {
     const sizes = row.sizes.map(Number).sort((a, b) => b - a);
     return sizes.join() !== (row.rule?.sizes ?? []).join()
-      || (sizes.length > 1 && row.sameTeacher) !== (row.rule?.same_teacher ?? false);
+      || (sizes.length > 1 && (row.sameTeacher !== (row.rule?.same_teacher ?? false)
+        || row.distribution !== (row.rule?.distribution ?? "same_session")));
   }
 
   function updateEditor() {
     for (const card of cards.querySelectorAll(".block-card")) {
       const row = rows[Number(card.dataset.index)];
-      const sizesValid = row.sizes.every(validSize);
+      const sizesValid = row.cardSizes.every(validSize);
+      const used = total(row.cardSizes);
+      const exceeds = sizesValid && used > row.periods;
       let summary = row.periods ? "Chưa chia cụm." : "Không có nhu cầu tiết học.";
-      if (row.sizes.length) {
-        summary = sizesValid ? `Đã chia ${total(row.sizes)}/${row.periods} tiết.`
+      if (row.cardSizes.length) {
+        summary = sizesValid ? `Đã chia ${used}/${row.periods} tiết.`
           : "Mỗi cụm cần một số nguyên từ 1 trở lên.";
       }
-      card.querySelector(".block-total").textContent = summary;
+      const status = card.querySelector(".block-total");
+      status.textContent = exceeds ? `${summary} Vượt ${used - row.periods} tiết so với nhu cầu tuần.` : summary;
+      status.classList.toggle("block-stale", exceeds || !sizesValid);
       for (const input of card.querySelectorAll("[data-size]")) {
-        input.setAttribute("aria-invalid", String(!validSize(input.value)));
+        input.setAttribute("aria-invalid", String(exceeds || !validSize(input.value)));
       }
+      card.querySelector('[data-action="add"]').disabled = !sizesValid || used >= row.periods;
       const copy = card.querySelector('[data-action="copy"]');
-      if (copy) copy.disabled = !row.sizes.length || !validSplit(row);
+      const canApply = sizesValid && used === row.periods;
+      if (copy) copy.disabled = !row.cardSizes.length || !canApply;
+      card.querySelector('[data-action="apply"]').disabled = row.cardSizes.length > 0 && !canApply;
     }
-    const pending = rows.filter((row) => row.selected && changed(row));
-    saveSplit.disabled = !pending.length || pending.some((row) => row.sizes.length && !validSplit(row));
+    undo.hidden = !undoStack.length && editor.hidden;
+    undo.disabled = !undoStack.length;
+    updateClearScope();
+    const pending = [...pairs.values()].filter(changed);
+    saveSplit.disabled = pending.some((row) => row.sizes.length && !validSplit(row));
   }
 
   const indexOf = (element) => Number(element.closest("[data-index]").dataset.index);
   const rowOf = (element) => rows[indexOf(element)];
 
-  async function saveChange(action, successMessage, refreshEditor = false) {
+  async function saveChange(action, successMessage = "") {
     if (saving) return;
     saving = true;
-    const controls = [...panel.querySelectorAll("input, select, button")].filter((control) => !control.disabled);
+    panel.setAttribute("aria-busy", "true");
+    const controls = [...panel.querySelectorAll("input, select, button"), saveSplit, clearScope]
+      .filter((control) => !control.disabled);
     controls.forEach((control) => { control.disabled = true; });
-    message.textContent = "Đang lưu...";
+    showMessage("Đang lưu...");
     try {
       await action();
-      message.textContent = successMessage;
+      showMessage(successMessage, "ok");
     } catch (error) {
-      message.textContent = error.message;
+      showMessage(error.message, "bad");
     } finally {
       saving = false;
+      panel.removeAttribute("aria-busy");
       controls.forEach((control) => { control.disabled = false; });
       drawOverview();
-      if (refreshEditor) drawEditor();
+      drawEditor();
+      if (panel.isConnected) rememberState();
     }
-  }
-
-  function storeRule(row, rule) {
-    data.rules = data.rules.filter((saved) => saved.class_id !== row.classId || saved.subject_id !== row.subjectId);
-    if (rule) data.rules.push(rule);
-    row.rule = rule;
   }
 
   panel.querySelector(".block-toolbar").addEventListener("click", (event) => {
@@ -237,45 +404,79 @@ export async function renderLessonBlocks(wrap) {
     if (button && button.dataset.view !== view) setView(button.dataset.view);
   });
   scope.addEventListener("change", startScope);
+  function rememberUndo(affected) {
+    undoStack.push(affected.map((row) => ({
+      row, values: { sizes: [...row.sizes], sameTeacher: row.sameTeacher, distribution: row.distribution },
+    })));
+  }
+
+  function finishEdit() {
+    drawOverview();
+    drawEditor();
+    rememberState();
+  }
+
+  function undoLast() {
+    if (saving || !undoStack.length) return;
+    for (const { row, values } of undoStack.pop()) Object.assign(row, values);
+    for (const row of rows) {
+      row.cardSizes = [...row.sizes];
+      row.cardDistribution = row.distribution;
+      row.cardTeacher = row.sameTeacher;
+    }
+    finishEdit();
+    showMessage("Đã hoàn tác thay đổi gần nhất.");
+  }
+  undo.addEventListener("click", undoLast);
+  clearScope.onclick = () => {
+    const affected = rowsToClear();
+    if (saving || !affected.length || !confirmDelete(clearScope)) return;
+    clearScope.blur();
+    rememberUndo(affected);
+    for (const row of affected) {
+      row.sizes = [];
+      row.sameTeacher = false;
+      row.distribution = "same_session";
+      row.cardSizes = [];
+      row.cardDistribution = "same_session";
+      row.cardTeacher = false;
+    }
+    finishEdit();
+    showMessage("Đã xóa cách chia trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.");
+  };
+  overview.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-copy-subject]");
+    if (!button) return;
+    const row = rowOf(button);
+    matrix.copyClass(
+      data.classes.findIndex(({ id }) => id === row.classId),
+      data.subjects.findIndex(({ id }) => id === row.subjectId),
+    );
+  });
   overview.addEventListener("change", (event) => {
     const input = event.target;
     if (input.matches("[data-pick]")) {
-      rowOf(input).selected = input.checked;
-      drawEditor();
-    } else if (input.matches("[data-distribution]")) {
       const row = rowOf(input);
-      row.distribution = input.value;
-      input.closest("td").querySelector("[data-save-distribution]").disabled = input.value === row.rule.distribution;
-    }
-  });
-  overview.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-edit], [data-save-distribution]");
-    if (!button) return;
-    const row = rowOf(button);
-    if (button.hasAttribute("data-edit")) {
-      for (const other of rows) other.selected = other === row;
-      overview.querySelectorAll("[data-edit]").forEach((edit) => {
-        edit.setAttribute("aria-expanded", String(edit === button));
-      });
+      row.selected = input.checked;
+      row.cardSizes = [...row.sizes];
       drawEditor();
-      cards.querySelector("input, button:not(:disabled)")?.focus();
-      return;
+    } else if (input.matches("[data-distribution], [data-same-teacher]")) {
+      const row = rowOf(input);
+      rememberUndo([row]);
+      if (input.matches("[data-distribution]")) row.distribution = input.value;
+      else row.sameTeacher = input.checked;
+      updateEditor();
     }
-    saveChange(async () => {
-      const { rule } = await request("/distribution", {
-        class_id: row.classId, subject_id: row.subjectId, distribution: row.distribution,
-      });
-      storeRule(row, rule);
-    }, `Đã lưu phân bố cụm của ${row.name}.`);
+    rememberState();
   });
-
   cards.addEventListener("input", (event) => {
     const input = event.target;
-    if (!input.matches("[data-size], [data-same-teacher]")) return;
+    if (input.matches("[data-card-distribution]")) rowOf(input).cardDistribution = input.value;
+    if (input.matches("[data-card-teacher]")) rowOf(input).cardTeacher = input.checked;
+    if (!input.matches("[data-size]")) return;
     const row = rowOf(input);
-    if (input.hasAttribute("data-size")) row.sizes[Number(input.dataset.size)] = input.value;
-    else row.sameTeacher = input.checked;
-    message.textContent = "";
+    row.cardSizes[Number(input.dataset.size)] = input.value;
+    showMessage("");
     updateEditor();
   });
   cards.addEventListener("click", (event) => {
@@ -284,41 +485,65 @@ export async function renderLessonBlocks(wrap) {
     const index = indexOf(button);
     const row = rows[index];
     const action = button.dataset.action;
-    if (action === "add") row.sizes.push("1");
-    if (action === "remove") row.sizes.splice(Number(button.dataset.position), 1);
-    if (action === "reset") {
-      row.sizes = [];
-      row.sameTeacher = false;
+    if (action === "apply" || action === "cancel") {
+      if (action === "apply" && (view === "matrix" || row.cardSizes.join() !== row.sizes.join())) {
+        rememberUndo([row]);
+        row.sizes = [...row.cardSizes];
+        if (view === "matrix") {
+          row.distribution = row.cardDistribution;
+          row.sameTeacher = row.cardTeacher;
+        }
+        if (row.sizes.length <= 1) {
+          row.sameTeacher = false;
+          row.distribution = "same_session";
+        }
+      }
+      row.selected = false;
+      drawOverview();
+      drawEditor();
+      rememberState();
+      overview.querySelector(`[data-index="${index}"] [data-pick]`)?.focus();
+      if (view === "matrix") matrix.focus();
+      return;
     }
+    if (action === "add") row.cardSizes.push("1");
+    if (action === "remove") row.cardSizes.splice(Number(button.dataset.position), 1);
+    if (action === "reset") row.cardSizes = [];
     if (action === "copy") {
       for (const other of rows) {
-        if (other.selected && other.periods === row.periods) other.sizes = [...row.sizes];
+        if (other.selected && other.periods === row.periods) other.cardSizes = [...row.cardSizes];
       }
     }
-    message.textContent = "";
+    showMessage("");
     drawEditor();
-    if (action === "add") cards.querySelector(`[data-index="${index}"] [data-size="${row.sizes.length - 1}"]`).focus();
+    if (action === "add") cards.querySelector(`[data-index="${index}"] [data-size="${row.cardSizes.length - 1}"]`).focus();
   });
-  saveSplit.addEventListener("click", () => {
-    const pending = rows.filter((row) => row.selected && changed(row));
+  saveSplit.onclick = () => {
+    const pending = [...pairs.values()].filter(changed);
+    if (!pending.length) {
+      showMessage("");
+      showSaveSuccess();
+      return;
+    }
     saveChange(async () => {
-      const { rules } = await request("", {
-        subject_id: pending[0].subjectId,
-        classes: pending.map((row) => ({
-          class_id: row.classId, sizes: row.sizes.map(Number), same_teacher: row.sameTeacher,
+      const { rules } = await request({
+        rules: pending.map((row) => ({
+          class_id: row.classId, subject_id: row.subjectId,
+          sizes: row.sizes.map(Number), same_teacher: row.sameTeacher, distribution: row.distribution,
         })),
       });
-      const byClass = new Map(rules.map((rule) => [rule.class_id, rule]));
+      const saved = new Map(rules.map((rule) => [JSON.stringify([rule.class_id, rule.subject_id]), rule]));
       for (const row of pending) {
-        const rule = byClass.get(row.classId);
-        const hasDistributionDraft = row.rule && row.distribution !== row.rule.distribution;
-        storeRule(row, rule);
+        const rule = saved.get(pairKey(row));
+        row.rule = rule;
         row.sizes = rule?.sizes.map(String) ?? [];
         row.sameTeacher = rule?.same_teacher ?? false;
-        if (!hasDistributionDraft || row.sizes.length < 2) row.distribution = rule?.distribution ?? "same_session";
+        row.distribution = rule?.distribution ?? "same_session";
       }
-    }, "Đã lưu cách chia cụm.", true);
-  });
+      undoStack.length = 0;
+      showSaveSuccess();
+    });
+  };
 
-  setView("class");
+  setView(view);
 }

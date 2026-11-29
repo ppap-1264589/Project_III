@@ -1,4 +1,5 @@
 export const byId = (id) => document.getElementById(id);
+export const saveSuccessMessage = "Đã kiểm tra và lưu thành công dữ liệu vào database";
 export const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
 }[char]));

@@ -1,6 +1,9 @@
 import unittest
+from unittest.mock import patch
 
-from app.solver import solve_timetable
+from ortools.sat.python import cp_model
+
+from app.solver import check_fixed_lessons, solve_timetable
 
 
 class SolverTests(unittest.TestCase):
@@ -33,6 +36,9 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "infeasible")
         self.assertNotIn("schedule", result)
         self.assertTrue(any("Teacher 2" in problem for problem in result["problems"]))
+        self.assertEqual({item["code"] for item in result["diagnostics"]},
+                         {"WEEKLY_MINIMUM_EXCEEDS_DEMAND", "TEACHER_WITHOUT_SUBJECT"})
+        self.assertTrue(all(item["cause"] and item["action"] for item in result["diagnostics"]))
 
     def test_objective_balances_load_when_assignment_allows_it(self):
         result = self.solve(
@@ -65,6 +71,10 @@ class SolverTests(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], "infeasible")
+        self.assertTrue(any("Lớp C1" in reason and "tiết 1" in reason for reason in result["problems"]))
+        self.assertTrue(any("Lớp C2" in reason and "tiết 1" in reason for reason in result["problems"]))
+        self.assertEqual([item["code"] for item in result["diagnostics"]],
+                         ["CONFLICT_DEMAND", "CONFLICT_DEMAND"])
 
     def test_blocked_class_slot_is_not_assigned(self):
         result = self.solve(
@@ -155,6 +165,88 @@ class SolverTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "error")
         self.assertIn("nhu cầu 3 tiết/tuần", result["problems"][0])
+        self.assertEqual([item["code"] for item in result["diagnostics"]],
+                         ["LESSON_BLOCK_DEMAND_MISMATCH", "MISSING_LESSON_SLOTS"])
+
+
+    def test_daily_minimum_combines_sessions_and_allows_a_day_off(self):
+        pair = ("C1", "S1")
+        slots = [
+            {"id": "morning", "weekday": "Thứ Hai", "session": "Sáng", "period": 1},
+            {"id": "afternoon", "weekday": "Thứ 2", "session": "Chiều", "period": 1},
+            {"id": "next-day", "weekday": "Thứ Ba", "session": "Sáng", "period": 1},
+        ]
+        result = self.solve(
+            demands={pair: 2}, qualified={("T1", "S1")}, slots=slots, min_daily_periods=2,
+        )
+        self.assertEqual(result["status"], "optimal")
+        self.assertEqual({row["slot_id"] for row in result["schedule"]}, {"morning", "afternoon"})
+
+    def test_daily_maximum_counts_each_period_of_a_block(self):
+        pair = ("C1", "S1")
+        slots = [{"id": str(i), "weekday": "Thứ Hai", "session": "Sáng", "period": i} for i in (1, 2)]
+        for cap, status in [(0, "infeasible"), (1, "infeasible"), (2, "optimal")]:
+            with self.subTest(cap=cap):
+                result = self.solve(
+                    demands={pair: 2}, qualified={("T1", "S1")}, slots=slots, max_daily_periods=cap,
+                    block_rules={pair: ([2], "same_session", False)},
+                )
+                self.assertEqual(result["status"], status)
+                if status == "infeasible":
+                    self.assertTrue(any(f"T1, Thứ Hai: tối đa {cap} tiết" in reason
+                                        for reason in result["problems"]))
+
+    def test_feasible_schedule_names_remaining_gaps(self):
+        slots = [{"id": str(i), "weekday": "Thứ Hai", "session": "Sáng", "period": i} for i in (1, 2, 3)]
+        solve_model = cp_model.CpSolver.Solve
+
+        def stop_after_solution(solver, model):
+            self.assertEqual(solve_model(solver, model), cp_model.OPTIMAL)
+            return cp_model.FEASIBLE
+
+        with patch.object(cp_model.CpSolver, "Solve", stop_after_solution), \
+             patch.object(cp_model.CpSolver, "BestObjectiveBound", return_value=0):
+            result = self.solve(
+                demands={("C1", "S1"): 2}, qualified={("T1", "S1")}, slots=slots,
+                class_busy={("C1", "Thứ Hai", "Sáng", 2)},
+            )
+        self.assertEqual(result["status"], "feasible")
+        self.assertEqual(len(result["schedule"]), 2)
+        self.assertIn("đáp ứng toàn bộ ràng buộc bắt buộc", result["message"])
+        self.assertIn("T1 · Thứ Hai · Sáng · trống tiết 2.", result["warnings"])
+
+    def test_timeout_does_not_report_a_conflict(self):
+        result = self.solve(
+            demands={("C1", "S1"): 1}, qualified={("T1", "S1")},
+            slots=[{"id": "P1", "weekday": "Thứ Hai", "session": "Sáng", "period": 1}],
+            time_limit=0,
+        )
+        self.assertEqual(result["status"], "timeout")
+        self.assertNotIn("schedule", result)
+        self.assertIn("Chưa đủ thông tin", result["message"])
+
+
+    def test_two_individually_valid_pins_conflict_with_a_lesson_block(self):
+        slots = [
+            {"id": f"{day}-{period}", "weekday": day, "session": "Sáng", "period": period}
+            for day in ("Thứ Hai", "Thứ Ba") for period in (1, 2)
+        ]
+        inputs = dict(
+            demands={("C1", "S1"): 2}, qualified={("T1", "S1")}, slots=slots,
+            busy=(), teacher_names={"T1": "Lan"}, class_names={"C1": "6A"},
+            subject_names={"S1": "Toán"}, block_rules={("C1", "S1"): ([2], "same_session", False)},
+        )
+        monday = {("C1", "Thứ Hai-1"): ("S1", None)}
+        tuesday = {("C1", "Thứ Ba-1"): (None, "T1")}
+        for pin in (monday, tuesday):
+            self.assertEqual(check_fixed_lessons(**inputs, fixed_lessons=pin)["status"], "feasible")
+        result = check_fixed_lessons(**inputs, fixed_lessons=monday | tuesday)
+        self.assertEqual(result["status"], "infeasible")
+        codes = [issue["code"] for issue in result["diagnostics"]]
+        self.assertEqual(codes.count("CONFLICT_FIXED_LESSON"), 2)
+        self.assertIn("CONFLICT_LESSON_BLOCK", codes)
+        result = solve_timetable(**inputs, fixed_lessons=tuesday, workers=1)
+        self.assertEqual({lesson["slot_id"] for lesson in result["schedule"]}, {"Thứ Ba-1", "Thứ Ba-2"})
 
 
 if __name__ == "__main__":

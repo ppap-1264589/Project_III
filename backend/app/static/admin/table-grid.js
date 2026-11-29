@@ -101,7 +101,7 @@ export function renderTableGrid(wrap, table, tableColumns, rows) {
 }
 
 export function confirmDelete(button) {
-  const confirmLabel = "Chắc chắn xóa";
+  const confirmLabel = "Chắc chắn xóa?";
   if (button.textContent === confirmLabel) return true;
 
   const originalLabel = button.textContent;

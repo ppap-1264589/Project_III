@@ -4,12 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Xếp thời khóa biểu</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/app.css?v=main-nav">
   <script src="/static/timetable.js" defer></script>
 </head>
 <body>
   <header>
     <h1>Xếp thời khóa biểu cả học kỳ</h1>
+    <nav class="main-nav" aria-label="Điều hướng chính">
+      <a href="/">Trang chủ</a>
+      <a href="/admin">Quản trị dữ liệu</a>
+      <a href="/timetable" aria-current="page">Xếp lịch</a>
+    </nav>
   </header>
   <main>
     <section>
@@ -19,7 +24,6 @@
           <p class="muted">Dùng nhu cầu lớp-môn, chuyên môn giáo viên, khung giờ và giờ bận hằng tuần. Các tiết rơi vào ngày nghỉ sẽ bị bỏ (không xếp bù).</p>
         </div>
         <div>
-    <a class="button-link" href="/">Trở về trang chủ</a> <a class="button-link" href="/admin">Quản trị dữ liệu</a>
           <button id="solve">Tạo thời khóa biểu</button>
           <button id="loadSaved" class="secondary" disabled>Tải lại lời giải đã có</button>
           <button id="saveSchedule" disabled>Lưu thời khóa biểu</button>

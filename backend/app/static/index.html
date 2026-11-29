@@ -3,21 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Prj 3 - Phần mềm quản lý TKB</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <title>Phần mềm quản lý TKB</title>
+  <link rel="stylesheet" href="/static/app.css?v=main-nav">
   <script src="/static/app.js?v=admin-minimum" defer></script>
 </head>
 <body>
-  <header><h1>Trang chủ - Phần mềm quản lý thời khóa biểu</h1></header>
+  <header>
+    <h1>Trang chủ - Phần mềm quản lý thời khóa biểu</h1>
+    <nav class="main-nav" aria-label="Điều hướng chính">
+      <a href="/" aria-current="page">Trang chủ</a>
+      <a href="/admin">Quản trị dữ liệu</a>
+      <a href="/timetable">Xếp lịch</a>
+    </nav>
+  </header>
   <main><div class="grid">
     <section>
-      <div class="admin-toolbar">
-        <h2>Nhập dữ liệu Excel</h2>
-        <div>
-          <a class="button-link" href="/admin">Quản trị dữ liệu</a>
-          <a class="button-link" href="/timetable">Xếp lịch</a>
-        </div>
-      </div>
+      <h2>Nhập dữ liệu Excel</h2>
       <p class="muted">Bước 1: Chọn file Excel và bấm “Kiểm tra file”.</p>
       <p class="muted">Bước 2: Nếu không có lỗi, bấm “Xác nhận lưu dữ liệu”.</p>
       <p class="muted">Lưu ý: Dữ liệu hiện có sẽ bị thay bằng nội dung file này.</p>

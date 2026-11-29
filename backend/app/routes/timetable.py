@@ -9,7 +9,7 @@ from sqlalchemy.dialects.sqlite import insert
 from .. import models
 from ..calendar_expand import expand_to_semester
 from ..database import SessionLocal
-from ..db_io import get_maximum, get_minimum
+from ..db_io import DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, get_maximum, get_minimum, get_optional_limit
 from ..helpers import session_order, weekday_index
 from ..solver import solve_timetable
 from ..timetable_export import WeeklyGrid, export_weekly_grid
@@ -77,6 +77,10 @@ def load_solver_input(session) -> dict:
         "subject_names": {s.id: s.name for s in session.scalars(select(models.Subject))},
         "min_periods": get_minimum(session) or 0,
         "max_periods": get_maximum(session),
+        "min_daily_periods": get_optional_limit(session, DAILY_MINIMUM_KEY) or 0,
+        "max_daily_periods": get_optional_limit(session, DAILY_MAXIMUM_KEY),
+        "fixed_lessons": {(r.class_id, r.slot_id): (r.subject_id, r.teacher_id)
+                          for r in session.scalars(select(models.FixedLesson))},
         "block_rules": {
             (r.class_id, r.subject_id): (r.sizes, r.distribution, r.same_teacher)
             for r in session.scalars(select(models.LessonBlockRule))

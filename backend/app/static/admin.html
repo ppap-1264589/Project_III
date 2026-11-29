@@ -1,15 +1,20 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" class="admin-page">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nhập và chỉnh sửa dữ liệu - Project 3</title>
-  <link rel="stylesheet" href="/static/app.css?v=lesson-block-overview">
-  <script type="module" src="/static/admin.js?v=lesson-block-overview"></script>
+  <title>Quản trị dữ liệu</title>
+  <link rel="stylesheet" href="/static/app.css?v=center-pin-days">
+  <script type="module" src="/static/admin.js?v=draft-clear"></script>
 </head>
 <body>
   <header>
     <h1>Nhập và chỉnh sửa dữ liệu</h1>
+    <nav class="main-nav" aria-label="Điều hướng chính">
+      <a href="/">Trang chủ</a>
+      <a href="/admin" aria-current="page">Quản trị dữ liệu</a>
+      <a href="/timetable">Xếp lịch</a>
+    </nav>
     <p>Chế độ quản trị cục bộ</p>
   </header>
   <main>
@@ -19,7 +24,6 @@
           <h2>Bảng dữ liệu nghiệp vụ</h2>
           <p class="muted">Chọn bảng, sửa từng ô như bảng tính, thêm hoặc xóa dòng. Bấm lưu để kiểm tra toàn bộ rồi ghi vào database.</p>
         </div>
-    <a class="button-link" href="/">Trở về trang chủ</a>
       </div>
       <div class="row" id="adminSections" role="group" aria-label="Phần quản trị">
         <button type="button" id="dataSection" aria-pressed="true" aria-controls="tableSelect gridWrap" disabled>Dữ liệu</button>
@@ -31,24 +35,36 @@
         <button id="addRow" class="secondary">Thêm dòng</button>
         <button id="reloadData" class="secondary">Tải lại từ database</button>
         <button id="saveData">Kiểm tra và lưu</button>
+        <button id="clearConstraint" type="button" class="danger" hidden></button>
         <button id="clearTable" type="button" class="danger">Xóa dữ liệu ở bảng hiện tại</button>
       </div>
       <div id="status" class="status">Đang tải dữ liệu...</div>
       <div id="issues"></div>
       <div id="gridWrap" class="grid-wrap"></div>
       <div id="loadSettings" hidden>
-        <form class="row">
-          <label for="minimum_periods_per_teacher">Tối thiểu (tiết/tuần)</label>
-          <input id="minimum_periods_per_teacher" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
-          <button type="submit" disabled>Lưu mức tối thiểu</button>
-        </form>
-        <form class="row section-heading">
-          <label for="maximum_periods_per_teacher">Tối đa (tiết/tuần)</label>
-          <input id="maximum_periods_per_teacher" type="number" min="0" placeholder="Bỏ trống" disabled>
-          <button type="submit" disabled>Lưu mức tối đa</button>
-        </form>
+        <div data-load-unit="tuần">
+          <div class="row">
+            <label for="minimum_periods_per_teacher">Tối thiểu (tiết/tuần)</label>
+            <input id="minimum_periods_per_teacher" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
+          </div>
+          <div class="row section-heading">
+            <label for="maximum_periods_per_teacher">Tối đa (tiết/tuần)</label>
+            <input id="maximum_periods_per_teacher" type="number" min="0" placeholder="Bỏ trống" disabled>
+          </div>
+        </div>
+        <div data-load-unit="ngày" hidden>
+          <div class="row">
+            <label for="minimum_periods_per_teacher_per_day">Tối thiểu (tiết/ngày)</label>
+            <input id="minimum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+          </div>
+          <div class="row section-heading">
+            <label for="maximum_periods_per_teacher_per_day">Tối đa (tiết/ngày)</label>
+            <input id="maximum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+          </div>
+          <p class="muted">Áp dụng cho từng giáo viên trong tuần mẫu, tính tổng cả sáng và chiều. Mức tối thiểu chỉ áp dụng vào ngày có dạy.</p>
+        </div>
         <p class="muted">Để trống một ô rồi bấm nút lưu tương ứng để bỏ giới hạn đó.</p>
-        <p id="settingMessage" class="muted" role="status"></p>
+        <p id="settingMessage" class="status" role="status"></p>
       </div>
     </section>
     <section>
@@ -59,6 +75,5 @@
       </details>
     </section>
   </main>
-  <footer>Hiện chưa có tài khoản đăng nhập. Trang này dành cho quản trị viên trên máy đang chạy ứng dụng.</footer>
 </body>
 </html>

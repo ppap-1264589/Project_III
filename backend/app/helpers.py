@@ -34,3 +34,9 @@ def session_order(label) -> int:
     if "chieu" in text:
         return 1
     return 2
+
+
+def slot_sort_key(slot):
+    """Sắp theo thứ, buổi (sáng trước chiều), rồi số tiết."""
+    day = weekday_index(slot["weekday"])
+    return (9 if day is None else day, session_order(slot["session"]), slot["period"])

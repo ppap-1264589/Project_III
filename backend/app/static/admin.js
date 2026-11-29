@@ -1,4 +1,4 @@
-import { byId, escapeHtml, readResponse } from "./admin/helpers.js";
+import { byId, escapeHtml, readResponse, saveSuccessMessage } from "./admin/helpers.js?v=save-message";
 import { columns, issueTitles, labels, sheetLabels } from "./admin/labels.js?v=class-busy";
 import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js?v=delete-layout";
 import { pruneTeacherSubjects, renderTeacherSubjects } from "./admin/teacher-subjects.js?v=delete-layout";
@@ -6,17 +6,21 @@ import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=day-sessions";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=class-activities";
-import { renderLessonBlocks } from "./admin/lesson-blocks.js?v=overview";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=draft-clear";
+import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=remember-class";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
+const saveButton = byId("saveData");
+const clearConstraint = byId("clearConstraint");
 const minimumOption = "minimum_periods_per_teacher";
-const maximumOption = "maximum_periods_per_teacher";
+const dailyOption = "minimum_periods_per_teacher_per_day";
 const loadSettings = byId("loadSettings");
-const loadControls = loadSettings.querySelectorAll("input, button");
+const loadControls = loadSettings.querySelectorAll("input");
 const settingMessage = byId("settingMessage");
 const blockOption = "lesson_blocks";
-const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, blockOption];
+const pinOption = "fixed_lessons";
+const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption, pinOption];
 const lastTableBySection = { data: null, constraints: null };
 
 let dataSet = {};
@@ -26,15 +30,36 @@ let busyTeacher = "";
 let busyClass = "";
 let loadSettingsRequested = false;
 
-async function loadData(successMessage = "Đã tải lại dữ liệu từ database") {
+const reloadMessage = "Đã tải lại dữ liệu từ database";
+
+function showSaveSuccess() {
+  const status = byId("status");
+  status.className = "status ok";
+  status.textContent = saveSuccessMessage;
+}
+
+saveButton.addEventListener("click", () => {
+  const status = byId("status");
+  if (status.textContent === saveSuccessMessage) {
+    status.className = "status";
+    status.textContent = "";
+  }
+}, { capture: true });
+
+async function loadData(successMessage = reloadMessage, discardDrafts = false) {
   byId("status").className = "status";
   byId("status").textContent = "Đang tải các bảng...";
   try {
-    const response = await fetch("/api/admin/data");
+    const response = await fetch("/api/admin/data", { cache: "no-store" });
     const result = await readResponse(response);
     if (!response.ok) throw new Error(result.detail || "Không tải được dữ liệu.");
     dataSet = result.tables;
     tableColumns = result.columns;
+    if (discardDrafts) {
+      discardBlockDrafts();
+      discardPinDrafts();
+      loadSettingsRequested = false;
+    }
     const previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
     showSection(sectionForTable(previous), previous);
     byId("dataSection").disabled = false;
@@ -53,13 +78,15 @@ function sectionForTable(table) {
 }
 
 function showSection(section, preferredTable = lastTableBySection[section]) {
-  const tables = [...Object.keys(tableColumns), minimumOption, blockOption].filter(
+  const tables = [...Object.keys(tableColumns), minimumOption, dailyOption, blockOption, pinOption].filter(
     (name) => name !== "PhanCong" && sectionForTable(name) === section,
   );
   tableSelect.innerHTML = tables.map((name) =>
     '<option value="' + escapeHtml(name) + '">' + escapeHtml(
       { [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
-        [blockOption]: "Tiết liền nhau theo môn" }[name] || labels[name] || name,
+        [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
+        [blockOption]: "Tiết liền nhau theo lớp/môn",
+        [pinOption]: "Cố định tiết theo lớp" }[name] || labels[name] || name,
     ) + "</option>",
   ).join("");
   tableSelect.value = tables.includes(preferredTable) ? preferredTable : tables[0];
@@ -75,67 +102,97 @@ function showSection(section, preferredTable = lastTableBySection[section]) {
 
 async function loadTeachingLimits() {
   loadSettingsRequested = true;
+  loadControls.forEach((control) => { control.disabled = true; });
+  if (!loadSettings.hidden) saveButton.disabled = true;
+  settingMessage.classList.remove("bad");
   settingMessage.textContent = "Đang tải mức tiết dạy...";
   try {
     const response = await fetch("/api/settings");
     const settings = await readResponse(response);
     if (!response.ok) throw new Error("Không tải được mức tiết dạy.");
-    for (const key of [minimumOption, maximumOption]) byId(key).value = settings[key] ?? "";
+    for (const input of loadSettings.querySelectorAll("input")) input.value = settings[input.id] ?? "";
     loadControls.forEach((control) => { control.disabled = false; });
+    if (!loadSettings.hidden) saveButton.disabled = false;
     settingMessage.textContent = "";
   } catch (error) {
     loadSettingsRequested = false;
+    settingMessage.classList.add("bad");
     settingMessage.textContent = error.message;
   }
 }
 
-loadSettings.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const input = event.target.querySelector("input");
-  const key = input.id;
-  const value = input.value === "" ? null : input.valueAsNumber;
-  const label = key === minimumOption ? "tối thiểu" : "tối đa";
+async function saveTeachingLimits() {
+  const group = loadSettings.querySelector("[data-load-unit]:not([hidden])");
+  const inputs = [...group.querySelectorAll("input")];
+  if (!inputs.every((input) => input.reportValidity())) return;
+  const changes = Object.fromEntries(inputs.map((input) => [
+    input.id, input.value === "" ? null : input.valueAsNumber,
+  ]));
+  loadSettings.setAttribute("aria-busy", "true");
+  settingMessage.classList.remove("bad");
+  settingMessage.textContent = "Đang lưu mức tiết dạy...";
+  saveButton.disabled = true;
   loadControls.forEach((control) => { control.disabled = true; });
   try {
     const response = await fetch("/api/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [key]: value }),
+      body: JSON.stringify(changes),
     });
     const settings = await readResponse(response);
     if (!response.ok) {
       throw new Error(typeof settings.detail === "string" ? settings.detail : "Không lưu được mức tiết dạy.");
     }
-    input.value = settings[key] ?? "";
-    settingMessage.textContent = settings[key] === null
-      ? "Đã bỏ giới hạn " + label + "."
-      : "Đã lưu mức " + label + " " + settings[key] + " tiết/tuần.";
+    for (const input of inputs) input.value = settings[input.id] ?? "";
+    settingMessage.textContent = "";
+    showSaveSuccess();
   } catch (error) {
+    settingMessage.classList.add("bad");
     settingMessage.textContent = error.message;
   } finally {
+    loadSettings.removeAttribute("aria-busy");
     loadControls.forEach((control) => { control.disabled = false; });
+    if (!loadSettings.hidden) saveButton.disabled = false;
   }
-});
+}
 
 function renderGrid() {
+  const status = byId("status");
+  if (status.textContent === reloadMessage
+      || (activeTable !== tableSelect.value && status.textContent === saveSuccessMessage)) {
+    status.className = "status";
+    status.textContent = "";
+  }
   activeTable = tableSelect.value;
   lastTableBySection[sectionForTable(activeTable)] = activeTable;
   gridWrap.onclick = gridWrap.onchange = gridWrap.oninput = gridWrap.onkeydown = gridWrap.onpointerdown = null;
-  const isLoadSetting = activeTable === minimumOption;
-  const isBlockSetting = activeTable === blockOption;
+  const isLoadSetting = activeTable === minimumOption || activeTable === dailyOption;
+  const isCustomSetting = activeTable === blockOption || activeTable === pinOption;
   loadSettings.hidden = !isLoadSetting;
-  for (const id of ["reloadData", "saveData", "clearTable", "status", "issues", "gridWrap"]) {
-    byId(id).hidden = isLoadSetting || (isBlockSetting && id !== "gridWrap");
-  }
+  clearConstraint.blur();
+  clearConstraint.hidden = true;
+  clearConstraint.onclick = null;
+  saveButton.onclick = isLoadSetting ? saveTeachingLimits : isCustomSetting ? null : saveGridData;
+  saveButton.disabled = isCustomSetting || (isLoadSetting && loadControls[0].disabled);
+  byId("clearTable").hidden = isLoadSetting || isCustomSetting;
+  byId("gridWrap").hidden = isLoadSetting;
+  byId("issues").hidden = isLoadSetting || isCustomSetting;
   if (isLoadSetting) {
+    const unit = activeTable === dailyOption ? "ngày" : "tuần";
+    for (const group of loadSettings.querySelectorAll("[data-load-unit]")) {
+      group.hidden = group.dataset.loadUnit !== unit;
+    }
+    if (loadSettingsRequested && !loadSettings.querySelector("input:disabled")) settingMessage.textContent = "";
     byId("addRow").hidden = true;
     gridWrap.innerHTML = "";
     if (!loadSettingsRequested) loadTeachingLimits();
     return;
   }
-  byId("addRow").hidden = isBlockSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
-  if (isBlockSetting) {
-    renderLessonBlocks(gridWrap);
+  byId("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
+  if (activeTable === pinOption) {
+    renderFixedLessons(gridWrap, saveButton, clearConstraint, showSaveSuccess);
+  } else if (activeTable === blockOption) {
+    renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess);
   } else if (activeTable === "GV_Mon") {
     renderTeacherSubjects(gridWrap, dataSet);
   } else if (activeTable === "NhuCau") {
@@ -151,7 +208,18 @@ function renderGrid() {
   }
 }
 
+function adminWritePending() {
+  return Boolean(gridWrap.querySelector('[aria-busy="true"]')
+    || loadSettings.getAttribute("aria-busy") === "true"
+    || (saveButton.onclick === saveGridData && saveButton.disabled)
+    || byId("clearData").disabled);
+}
+
 tableSelect.addEventListener("change", () => {
+  if (adminWritePending()) {
+    tableSelect.value = activeTable;
+    return;
+  }
   captureVisibleInputs(gridWrap, dataSet[activeTable]);
   renderGrid();
   sessionStorage.setItem("admin.activeTable", activeTable);
@@ -159,6 +227,7 @@ tableSelect.addEventListener("change", () => {
 
 for (const section of ["data", "constraints"]) {
   byId(section + "Section").addEventListener("click", () => {
+    if (adminWritePending()) return;
     if (sectionForTable(activeTable) === section) return;
     captureVisibleInputs(gridWrap, dataSet[activeTable]);
     showSection(section);
@@ -201,8 +270,18 @@ byId("addRow").addEventListener("click", () => {
   focusCell(gridWrap, dataSet[activeTable].length - 1, editableColumns(activeTable, tableColumns)[0]);
 });
 
-byId("reloadData").addEventListener("click", () => {
-  if (window.confirm("Tải lại từ database và bỏ mọi thay đổi chưa lưu?")) loadData();
+byId("reloadData").addEventListener("click", async (event) => {
+  if (adminWritePending()
+      || (loadSettingsRequested && loadSettings.querySelector("input:disabled"))) return;
+  if (!window.confirm("Tải lại từ database và bỏ mọi thay đổi chưa lưu?")) return;
+  const button = event.currentTarget;
+  const toolbar = button.closest(".admin-controls");
+  button.disabled = toolbar.inert = gridWrap.inert = loadSettings.inert = true;
+  try {
+    await loadData(undefined, true);
+  } finally {
+    button.disabled = toolbar.inert = gridWrap.inert = loadSettings.inert = false;
+  }
 });
 
 byId("clearTable").addEventListener("click", (event) => {
@@ -224,7 +303,7 @@ function withGeneratedIds(rows, column, prefix) {
   });
 }
 
-byId("saveData").addEventListener("click", async () => {
+async function saveGridData() {
   captureVisibleInputs(gridWrap, dataSet[activeTable]);
   pruneTeacherSubjects(dataSet);
   pruneDemand(dataSet);
@@ -272,7 +351,7 @@ byId("saveData").addEventListener("click", async () => {
     }
     byId("status").className = result.warnings?.length ? "status warn" : "status ok";
     byId("status").textContent = result.message + (result.warnings?.length ? " Có " + result.warnings.length + " cảnh báo về tải tiết." : "");
-    await loadData("Đã kiểm tra và lưu thành công dữ liệu vào database");
+    await loadData(saveSuccessMessage);
     if (removedBusy) {
       byId("status").className = "status warn";
       byId("status").textContent = result.message + " Đã bỏ " + removedBusy + " giờ bận không còn khớp khung giờ mới.";
@@ -283,7 +362,7 @@ byId("saveData").addEventListener("click", async () => {
   } finally {
     byId("saveData").disabled = false;
   }
-});
+}
 
 
 let clearTimer = null;

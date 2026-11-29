@@ -9,6 +9,8 @@ from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
 
 MINIMUM_KEY = "minimum_periods_per_teacher"
 MAXIMUM_KEY = "maximum_periods_per_teacher"
+DAILY_MINIMUM_KEY = "minimum_periods_per_teacher_per_day"
+DAILY_MAXIMUM_KEY = "maximum_periods_per_teacher_per_day"
 
 # Tên sheet Excel -> (model, {tên cột Excel: tên thuộc tính của model})
 # THỨ TỰ QUAN TRỌNG: bảng cha (Lop, Mon, GiaoVien) phải đứng trước bảng con.
@@ -62,6 +64,8 @@ def replace_all(session: Session, data: dict[str, list[dict]]) -> None:
         )
         session.flush()  # ghi bảng cha trước khi ghi bảng con
     rules = models.LessonBlockRule
+    pins = models.FixedLesson
+    session.execute(delete(pins).where(~pins.class_id.in_(select(models.SchoolClass.id))))
     session.execute(delete(rules).where(
         ~rules.class_id.in_(select(models.SchoolClass.id))
         | ~rules.subject_id.in_(select(models.Subject.id))
@@ -89,5 +93,9 @@ def get_minimum(session: Session) -> int | None:
 
 
 def get_maximum(session: Session) -> int | None:
-    item = session.get(models.AppSetting, MAXIMUM_KEY)
+    return get_optional_limit(session, MAXIMUM_KEY)
+
+
+def get_optional_limit(session: Session, key: str) -> int | None:
+    item = session.get(models.AppSetting, key)
     return int(item.value) if item is not None else None

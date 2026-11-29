@@ -33,7 +33,6 @@ export function renderTimeSlots(wrap, tables) {
     .map((row) => blockFromRow(row, ++uid));
   const days = timelineDays(blocks.map((block) => block.day));
   let selected = new Set();
-  let anchor = null;
   let message = "";
 
   const byUid = (element) => element && blocks.find((block) => block.uid === Number(element.dataset.uid));
@@ -70,7 +69,7 @@ export function renderTimeSlots(wrap, tables) {
         <label>Thời lượng <input id="tsDur" type="number" min="${STEP}" max="${DAY_END - DAY_START}"
           step="${STEP}" value="${durations[tool]}"> phút</label>
       </div>
-      <p class="muted matrix-note">Bấm vùng trống để thêm. Ctrl+bấm để chọn từng ô, Shift+bấm để chọn một vùng.
+      <p class="muted matrix-note">Bấm vùng trống để thêm. Ctrl+bấm để chọn từng ô.
         Kéo ô đã chọn để di chuyển. Bấm chuột phải để chỉnh sửa, sao chép hoặc xóa.</p>
       ${message ? `<div class="status warn" role="status">${escapeHtml(message)}</div>` : ""}
       ${boardHtml()}
@@ -81,23 +80,11 @@ export function renderTimeSlots(wrap, tables) {
   }
 
   function selectBlock(block, event) {
-    if (event.shiftKey && anchor) {
-      const firstDay = days.indexOf(anchor.day);
-      const lastDay = days.indexOf(block.day);
-      const start = Math.min(anchor.start, block.start);
-      const end = Math.max(anchor.start + anchor.dur, block.start + block.dur);
-      selected = new Set(blocks.filter((item) => {
-        const day = days.indexOf(item.day);
-        return day >= Math.min(firstDay, lastDay) && day <= Math.max(firstDay, lastDay) &&
-          item.start < end && item.start + item.dur > start;
-      }).map((item) => item.uid));
-    } else if (event.ctrlKey || event.metaKey) {
+    if (event.ctrlKey || event.metaKey) {
       if (selected.has(block.uid)) selected.delete(block.uid);
       else selected.add(block.uid);
-      anchor = block;
     } else {
       selected = new Set([block.uid]);
-      anchor = block;
     }
   }
 
@@ -141,7 +128,7 @@ export function renderTimeSlots(wrap, tables) {
         return;
       }
       const block = byUid(event.target.closest(".ts-block"));
-      if (block && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+      if (block && (event.ctrlKey || event.metaKey)) {
         selectBlock(block, event);
         draw();
         return;
@@ -179,12 +166,10 @@ export function renderTimeSlots(wrap, tables) {
           if (block) {
             const movedBlocks = new Map(candidates.map((item) => [item.uid, item]));
             blocks = blocks.map((item) => movedBlocks.get(item.uid) ?? item);
-            anchor = blocks.find((item) => item.uid === anchor?.uid);
           } else {
             const added = { ...candidates[0], uid: ++uid };
             blocks.push(added);
             selected = new Set([added.uid]);
-            anchor = added;
           }
           commit();
         },
@@ -231,7 +216,6 @@ export function renderTimeSlots(wrap, tables) {
       if (action === "confirm-delete") {
         blocks = blocks.filter((item) => !deleteIds.has(item.uid));
         for (const id of deleteIds) selected.delete(id);
-        if (deleteIds.has(anchor?.uid)) anchor = null;
         commit();
       }
       if (action === "copy") {
@@ -276,7 +260,6 @@ export function renderTimeSlots(wrap, tables) {
         }
         blocks.push(...copies);
         selected = new Set(copies.map((copy) => copy.uid));
-        anchor = copies[0];
         commit(notice);
       }
       if (action === "edit") {

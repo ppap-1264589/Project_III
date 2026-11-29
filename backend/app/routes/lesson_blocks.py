@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.sqlite import insert
 
 from .. import models
@@ -23,11 +23,20 @@ class BlockChoice(BaseModel):
     class_id: str
     sizes: list[PositiveSize] = Field(max_length=40)
     same_teacher: bool = False
+    distribution: Distribution | None = None
 
 
 class BlockUpdate(BaseModel):
     subject_id: str
     classes: list[BlockChoice] = Field(min_length=1)
+
+
+class ScopedBlockChoice(BlockChoice):
+    subject_id: str
+
+
+class BlockBatchUpdate(BaseModel):
+    rules: list[ScopedBlockChoice] = Field(min_length=1)
 
 
 class DistributionUpdate(BaseModel):
@@ -42,8 +51,8 @@ def read_block_editor() -> dict:
         session.execute(text("BEGIN"))
         return {
             "subjects": [{"id": row.id, "name": row.name}
-                         for row in session.scalars(select(models.Subject).order_by(models.Subject.name))],
-            "classes": [{"id": row.id, "name": row.name}
+                         for row in session.scalars(select(models.Subject).order_by(models.Subject.id))],
+            "classes": [{"id": row.id, "name": row.name, "grade": row.grade}
                         for row in session.scalars(select(models.SchoolClass).order_by(models.SchoolClass.name))],
             "demands": [{"class_id": row.class_id, "subject_id": row.subject_id, "periods": row.periods_per_week}
                         for row in session.scalars(select(models.ClassSubjectDemand))],
@@ -51,20 +60,32 @@ def read_block_editor() -> dict:
         }
 
 
+@router.delete("")
+def delete_block_rules(scope: Literal["class", "subject"], scope_id: Annotated[str, Field(min_length=1)]) -> dict:
+    model = models.LessonBlockRule
+    column = model.class_id if scope == "class" else model.subject_id
+    with SessionLocal.begin() as session:
+        session.execute(delete(model).where(column == scope_id))
+    return {"saved": True}
+
+
 @router.put("")
-def save_block_rules(payload: BlockUpdate) -> dict:
-    if len({choice.class_id for choice in payload.classes}) != len(payload.classes):
-        raise HTTPException(422, "Danh sách lớp có mục trùng.")
+def save_block_rules(payload: BlockUpdate | BlockBatchUpdate) -> dict:
+    choices = payload.rules if isinstance(payload, BlockBatchUpdate) else [
+        ScopedBlockChoice(subject_id=payload.subject_id, **choice.model_dump()) for choice in payload.classes
+    ]
+    if len({(choice.class_id, choice.subject_id) for choice in choices}) != len(choices):
+        raise HTTPException(422, "Danh sách có cặp lớp và môn bị trùng.")
     saved_rules = []
     with SessionLocal.begin() as session:
         session.execute(text("BEGIN IMMEDIATE"))
-        if session.get(models.Subject, payload.subject_id) is None:
-            raise HTTPException(422, "Môn học không còn tồn tại. Hãy tải lại trang.")
-        for choice in payload.classes:
+        for choice in choices:
+            if session.get(models.Subject, choice.subject_id) is None:
+                raise HTTPException(422, "Môn học không còn tồn tại. Hãy tải lại trang.")
             school_class = session.get(models.SchoolClass, choice.class_id)
             if school_class is None:
                 raise HTTPException(422, "Lớp không còn tồn tại. Hãy tải lại trang.")
-            key = (choice.class_id, payload.subject_id)
+            key = (choice.class_id, choice.subject_id)
             if not choice.sizes:
                 rule = session.get(models.LessonBlockRule, key)
                 if rule is not None:
@@ -81,8 +102,10 @@ def save_block_rules(payload: BlockUpdate) -> dict:
             }
             if len(sizes) == 1:
                 values["distribution"] = "same_session"
+            elif choice.distribution is not None:
+                values["distribution"] = choice.distribution
             statement = insert(models.LessonBlockRule).values(
-                class_id=choice.class_id, subject_id=payload.subject_id,
+                class_id=choice.class_id, subject_id=choice.subject_id,
                 **({"distribution": "same_session"} | values),
             )
             saved = session.scalars(statement.on_conflict_do_update(
