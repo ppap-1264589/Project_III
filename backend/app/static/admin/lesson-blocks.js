@@ -6,6 +6,19 @@ const distributions = [
   ["different_days", "Mỗi cụm một ngày khác nhau"],
 ];
 const endpoint = "/api/lesson-blocks";
+const stateKey = "admin.lesson-blocks.v1";
+
+let cachedState;
+
+function editorState() {
+  if (cachedState) return cachedState;
+  try {
+    cachedState = JSON.parse(sessionStorage.getItem(stateKey));
+  } catch {
+    // The editor can still keep its state in memory.
+  }
+  return cachedState ??= { view: "class", scope: {}, selections: {}, drafts: {} };
+}
 
 async function request(path = "", payload) {
   const options = payload === undefined ? undefined : {
@@ -19,7 +32,7 @@ async function request(path = "", payload) {
   return result;
 }
 
-const validSize = (size) => Number.isInteger(Number(size)) && Number(size) > 0;
+const validSize = (size) => /^\d+$/.test(size) && Number.isSafeInteger(Number(size)) && Number(size) > 0;
 const total = (sizes) => sizes.reduce((sum, size) => sum + Number(size), 0);
 const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === row.periods;
 const stale = (row) => row.rule && total(row.rule.sizes) !== row.periods;
@@ -65,10 +78,36 @@ export async function renderLessonBlocks(wrap) {
   const cards = panel.querySelector(".block-cards");
   const message = panel.querySelector(".block-message");
   const saveSplit = panel.querySelector('[data-action="save-split"]');
-  const selectedScope = { class: "", subject: "" };
-  let view = "class";
+  const state = editorState();
+  let view = state.view;
   let rows = [];
   let saving = false;
+
+  const scopeKeyOf = () => JSON.stringify([view, scope.value]);
+  const pairKey = (row) => JSON.stringify([row.classId, row.subjectId]);
+  const ruleVersion = (row) => JSON.stringify(row.rule ?? null);
+
+  function rememberState() {
+    state.view = view;
+    state.scope[view] = scope.value;
+    state.selections[scopeKeyOf()] = rows.filter((row) => row.selected).map(pairKey);
+    for (const row of rows) {
+      const key = pairKey(row);
+      if (!changed(row) && row.distribution === (row.rule?.distribution ?? "same_session")) {
+        delete state.drafts[key];
+        continue;
+      }
+      state.drafts[key] = {
+        base: ruleVersion(row), sizes: [...row.sizes],
+        sameTeacher: row.sameTeacher, distribution: row.distribution,
+      };
+    }
+    try {
+      sessionStorage.setItem(stateKey, JSON.stringify(state));
+    } catch {
+      // In-memory state remains available while switching tables.
+    }
+  }
 
   function setView(nextView) {
     view = nextView;
@@ -82,12 +121,12 @@ export async function renderLessonBlocks(wrap) {
     panel.querySelector('label[for="blockScope"]').textContent = byClass ? "Lớp" : "Môn học";
     scope.innerHTML = options.map(({ id, name }) =>
       `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`).join("");
-    scope.value = selectedScope[view] || options[0].id;
+    const previous = state.scope[view];
+    scope.value = options.some(({ id }) => id === previous) ? previous : options[0].id;
     startScope();
   }
 
   function startScope() {
-    selectedScope[view] = scope.value;
     const byClass = view === "class";
     const scopeKey = byClass ? "class_id" : "subject_id";
     const rowKey = byClass ? "subject_id" : "class_id";
@@ -105,9 +144,21 @@ export async function renderLessonBlocks(wrap) {
         distribution: rule?.distribution ?? "same_session",
       };
     }).filter((row) => row.periods > 0 || row.rule);
+    const selected = new Set(state.selections[scopeKeyOf()]);
+    for (const row of rows) {
+      const key = pairKey(row);
+      const draft = state.drafts[key];
+      row.selected = selected.has(key);
+      if (draft?.base === ruleVersion(row)) {
+        row.sizes = [...draft.sizes];
+        row.sameTeacher = draft.sameTeacher;
+        row.distribution = draft.distribution;
+      }
+    }
     message.textContent = "";
     drawOverview();
     drawEditor();
+    rememberState();
   }
 
   function drawOverview() {
@@ -160,7 +211,7 @@ export async function renderLessonBlocks(wrap) {
         <h3>${escapeHtml(row.name)} <small>${row.periods} tiết/tuần</small></h3>
         <div class="block-sizes">
           ${row.sizes.map((size, position) => `<div class="block-size">
-            <input type="number" min="1" step="1" max="${Math.max(1, row.periods)}" value="${escapeHtml(size)}"
+            <input type="text" inputmode="numeric" value="${escapeHtml(size)}"
               data-size="${position}" aria-label="Số tiết của cụm ${position + 1}">
             <button type="button" class="secondary" data-action="remove" data-position="${position}"
               aria-label="Bỏ cụm ${position + 1}">×</button>
@@ -170,7 +221,7 @@ export async function renderLessonBlocks(wrap) {
           ${row.sizes.length ? '<button type="button" class="secondary" data-action="reset">Bỏ chia cụm</button>' : ""}
           ${canCopy ? '<button type="button" class="secondary" data-action="copy">Áp dụng cho lớp cùng số tiết</button>' : ""}
         </div>
-        <p class="muted block-total"></p>
+        <p class="muted block-total" role="status"></p>
         ${row.sizes.length > 1 ? `<label><input type="checkbox" data-same-teacher ${row.sameTeacher ? "checked" : ""}>
           Cùng một giáo viên dạy tất cả các cụm</label>` : ""}
       </article>`;
@@ -188,15 +239,20 @@ export async function renderLessonBlocks(wrap) {
     for (const card of cards.querySelectorAll(".block-card")) {
       const row = rows[Number(card.dataset.index)];
       const sizesValid = row.sizes.every(validSize);
+      const used = total(row.sizes);
+      const exceeds = sizesValid && used > row.periods;
       let summary = row.periods ? "Chưa chia cụm." : "Không có nhu cầu tiết học.";
       if (row.sizes.length) {
-        summary = sizesValid ? `Đã chia ${total(row.sizes)}/${row.periods} tiết.`
+        summary = sizesValid ? `Đã chia ${used}/${row.periods} tiết.`
           : "Mỗi cụm cần một số nguyên từ 1 trở lên.";
       }
-      card.querySelector(".block-total").textContent = summary;
+      const status = card.querySelector(".block-total");
+      status.textContent = exceeds ? `${summary} Vượt ${used - row.periods} tiết so với nhu cầu tuần.` : summary;
+      status.classList.toggle("block-stale", exceeds || !sizesValid);
       for (const input of card.querySelectorAll("[data-size]")) {
-        input.setAttribute("aria-invalid", String(!validSize(input.value)));
+        input.setAttribute("aria-invalid", String(exceeds || !validSize(input.value)));
       }
+      card.querySelector('[data-action="add"]').disabled = !sizesValid || used >= row.periods;
       const copy = card.querySelector('[data-action="copy"]');
       if (copy) copy.disabled = !row.sizes.length || !validSplit(row);
     }
@@ -223,6 +279,7 @@ export async function renderLessonBlocks(wrap) {
       controls.forEach((control) => { control.disabled = false; });
       drawOverview();
       if (refreshEditor) drawEditor();
+      if (panel.isConnected) rememberState();
     }
   }
 
@@ -247,6 +304,7 @@ export async function renderLessonBlocks(wrap) {
       row.distribution = input.value;
       input.closest("td").querySelector("[data-save-distribution]").disabled = input.value === row.rule.distribution;
     }
+    rememberState();
   });
   overview.addEventListener("click", (event) => {
     const button = event.target.closest("[data-edit], [data-save-distribution]");
@@ -258,6 +316,7 @@ export async function renderLessonBlocks(wrap) {
         edit.setAttribute("aria-expanded", String(edit === button));
       });
       drawEditor();
+      rememberState();
       cards.querySelector("input, button:not(:disabled)")?.focus();
       return;
     }
@@ -277,6 +336,7 @@ export async function renderLessonBlocks(wrap) {
     else row.sameTeacher = input.checked;
     message.textContent = "";
     updateEditor();
+    rememberState();
   });
   cards.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
@@ -297,6 +357,7 @@ export async function renderLessonBlocks(wrap) {
     }
     message.textContent = "";
     drawEditor();
+    rememberState();
     if (action === "add") cards.querySelector(`[data-index="${index}"] [data-size="${row.sizes.length - 1}"]`).focus();
   });
   saveSplit.addEventListener("click", () => {
@@ -320,5 +381,5 @@ export async function renderLessonBlocks(wrap) {
     }, "Đã lưu cách chia cụm.", true);
   });
 
-  setView("class");
+  setView(view);
 }
