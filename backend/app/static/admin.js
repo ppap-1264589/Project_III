@@ -1,13 +1,13 @@
-import { byId, escapeHtml, readResponse, saveSuccessMessage } from "./admin/helpers.js?v=save-message";
-import { columns, issueTitles, labels, sheetLabels } from "./admin/labels.js?v=class-busy";
+import { byId, errorText, escapeHtml, readResponse, saveSuccessMessage, showStatus } from "./admin/helpers.js?v=refactor";
+import { columns, issueTitles, labels, sheetLabels } from "./admin/labels.js?v=refactor";
 import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js?v=delete-layout";
 import { pruneTeacherSubjects, renderTeacherSubjects } from "./admin/teacher-subjects.js?v=delete-layout";
 import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy-demand";
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=day-sessions";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=class-activities";
-import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=draft-clear";
-import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=remember-class";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=refactor";
+import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=refactor";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -20,6 +20,12 @@ const loadControls = loadSettings.querySelectorAll("input");
 const settingMessage = byId("settingMessage");
 const blockOption = "lesson_blocks";
 const pinOption = "fixed_lessons";
+const settingLabels = {
+  [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
+  [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
+  [blockOption]: "Tiết liền nhau theo lớp/môn",
+  [pinOption]: "Cố định tiết theo lớp",
+};
 const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption, pinOption];
 const lastTableBySection = { data: null, constraints: null };
 
@@ -32,23 +38,15 @@ let loadSettingsRequested = false;
 
 const reloadMessage = "Đã tải lại dữ liệu từ database";
 
-function showSaveSuccess() {
-  const status = byId("status");
-  status.className = "status ok";
-  status.textContent = saveSuccessMessage;
-}
+const setStatus = (text, style) => showStatus(byId("status"), text, style);
+const showSaveSuccess = () => setStatus(saveSuccessMessage, "ok");
 
 saveButton.addEventListener("click", () => {
-  const status = byId("status");
-  if (status.textContent === saveSuccessMessage) {
-    status.className = "status";
-    status.textContent = "";
-  }
+  if (byId("status").textContent === saveSuccessMessage) setStatus("");
 }, { capture: true });
 
 async function loadData(successMessage = reloadMessage, discardDrafts = false) {
-  byId("status").className = "status";
-  byId("status").textContent = "Đang tải các bảng...";
+  setStatus("Đang tải các bảng...");
   try {
     const response = await fetch("/api/admin/data", { cache: "no-store" });
     const result = await readResponse(response);
@@ -64,12 +62,10 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     showSection(sectionForTable(previous), previous);
     byId("dataSection").disabled = false;
     byId("constraintsSection").disabled = false;
-    byId("status").className = "status ok";
-    byId("status").textContent = successMessage;
+    setStatus(successMessage, "ok");
     byId("issues").innerHTML = "";
   } catch (error) {
-    byId("status").className = "status bad";
-    byId("status").textContent = error.message;
+    setStatus(error.message, "bad");
   }
 }
 
@@ -78,16 +74,11 @@ function sectionForTable(table) {
 }
 
 function showSection(section, preferredTable = lastTableBySection[section]) {
-  const tables = [...Object.keys(tableColumns), minimumOption, dailyOption, blockOption, pinOption].filter(
+  const tables = [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter(
     (name) => name !== "PhanCong" && sectionForTable(name) === section,
   );
   tableSelect.innerHTML = tables.map((name) =>
-    '<option value="' + escapeHtml(name) + '">' + escapeHtml(
-      { [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
-        [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
-        [blockOption]: "Tiết liền nhau theo lớp/môn",
-        [pinOption]: "Cố định tiết theo lớp" }[name] || labels[name] || name,
-    ) + "</option>",
+    '<option value="' + escapeHtml(name) + '">' + escapeHtml(settingLabels[name] || labels[name] || name) + "</option>",
   ).join("");
   tableSelect.value = tables.includes(preferredTable) ? preferredTable : tables[0];
 
@@ -141,7 +132,7 @@ async function saveTeachingLimits() {
     });
     const settings = await readResponse(response);
     if (!response.ok) {
-      throw new Error(typeof settings.detail === "string" ? settings.detail : "Không lưu được mức tiết dạy.");
+      throw new Error(errorText(settings, "Không lưu được mức tiết dạy."));
     }
     for (const input of inputs) input.value = settings[input.id] ?? "";
     settingMessage.textContent = "";
@@ -157,11 +148,10 @@ async function saveTeachingLimits() {
 }
 
 function renderGrid() {
-  const status = byId("status");
-  if (status.textContent === reloadMessage
-      || (activeTable !== tableSelect.value && status.textContent === saveSuccessMessage)) {
-    status.className = "status";
-    status.textContent = "";
+  const statusText = byId("status").textContent;
+  if (statusText === reloadMessage
+      || (activeTable !== tableSelect.value && statusText === saveSuccessMessage)) {
+    setStatus("");
   }
   activeTable = tableSelect.value;
   lastTableBySection[sectionForTable(activeTable)] = activeTable;
@@ -290,10 +280,8 @@ byId("clearTable").addEventListener("click", (event) => {
   dataSet[activeTable] = [];
   renderGrid();
   byId("issues").innerHTML = "";
-  byId("status").className = "status warn";
-  byId("status").textContent =
-    "Đã xóa dữ liệu trên lưới của bảng “" + (labels[activeTable] || activeTable) +
-    "”. Bấm “Kiểm tra và lưu” để ghi thay đổi vào cơ sở dữ liệu.";
+  setStatus("Đã xóa dữ liệu trên lưới của bảng “" + (labels[activeTable] || activeTable) +
+    "”. Bấm “Kiểm tra và lưu” để ghi thay đổi vào cơ sở dữ liệu.", "warn");
 });
 
 function withGeneratedIds(rows, column, prefix) {
@@ -310,13 +298,11 @@ async function saveGridData() {
   const removedBusy = pruneBusy(dataSet);
   pruneClassBusy(dataSet);
   if (document.querySelector(".demand-cell.invalid")) {
-    byId("status").className = "status bad";
-    byId("status").textContent = "Có ô nhu cầu không hợp lệ (cần số nguyên từ 0 đến 40). Hãy sửa các ô viền đỏ.";
+    setStatus("Có ô nhu cầu không hợp lệ (cần số nguyên từ 0 đến 40). Hãy sửa các ô viền đỏ.", "bad");
     return;
   }
   byId("saveData").disabled = true;
-  byId("status").className = "status";
-  byId("status").textContent = "Đang kiểm tra và lưu toàn bộ bảng...";
+  setStatus("Đang kiểm tra và lưu toàn bộ bảng...");
   byId("issues").innerHTML = "";
   try {
     const response = await fetch("/api/admin/data", {
@@ -332,8 +318,7 @@ async function saveGridData() {
     if (!response.ok) {
       const detail = result.detail || {};
       if (detail.errors) {
-        byId("status").className = "status bad";
-        byId("status").textContent = detail.message || "Có lỗi dữ liệu. Chưa lưu thay đổi.";
+        setStatus(detail.message || "Có lỗi dữ liệu. Chưa lưu thay đổi.", "bad");
         byId("issues").innerHTML = detail.errors.concat(detail.warnings || []).map((issue) => {
           const where = (sheetLabels[issue.sheet] || issue.sheet || "Dữ liệu") +
             (issue.row > 4 ? " · Dòng " + (issue.row - 4) : "") +
@@ -349,16 +334,14 @@ async function saveGridData() {
       }
       return;
     }
-    byId("status").className = result.warnings?.length ? "status warn" : "status ok";
-    byId("status").textContent = result.message + (result.warnings?.length ? " Có " + result.warnings.length + " cảnh báo về tải tiết." : "");
+    const warningCount = result.warnings?.length;
+    setStatus(result.message + (warningCount ? " Có " + warningCount + " cảnh báo về tải tiết." : ""), warningCount ? "warn" : "ok");
     await loadData(saveSuccessMessage);
     if (removedBusy) {
-      byId("status").className = "status warn";
-      byId("status").textContent = result.message + " Đã bỏ " + removedBusy + " giờ bận không còn khớp khung giờ mới.";
+      setStatus(result.message + " Đã bỏ " + removedBusy + " giờ bận không còn khớp khung giờ mới.", "warn");
     }
   } catch (error) {
-    byId("status").className = "status bad";
-    byId("status").textContent = error.message;
+    setStatus(error.message, "bad");
   } finally {
     byId("saveData").disabled = false;
   }
@@ -375,8 +358,7 @@ function disarmClear() {
 byId("destructiveActions").addEventListener("toggle", (event) => {
   if (!event.currentTarget.open && clearTimer) {
     disarmClear();
-    byId("status").className = "status";
-    byId("status").textContent = "Đã hủy xóa toàn bộ dữ liệu.";
+    setStatus("Đã hủy xóa toàn bộ dữ liệu.");
   }
 });
 
@@ -384,12 +366,10 @@ byId("clearData").addEventListener("click", async () => {
   const button = byId("clearData");
   if (!clearTimer) {   // lần bấm 1: chỉ cảnh báo
     button.textContent = "Bấm lần nữa để XÓA TOÀN BỘ";
-    byId("status").className = "status warn";
-    byId("status").textContent = "Sắp xóa toàn bộ dữ liệu (lớp, môn, giáo viên, nhu cầu, khung giờ, giờ bận, học kỳ, ngày nghỉ). Không thể khôi phục. Bấm lại nút đỏ trong 5 giây để xác nhận.";
+    setStatus("Sắp xóa toàn bộ dữ liệu (lớp, môn, giáo viên, nhu cầu, khung giờ, giờ bận, học kỳ, ngày nghỉ). Không thể khôi phục. Bấm lại nút đỏ trong 5 giây để xác nhận.", "warn");
     clearTimer = setTimeout(() => {
       disarmClear();
-      byId("status").className = "status";
-      byId("status").textContent = "Đã hủy xóa dữ liệu.";
+      setStatus("Đã hủy xóa dữ liệu.");
     }, 5000);
     return;
   }
@@ -399,13 +379,11 @@ byId("clearData").addEventListener("click", async () => {
   try {
     const response = await fetch("/api/admin/data", { method: "DELETE" });
     const result = await readResponse(response);
-    if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Không thể xóa dữ liệu.");
+    if (!response.ok) throw new Error(errorText(result, "Không thể xóa dữ liệu."));
     await loadData();
-    byId("status").className = "status ok";
-    byId("status").textContent = result.message + " Các bảng hiện đang trống.";
+    setStatus(result.message + " Các bảng hiện đang trống.", "ok");
   } catch (error) {
-    byId("status").className = "status bad";
-    byId("status").textContent = error.message;
+    setStatus(error.message, "bad");
   } finally {
     button.disabled = false;
   }

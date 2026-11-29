@@ -1,4 +1,4 @@
-import { escapeHtml, readResponse } from "./helpers.js";
+import { errorText, escapeHtml, readResponse } from "./helpers.js?v=refactor";
 import { confirmDelete } from "./table-grid.js?v=delete-layout";
 import { createBlockMatrix } from "./lesson-block-matrix.js?v=copy-subject";
 
@@ -41,7 +41,7 @@ async function request(payload) {
   });
   const result = await readResponse(response);
   if (!response.ok) {
-    throw new Error(typeof result.detail === "string" ? result.detail : "Không thể tải hoặc lưu ràng buộc tiết liền nhau.");
+    throw new Error(errorText(result, "Không thể tải hoặc lưu ràng buộc tiết liền nhau."));
   }
   return result;
 }
@@ -49,6 +49,14 @@ async function request(payload) {
 const validSize = (size) => /^\d+$/.test(size) && Number.isSafeInteger(Number(size)) && Number(size) > 0;
 const total = (sizes) => sizes.reduce((sum, size) => sum + Number(size), 0);
 const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === row.periods;
+
+// Mỗi dòng có hai bản: bản nháp đã áp dụng (sizes, distribution, sameTeacher) và
+// bản đang sửa trong thẻ (cardSizes, cardDistribution, cardTeacher).
+function resetCard(row) {
+  row.cardSizes = [...row.sizes];
+  row.cardDistribution = row.distribution;
+  row.cardTeacher = row.sameTeacher;
+}
 
 export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) {
   const panel = document.createElement("div");
@@ -142,9 +150,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       rows = [row];
       row.selected = true;
       row.name = `${data.classes.find(({ id }) => id === row.classId).name} · ${data.subjects.find(({ id }) => id === row.subjectId).name}`;
-      row.cardSizes = [...row.sizes];
-      row.cardDistribution = row.distribution;
-      row.cardTeacher = row.sameTeacher;
+      resetCard(row);
       drawEditor();
     },
     apply(changes) {
@@ -419,11 +425,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   function undoLast() {
     if (saving || !undoStack.length) return;
     for (const { row, values } of undoStack.pop()) Object.assign(row, values);
-    for (const row of rows) {
-      row.cardSizes = [...row.sizes];
-      row.cardDistribution = row.distribution;
-      row.cardTeacher = row.sameTeacher;
-    }
+    for (const row of rows) resetCard(row);
     finishEdit();
     showMessage("Đã hoàn tác thay đổi gần nhất.");
   }
@@ -434,12 +436,8 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     clearScope.blur();
     rememberUndo(affected);
     for (const row of affected) {
-      row.sizes = [];
-      row.sameTeacher = false;
-      row.distribution = "same_session";
-      row.cardSizes = [];
-      row.cardDistribution = "same_session";
-      row.cardTeacher = false;
+      Object.assign(row, { sizes: [], sameTeacher: false, distribution: "same_session" });
+      resetCard(row);
     }
     finishEdit();
     showMessage("Đã xóa cách chia trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.");

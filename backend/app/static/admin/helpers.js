@@ -13,3 +13,12 @@ export async function readResponse(response) {
     throw new Error("Máy chủ trả phản hồi không phải JSON (HTTP " + response.status + "). " + detail);
   }
 }
+
+export function errorText(result, fallback) {
+  return typeof result?.detail === "string" ? result.detail : fallback;
+}
+
+export function showStatus(element, text, style = "") {
+  element.className = style ? "status " + style : "status";
+  element.textContent = text;
+}
