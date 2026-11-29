@@ -1,5 +1,5 @@
 import { escapeHtml } from "./helpers.js";
-import { bindBusyCopy } from "./busy-copy.js?v=dialog";
+import { bindBusyClear, bindBusyCopy } from "./busy-copy.js?v=clear-toolbar";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
@@ -9,7 +9,7 @@ export function pruneClassBusy(tables) {
   tables.Lop_Ban = tables.Lop_Ban.filter((row) => classes.has(row.lop_id) && lessons.has(busySlotKey(row)));
 }
 
-export function renderClassBusy(wrap, tables, preferred, onChange) {
+export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
   const classes = tables.Lop.filter((row) => row.lop_id);
   const slots = tables.KhungGio.filter((row) => row.thu);
   const lessons = slots.filter((row) => row.loai_khung === LESSON);
@@ -57,6 +57,7 @@ export function renderClassBusy(wrap, tables, preferred, onChange) {
       <label>Lớp <select data-blocked-class>${classes.map((row) =>
         `<option value="${escapeHtml(row.lop_id)}">${escapeHtml(row.ten_lop || row.lop_id)}</option>`).join("")}</select></label>
       <button type="button" class="secondary" data-copy-busy>Sao chép cấu hình lớp</button>
+      <button type="button" class="danger" data-clear-busy-current>Xóa ràng buộc của lớp hiện tại</button>
     </div>
     <p class="muted matrix-note">Bấm vào tiết, buổi hoặc ngày để chặn hoặc bỏ chặn hằng tuần. Dấu X đỏ là tiết lớp không thể học.</p>
     <div class="busy-timeline">${renderWeeklyTimeline(days, dayHeading, daySlots)}</div>`;
@@ -70,7 +71,11 @@ export function renderClassBusy(wrap, tables, preferred, onChange) {
       name: row.ten_lop || row.lop_id,
       grade: String(row.khoi || String(row.ten_lop || row.lop_id).trim().match(/^\d+/)?.[0] || "").trim(),
     })),
-    onCopy: () => onChange(classId),
+    onCopy: () => { onChange(classId); update(); },
+  });
+  const updateClear = bindBusyClear(wrap, {
+    tables, table: "Lop_Ban", idField: "lop_id", picker, onClear: update,
+    all: clearAll, allLabel: "Xóa tất cả các ràng buộc của lớp",
   });
 
   function blockedKeys() {
@@ -79,6 +84,7 @@ export function renderClassBusy(wrap, tables, preferred, onChange) {
   const fullyBlocked = (rows, keys) => rows.every((row) => keys.has(busySlotKey(row)));
 
   function update() {
+    updateClear();
     const keys = blockedKeys();
     for (const button of controls) {
       button.setAttribute("aria-pressed", fullyBlocked(groups[button.dataset.classGroup], keys));

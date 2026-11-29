@@ -254,6 +254,27 @@ export function createBlockMatrix(element, options) {
   }
   copyClass.addEventListener("click", () => copyClassFrom(selection?.start.row));
 
+  function copySubjectFrom(source) {
+    if (options.busy() || !subjects[source]) return;
+    const configs = classes.map((_, row) => ({ row, config: values(cell(row, source)) }))
+      .filter(({ config }) => config);
+    const targets = subjects.map(({ name }, index) => ({ name, index })).filter(({ index }) => index !== source);
+    showDialog("Sao chép cấu hình môn", `
+      <p>Môn nguồn <strong>${escapeHtml(subjects[source].name)}</strong></p>
+      <ul>${targets.map(({ name, index }) => `<li><label>
+        <input type="checkbox" data-target-subject value="${index}"> ${escapeHtml(name)}
+      </label></li>`).join("")}</ul>
+      <p class="status" role="status"></p>`, "Xem trước", () => {
+      const selected = [...form.querySelectorAll("[data-target-subject]:checked")];
+      if (!selected.length) {
+        form.querySelector(".status").textContent = "Hãy chọn ít nhất một môn đích.";
+        return;
+      }
+      preview(selected.flatMap(({ value }) => configs.map(({ row, config }) =>
+        ({ row, col: Number(value), config }))), true);
+    });
+  }
+
   scroll.addEventListener("copy", (event) => {
     const area = bounds();
     if (!area || options.busy()) return;
@@ -298,7 +319,7 @@ export function createBlockMatrix(element, options) {
     }
   });
   return {
-    element, draw, focus, copyClass: copyClassFrom,
+    element, draw, focus, copyClass: copyClassFrom, copySubject: copySubjectFrom,
     rememberScroll() {
       scrollPosition = { left: scroll.scrollLeft, top: scroll.scrollTop };
     },

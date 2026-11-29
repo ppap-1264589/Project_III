@@ -1,6 +1,44 @@
 import { escapeHtml } from "./helpers.js";
+import { confirmDelete } from "./table-grid.js?v=delete-layout";
+
+export function bindBusyClear(wrap, { tables, table, idField, picker, onClear, all, allLabel }) {
+  const current = wrap.querySelector("[data-clear-busy-current]");
+  all.textContent = allLabel;
+  all.hidden = false;
+  function update() {
+    const rows = tables[table] ?? [];
+    current.disabled = !rows.some((row) => row[idField] === picker.value);
+    all.disabled = !rows.length;
+  }
+  for (const button of [current, all]) {
+    button.onclick = () => {
+      if (!confirmDelete(button)) return;
+      button.blur();
+      tables[table] = button === all ? [] : tables[table].filter((row) => row[idField] !== picker.value);
+      onClear();
+    };
+  }
+  return update;
+}
 
 export function bindBusyCopy(wrap, { tables, table, idField, options, picker, onCopy }) {
+  bindConfigurationCopy(wrap, {
+    options, picker, sourceLabel: table === "Lop_Ban" ? "Lớp nguồn" : "Giáo viên nguồn",
+    describe: (source) => `Sao chép ${(tables[table] || []).filter((row) => row[idField] === source).length} tiết bị chặn.
+      Cấu hình giờ bận tại các đích đã chọn sẽ bị ghi đè.`,
+    onCopy: (source, destinationIds) => {
+      const rows = tables[table] || [];
+      const sourceRows = rows.filter((row) => row[idField] === source);
+      tables[table] = rows.filter((row) => !destinationIds.has(row[idField]));
+      for (const destination of destinationIds) {
+        tables[table].push(...sourceRows.map((row) => ({ ...row, [idField]: destination })));
+      }
+      onCopy();
+    },
+  });
+}
+
+export function bindConfigurationCopy(wrap, { options, picker, sourceLabel, describe, onCopy }) {
   const button = wrap.querySelector("[data-copy-busy]");
   const dialog = document.createElement("dialog");
   dialog.className = "block-matrix-dialog";
@@ -12,7 +50,6 @@ export function bindBusyCopy(wrap, { tables, table, idField, options, picker, on
     const sourceName = sourceOption.name;
     const targets = options.filter(({ id }) => id !== source);
     const sameGrade = (target) => sourceOption.grade && target.grade === sourceOption.grade;
-    const sourceLabel = table === "Lop_Ban" ? "Lớp nguồn" : "Giáo viên nguồn";
     dialog.innerHTML = '<form method="dialog"></form>';
     const form = dialog.querySelector("form");
 
@@ -42,18 +79,12 @@ export function bindBusyCopy(wrap, { tables, table, idField, options, picker, on
         return;
       }
       const destinationIds = new Set(selected.map(({ value }) => targets[value].id));
-      const rows = tables[table] || [];
-      const sourceRows = rows.filter((row) => row[idField] === source);
       const names = selected.map(({ value }) => escapeHtml(targets[value].name)).join(", ");
       showStep(`${sourceSummary}<p>Đích <strong>${names}</strong></p>
-        <p>Sao chép ${sourceRows.length} tiết bị chặn. Cấu hình giờ bận tại các đích đã chọn sẽ bị ghi đè.</p>`,
+        <p>${escapeHtml(describe(source))}</p>`,
       "Xác nhận sao chép", () => {
-        tables[table] = rows.filter((row) => !destinationIds.has(row[idField]));
-        for (const destination of destinationIds) {
-          tables[table].push(...sourceRows.map((row) => ({ ...row, [idField]: destination })));
-        }
         dialog.close();
-        onCopy();
+        onCopy(source, destinationIds);
       });
       form.querySelector('[value="cancel"]').focus();
     });

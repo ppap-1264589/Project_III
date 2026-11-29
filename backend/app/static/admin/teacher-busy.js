@@ -1,9 +1,9 @@
 import { escapeHtml } from "./helpers.js";
-import { bindBusyCopy } from "./busy-copy.js?v=dialog";
+import { bindBusyClear, bindBusyCopy } from "./busy-copy.js?v=clear-toolbar";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
-export function renderTeacherBusy(wrap, tables, preferredTeacher = "", onChange = () => {}) {
+export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clearAll) {
   const teachers = (tables.GiaoVien || []).filter((row) => row.giao_vien_id);
   if (!teachers.length) {
     wrap.innerHTML = '<p class="status">Hãy thêm và lưu giáo viên trước khi đánh dấu giờ bận.</p>';
@@ -61,6 +61,7 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher = "", onChange 
   wrap.innerHTML = `
     <div class="ts-tools"><label>Giáo viên <select data-busy-teacher>${options}</select></label>
       <button type="button" class="secondary" data-copy-busy>Sao chép cấu hình giáo viên</button>
+      <button type="button" class="danger" data-clear-busy-current>Xóa ràng buộc của giáo viên hiện tại</button>
     </div>
     <p class="muted matrix-note">Bấm tiết để đổi giữa có thể dạy (xanh) và không thể dạy (đỏ, dấu X).
       Bấm tên ngày để đánh dấu hoặc bỏ bận cả ngày. Lựa chọn áp dụng cho mọi tuần.</p>
@@ -72,7 +73,11 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher = "", onChange 
   bindBusyCopy(wrap, {
     tables, table: "GV_Ban", idField: "giao_vien_id", picker,
     options: teachers.map((row) => ({ id: row.giao_vien_id, name: row.ten_hien_thi || row.giao_vien_id })),
-    onCopy: () => onChange(teacherId, true),
+    onCopy: () => { onChange(teacherId, true); updateBoard(); },
+  });
+  const updateClear = bindBusyClear(wrap, {
+    tables, table: "GV_Ban", idField: "giao_vien_id", picker, onClear: updateBoard,
+    all: clearAll, allLabel: "Xóa tất cả các ràng buộc của giáo viên",
   });
   const board = wrap.querySelector(".ts-board");
   picker.onchange = () => {
@@ -86,6 +91,7 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher = "", onChange 
   }
 
   function updateBoard() {
+    updateClear();
     if (!board) return;
     const busy = busyKeys();
     for (const cell of board.querySelectorAll("[data-busy-key]")) {

@@ -4,10 +4,10 @@ import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, render
 import { pruneTeacherSubjects, renderTeacherSubjects } from "./admin/teacher-subjects.js?v=delete-layout";
 import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy-demand";
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
-import { renderTeacherBusy } from "./admin/teacher-busy.js?v=copy-dialog";
-import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=copy-dialog";
-import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=number-steppers";
-import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=refactor";
+import { renderTeacherBusy } from "./admin/teacher-busy.js?v=clear-toolbar";
+import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=clear-toolbar";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=save-empty";
+import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=save-empty";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -19,14 +19,14 @@ const loadSettings = byId("loadSettings");
 const loadControls = loadSettings.querySelectorAll("input");
 const settingMessage = byId("settingMessage");
 const blockOption = "lesson_blocks";
-const pinOption = "fixed_lessons";
 const settingLabels = {
+  ...Object.fromEntries(Object.entries(lessonOptionTables).map(([key, [, , title]]) => [key, title])),
   [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
   [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
-  [blockOption]: "Cụm tiết liền nhau theo lớp/môn",
-  [pinOption]: "Cố định tiết theo lớp",
+  [blockOption]: "Cụm tiết liền nhau theo lớp / môn",
 };
-const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption, pinOption];
+const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption,
+  ...Object.keys(lessonOptionTables)];
 const lastTableBySection = { data: null, constraints: null };
 
 let dataSet = {};
@@ -55,7 +55,7 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     tableColumns = result.columns;
     if (discardDrafts) {
       discardBlockDrafts();
-      discardPinDrafts();
+      discardOptionDrafts();
       loadSettingsRequested = false;
     }
     const previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
@@ -157,14 +157,15 @@ function renderGrid() {
   lastTableBySection[sectionForTable(activeTable)] = activeTable;
   gridWrap.onclick = gridWrap.onchange = gridWrap.oninput = gridWrap.onkeydown = gridWrap.onpointerdown = null;
   const isLoadSetting = activeTable === minimumOption || activeTable === dailyOption;
-  const isCustomSetting = activeTable === blockOption || activeTable === pinOption;
+  const isLessonOption = Object.hasOwn(lessonOptionTables, activeTable);
+  const isCustomSetting = activeTable === blockOption || isLessonOption;
   loadSettings.hidden = !isLoadSetting;
   clearConstraint.blur();
   clearConstraint.hidden = true;
   clearConstraint.onclick = null;
   saveButton.onclick = isLoadSetting ? saveTeachingLimits : isCustomSetting ? null : saveGridData;
   saveButton.disabled = isCustomSetting || (isLoadSetting && loadControls[0].disabled);
-  byId("clearTable").hidden = isLoadSetting || isCustomSetting;
+  byId("clearTable").hidden = isLoadSetting || isCustomSetting || ["GV_Ban", "Lop_Ban"].includes(activeTable);
   byId("gridWrap").hidden = isLoadSetting;
   byId("issues").hidden = isLoadSetting || isCustomSetting;
   if (isLoadSetting) {
@@ -179,8 +180,8 @@ function renderGrid() {
     return;
   }
   byId("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
-  if (activeTable === pinOption) {
-    renderFixedLessons(gridWrap, saveButton, clearConstraint, showSaveSuccess);
+  if (isLessonOption) {
+    renderLessonOptions(gridWrap, activeTable, saveButton, clearConstraint, dataSet.Lop ?? [], showSaveSuccess);
   } else if (activeTable === blockOption) {
     renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess);
   } else if (activeTable === "GV_Mon") {
@@ -190,9 +191,9 @@ function renderGrid() {
   } else if (activeTable === "KhungGio") {
     renderTimeSlots(gridWrap, dataSet);
   } else if (activeTable === "GV_Ban") {
-    renderTeacherBusy(gridWrap, dataSet, busyTeacher, (teacherId) => { busyTeacher = teacherId; });
+    renderTeacherBusy(gridWrap, dataSet, busyTeacher, (teacherId) => { busyTeacher = teacherId; }, clearConstraint);
   } else if (activeTable === "Lop_Ban") {
-    renderClassBusy(gridWrap, dataSet, busyClass, (classId) => { busyClass = classId; });
+    renderClassBusy(gridWrap, dataSet, busyClass, (classId) => { busyClass = classId; }, clearConstraint);
   } else {
     renderTableGrid(gridWrap, activeTable, tableColumns, dataSet[activeTable] || []);
   }

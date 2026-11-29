@@ -177,13 +177,22 @@ class _ModelBuilder:
     ("pin", (lớp, khung)), ("weekly_min", giáo viên), ("daily", giáo viên, tên thứ).
     """
 
-    def __init__(self, data, limits, block_rules, fixed_lessons, assumptions=None):
+    def __init__(self, data, limits, block_rules, fixed_lessons, assumptions=None, lesson_options=()):
         self.model = cp_model.CpModel()
         self.data = data
         self.limits = limits
         self.block_rules = block_rules
         self.fixed_lessons = fixed_lessons
         self.assumptions = assumptions
+        self.allowed = defaultdict(set)
+        self.forbidden = set()
+        for scope, mode, slot_id, class_id, subject_id, teacher_id in lesson_options:
+            lesson = (class_id, subject_id, teacher_id)
+            if mode == "allow":
+                entity_id = lesson[("class", "subject", "teacher").index(scope)]
+                self.allowed[scope, slot_id, entity_id].add(lesson)
+            else:
+                self.forbidden.add((slot_id, lesson))
         self.sessions = _slots_by_session(data.slots)
 
         self.lessons = []
@@ -232,6 +241,18 @@ class _ModelBuilder:
 
     # ---- (1), (2): xếp từng tiết lẻ ----
 
+    def _permits_lesson(self, class_id, subject_id, teacher_id, slot_id):
+        if not self.allowed and not self.forbidden:
+            return True
+        lesson = (class_id, subject_id, teacher_id)
+        if (slot_id, lesson) in self.forbidden:
+            return False
+        for scope, entity_id in zip(("class", "subject", "teacher"), lesson):
+            allowed = self.allowed.get((scope, slot_id, entity_id))
+            if allowed is not None and lesson not in allowed:
+                return False
+        return True
+
     def _add_single_lessons(self, pair, periods):
         class_id, subject_id = pair
         model = self.model
@@ -245,7 +266,7 @@ class _ModelBuilder:
 
             teach_vars = []
             for slot in self.data.free_slots_of_teacher[teacher_id]:
-                if slot["id"] in blocked:
+                if slot["id"] in blocked or not self._permits_lesson(class_id, subject_id, teacher_id, slot["id"]):
                     continue
                 teach = model.NewBoolVar(f"teach_{class_id}_{subject_id}_{teacher_id}_{slot['id']}")
                 teach_vars.append(teach)
@@ -294,6 +315,8 @@ class _ModelBuilder:
                 group = session_key[0] if rule.distribution == "different_days" else session_key
                 for size in required_counts:
                     for window in _consecutive_windows(session, size, available):
+                        if not all(self._permits_lesson(class_id, subject_id, teacher_id, s["id"]) for s in window):
+                            continue
                         first = window[0]
                         placed = model.NewBoolVar(f"block_{class_id}_{subject_id}_{teacher_id}_{first['id']}_{size}")
                         placements_by_size[size].append(placed)
@@ -399,11 +422,11 @@ class _ModelBuilder:
         return gap_vars
 
 
-def _find_conflict(data, limits, block_rules, fixed_lessons, time_limit):
+def _find_conflict(data, limits, block_rules, fixed_lessons, time_limit, lesson_options=()):
     """Tìm một nhóm yêu cầu đủ gây vô nghiệm với giờ rảnh và chuyên môn hiện tại."""
     deadline = monotonic() + min(5.0, time_limit)
     assumptions = {}
-    model, _ = _ModelBuilder(data, limits, block_rules, fixed_lessons, assumptions).build()
+    model, _ = _ModelBuilder(data, limits, block_rules, fixed_lessons, assumptions, lesson_options).build()
     remaining = deadline - monotonic()
     if remaining <= 0:
         return []
@@ -522,6 +545,7 @@ def solve_timetable(
     min_daily_periods=0,
     max_daily_periods=None,
     fixed_lessons=None,  # {(class_id, slot_id): (subject_id | None, teacher_id | None)}
+    lesson_options=(),
     check_only=False,  # True: chỉ kiểm tra có lời giải, không tối ưu và không trả lịch
 ):
     deadline = monotonic() + time_limit
@@ -537,7 +561,7 @@ def solve_timetable(
     if failure:
         return failure
 
-    builder = _ModelBuilder(data, limits, block_rules, fixed_lessons)
+    builder = _ModelBuilder(data, limits, block_rules, fixed_lessons, lesson_options=lesson_options)
     model, lessons = builder.build()
     remaining = deadline - monotonic()
     if remaining <= 0:
@@ -550,7 +574,8 @@ def solve_timetable(
     if status == cp_model.INFEASIBLE:
         remaining = deadline - monotonic()
         diagnostic_limit = min(0.5, remaining) if check_only else remaining
-        conflict = _find_conflict(data, limits, block_rules, fixed_lessons, diagnostic_limit) if diagnostic_limit > 0 else []
+        conflict = (_find_conflict(data, limits, block_rules, fixed_lessons, diagnostic_limit, lesson_options)
+                    if diagnostic_limit > 0 else [])
         return diagnostics.infeasible_result(conflict, data, block_rules, limits, names, fixed_lessons)
     if status == cp_model.MODEL_INVALID:
         return diagnostics.model_error()

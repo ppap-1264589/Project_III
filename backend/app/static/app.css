@@ -53,15 +53,9 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 .pin-grid{overflow:auto}
 .pin-grid thead th:not(:first-child){text-align:center}
 #clearConstraint{margin-inline-start:8px}
-.fixed-lessons [data-clear-pins].is-confirming-delete{background:#b42318;color:#fff}
 .block-distribution{display:grid;justify-items:start;gap:6px}
 .lesson-blocks [data-cancel-split]{margin-top:12px}
 .pin-grid td button{width:100%;min-width:4.5rem;min-height:2.5rem}
-.pin-grid [aria-expanded="true"]{outline:2px solid #1e5d92;outline-offset:2px}
-.pin-editor{position:fixed;inset:auto;margin:0;width:min(34rem,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;padding:14px;border:1px solid #cbd7e4;border-radius:10px;background:#fff;color:#203047;box-shadow:0 8px 28px #172e4d40}
-.pin-title{justify-content:space-between;margin-bottom:10px}
-.pin-title h2{margin:0}
-.pin-editor select,.fixed-lessons #pinClass{max-width:100%;padding:8px;border:1px solid #cbd7e4;border-radius:7px;background:#fff}
 .lesson-blocks [hidden]{display:none}
 .lesson-blocks select{max-width:100%;padding:8px;border:1px solid #cbd7e4;border-radius:7px;background:#fff}
 .block-toolbar{margin-bottom:14px}
@@ -228,3 +222,66 @@ button.danger{background:#c53d35;color:#fff}
 .busy-mark{display:none;position:absolute;right:3px;top:50%;transform:translateY(-50%);font-size:clamp(5px, 65cqh, 14px);font-weight:800}
 .busy-lesson[aria-pressed=true] .busy-mark{display:block}
 .busy-activity{background:#fff0d8;color:#805900;cursor:default}
+
+.lesson-option-panes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
+.lesson-option-panes > section {
+  border: 1px solid #aeb8c5;
+  border-radius: 0.65rem;
+  padding: 0.9rem;
+}
+.lesson-option-panes h4 { margin: 0; }
+.lesson-option-panes ul {
+  list-style: none;
+  padding: 0;
+}
+.lesson-option-panes li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+.lesson-option-choices {
+  max-height: 13rem;
+  overflow-y: auto;
+  margin: 0.4rem 0;
+}
+.lesson-option-choices label {
+  display: block;
+  padding: 0.2rem 0;
+}
+.lesson-option-selection {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 0.5rem;
+}
+.lesson-option-selection:has(.lesson-option-chip),
+.lesson-option-selection-actions { margin-top: 0.75rem; }
+.lesson-option-chip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.25rem;
+}
+.lesson-option-chip [data-edit-slot] {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.lesson-option-chip .lesson-slot-confirm,
+.lesson-option-chip .lesson-slot-cancel {
+  min-width: 2.5rem;
+  padding-inline: 0.5rem;
+  font-size: 1.2rem;
+}
+.lesson-option-chip .lesson-slot-confirm { color: #176b44; }
+.lesson-option-chip .lesson-slot-cancel { color: #a1241b; }
+.lesson-options [data-slot][aria-pressed="true"] {
+  background: #d8f4e3;
+  color: #155c38;
+  border-color: #5fa983;
+}
+.lesson-options [data-active-slot] { outline: 2px solid #28724c; outline-offset: 1px; }
