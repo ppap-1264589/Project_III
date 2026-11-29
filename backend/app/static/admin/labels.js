@@ -41,10 +41,5 @@ export const issueTitles = {
   SLOT_OVERLAP: "Khung giờ bị chồng nhau",
   INVALID_SLOT_TIME: "Giờ bắt đầu hoặc thời lượng không hợp lệ",
 };
-export const sheetLabels = {
-  Lop:"Lớp", Mon:"Môn học", GiaoVien:"Giáo viên", GV_Mon:"Môn giáo viên có thể dạy",
-  NhuCau:"Nhu cầu tiết học", PhanCong:"Phân công tham khảo",
-  KhungGio:"Khung giờ học", GV_Ban:"Giờ giáo viên không thể dạy",
-  HocKy:"Cấu hình học kỳ", NgayNghi:"Ngày nghỉ cố định",
-  Lop_Ban:"Giờ lớp không thể học",
-};
+// Tên bảng trong thông báo lỗi; PhanCong bỏ hậu tố "(dữ liệu mẫu)".
+export const sheetLabels = { ...labels, PhanCong: "Phân công tham khảo" };
