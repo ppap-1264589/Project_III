@@ -45,11 +45,12 @@ export function renderTableGrid(wrap, table, tableColumns, rows) {
     html += "<tr>";
     for (const col of cols) {
       const semesterDate = col === "ngay_bat_dau" || col === "ngay";
-      const inputType = col === "khoi" ? "number" : "text";
+      const inputType = col === "khoi" || col === "so_tuan" ? "number" : "text";
       const value = semesterDate ? displaySemesterDate(row[col] ?? "") : row[col];
       const locked = isReadonly(table, col);
       html += '<td><input type="' + inputType + '" aria-label="' + escapeHtml(columns[col] || col) + '" data-row="' + rowIndex +
         '" data-column="' + escapeHtml(col) + '"' +
+        (col === "so_tuan" ? ' min="1"' : "") +
         (locked ? ' readonly tabindex="-1" placeholder="Tự sinh khi lưu"' : "") +
         (semesterDate ? ' data-semester-date placeholder="dd/mm/yy"' : "") +
         ' value="' + escapeHtml(value ?? "") + '">';

@@ -137,6 +137,7 @@ function renderSchedule(data, message) {
 
 function updateActions(busy = false) {
   $("solve").disabled = busy;
+  $("solveTimeLimit").disabled = busy;
   $("loadSaved").disabled = busy || !hasSaved;
   $("saveSchedule").disabled = busy || !unsaved;
 }
@@ -163,7 +164,10 @@ async function scheduleRequest(url, options, pending, onSuccess) {
 }
 
 function solve() {
-  return scheduleRequest("/api/solve", { method: "POST" }, "Đang tìm lịch và kiểm tra ràng buộc…", (data) => {
+  const limit = $("solveTimeLimit");
+  if (!limit.reportValidity()) return;
+  return scheduleRequest(`/api/solve?time_limit=${limit.valueAsNumber}`, { method: "POST" },
+    `Đang tìm và tối ưu thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
     if (!data.lessons) {
       $("result").className = "status bad";
       $("result").innerHTML = esc(data.message) + diagnosticsHtml(data) + listHtml(data.warnings) +

@@ -38,12 +38,13 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 .demand-matrix .demand-class:hover{background:#e6f1ff}
 .demand-copy-menu{position:fixed;inset:auto;margin:0;padding:5px;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 4px 15px #182c4833;max-width:calc(100vw - 12px)}
 .demand-feedback:empty{display:none}
-.busy-sessions{display:flex;justify-content:center;gap:4px}
+.busy-sessions{display:flex;justify-content:center;gap:4px;margin:0 8px;border-top:1px solid #718096}
 .ts-tools select[data-blocked-class]{padding:7px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;font:inherit}
 .busy-sessions button.secondary{margin:3px 0;padding:4px 8px}
 .busy-sessions button.secondary[aria-pressed="true"]{background:#b42318;color:#fff}
 .semester-calendar input[data-calendar]{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
 .admin-controls{justify-content:flex-start;margin:16px 0}
+#solveTimeLimit{width:6em;padding:9px;border:1px solid #cbd7e4;border-radius:7px;font:inherit}
 .admin-controls select{min-width:220px;padding:10px;border:1px solid #cbd7e4;border-radius:7px;background:#fff}
 .admin-page{overflow-x:clip}
 .admin-page .admin-controls select{min-width:min(220px,100%);max-width:100%}
@@ -102,7 +103,7 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 .block-card-actions{display:flex;flex-shrink:0;gap:6px}
 .block-card-actions button{width:44px;height:44px;padding:0;font-size:22px}
 .block-card small{margin-left:6px;font-weight:400}
-.block-size input{width:62px;padding:8px;border:1px solid #cbd7e4;border-radius:7px}
+.block-size input{width:72px;padding:8px;border:1px solid #cbd7e4;border-radius:7px}
 .block-size button{width:34px;height:34px;padding:0;border-radius:7px}
 .block-size input[aria-invalid="true"]{border-color:#b42318}
 .block-message{margin:12px 0 0}
@@ -163,14 +164,12 @@ button.danger{background:#c53d35;color:#fff}
   white-space:nowrap;color:#173b5f;background:#f7fafd;border-right:2px solid #dce5ef}
 
 /* ô nhập số */
-.edit-grid.demand-matrix input{display:block;width:60px;min-width:0;margin:0 auto;padding:7px 4px;
+.edit-grid.demand-matrix input{display:block;width:66px;min-width:0;margin:0 auto;padding:7px 4px;
   text-align:center;font-size:14px;color:#203047;background:#f8fafc;border:1px solid #cbd7e4;border-radius:6px}
 .edit-grid.demand-matrix input::placeholder{color:#b6c2d0}
 .edit-grid.demand-matrix input:not(:placeholder-shown){background:#e8f2fb;border-color:#8fb9de;font-weight:600}
 .edit-grid.demand-matrix input:focus{background:#fff;outline:2px solid #4b8dc4;border-color:#4b8dc4}
 .demand-cell.invalid{border-color:#c53d35!important;background:#fff5f4!important}
-.demand-matrix input[type=number]{-moz-appearance:textfield}
-.demand-matrix input::-webkit-inner-spin-button,.demand-matrix input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 
 /* cột tổng */
 .demand-matrix .total{min-width:84px;text-align:center;font-weight:700;color:#173b5f;background:#f3f7fb;border-left:2px solid #dce5ef}
@@ -186,20 +185,20 @@ button.danger{background:#c53d35;color:#fff}
 .ts-tool-btn{background:#e7eef5;color:#214563}
 .ts-tool-btn.active.lesson{background:#3c8dd0;color:#fff}
 .ts-tool-btn.active.activity{background:#f2a33a;color:#fff}
-.ts-board{display:flex;min-width:820px}
-.ts-axis{width:52px;flex:none;position:relative;margin-top:34px}
-.ts-axis span{position:absolute;right:6px;font-size:11px;color:#738196;transform:translateY(-50%)}
+.ts-board{--ts-heading-height:38px;display:flex;min-width:820px}
+.ts-axis{width:58px;flex:none;position:relative;margin-top:var(--ts-heading-height)}
+.ts-axis span{position:absolute;inset-inline:0;text-align:center;font-size:13px;color:#738196;transform:translateY(-50%);font-variant-numeric:tabular-nums}
 .ts-col{flex:1;min-width:112px;border-left:1px solid #e1e8f0}
-.ts-head{height:34px;line-height:34px;text-align:center;font-weight:700;color:#173b5f;background:#edf3f8;position:sticky;top:0;z-index:3}
+.ts-head{height:var(--ts-heading-height);line-height:var(--ts-heading-height);text-align:center;font-size:16px;font-weight:700;color:#173b5f;background:#edf3f8;position:sticky;top:0;z-index:3}
 .ts-lane{position:relative;touch-action:none;cursor:crosshair;background-image:linear-gradient(#e7edf3 1px,transparent 1px)}
 .ts-noon{position:absolute;left:0;right:0;border-top:2px dashed #9db1c7;pointer-events:none}
-.ts-block{position:absolute;left:4px;right:4px;padding:2px 6px;border-radius:6px;overflow:hidden;cursor:grab;font-size:12px;color:#fff;user-select:none;box-shadow:0 1px 3px #20304733}
+.ts-block{position:absolute;left:4px;right:4px;box-sizing:border-box;container-type:size;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 4px;border-radius:6px;overflow:hidden;cursor:grab;color:#fff;text-align:center;line-height:1.05;user-select:none;box-shadow:0 1px 3px #20304733}
 .ts-block.lesson{background:#3c8dd0}.ts-block.activity{background:#f2a33a}
 .ts-block.selected{outline:3px solid #173b5f;z-index:2}
-.ts-block small{display:block;font-weight:400;opacity:.9}
-.ts-block.compact{display:flex;align-items:center;gap:5px;white-space:nowrap}
-.ts-block.compact .ts-block-title{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.ts-block.compact small{flex:none;font-size:10px}
+.ts-block-title{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(10px, min(32cqh, 15cqw), 20px);font-weight:700}
+.ts-block small{flex:none;white-space:nowrap;font-size:clamp(9px, min(26cqh, 13cqw), 15px);font-weight:500;font-variant-numeric:tabular-nums}
+.ts-block.compact{flex-direction:row;gap:4px}
+.ts-block.compact .ts-block-title,.ts-block.compact small{font-size:clamp(5px, min(72cqh, 11.5cqw), 14px)}
 .ts-handle{position:absolute;left:0;right:0;height:6px;cursor:ns-resize}
 .ts-handle.top{top:0}.ts-handle.bottom{bottom:0}
 .ts-ghost{position:absolute;left:4px;right:4px;z-index:4;display:grid;place-items:center;background:#dbeeff;border:1px dashed #1e5d92;border-radius:6px;pointer-events:none;color:#173b5f;font-size:11px;font-weight:700;white-space:nowrap}
@@ -216,13 +215,16 @@ button.danger{background:#c53d35;color:#fff}
 
 [data-busy-teacher]{min-width:180px;max-width:100%;padding:7px;border:1px solid #cbd7e4;border-radius:6px;background:#fff}
 .busy-timeline .ts-lane{cursor:default;touch-action:auto}
-.busy-day{width:100%;height:34px;padding:2px 3px;display:grid;align-content:center;gap:1px;
-  border-radius:0;background:#edf3f8;color:#173b5f;font-size:13px;line-height:1.1}
-.busy-day small{font-size:10px;font-weight:400}
+.busy-timeline .ts-board{--ts-heading-height:80px}
+.busy-timeline .ts-head{line-height:normal}
+.busy-day{width:100%;height:46px;padding:3px;display:grid;place-content:center;gap:2px;
+  border-radius:0;background:#edf3f8;color:#173b5f;font-size:16px;line-height:1.1;text-align:center}
+.busy-day small{font-size:13px;font-weight:500}
 .busy-day[aria-pressed=true]{background:#ffdfdc;color:#8f2723}
-.busy-lesson{padding-right:22px;text-align:left;background:#dff3e5;color:#17633a;cursor:pointer}
+.busy-lesson{background:#dff3e5;color:#17633a;cursor:pointer}
+.busy-lesson[aria-pressed=true]{padding-inline:14px}
 .busy-lesson[aria-pressed=true]{background:#ffdfdc;color:#8f2723}
 .busy-lesson:focus-visible,.busy-day:focus-visible{outline:2px solid #173b5f;outline-offset:-2px;z-index:2}
-.busy-mark{display:none;position:absolute;right:5px;top:50%;transform:translateY(-50%);font-weight:800}
+.busy-mark{display:none;position:absolute;right:3px;top:50%;transform:translateY(-50%);font-size:clamp(5px, 65cqh, 14px);font-weight:800}
 .busy-lesson[aria-pressed=true] .busy-mark{display:block}
 .busy-activity{background:#fff0d8;color:#805900;cursor:default}

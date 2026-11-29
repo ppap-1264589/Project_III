@@ -1,7 +1,7 @@
 """API xếp thời khóa biểu: giải 1 tuần mẫu rồi nhân ra cả học kỳ."""
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.dialects.sqlite import insert
@@ -89,7 +89,7 @@ def load_solver_input(session) -> dict:
 
 
 @router.post("/solve")
-def solve() -> dict:
+def solve(time_limit: Annotated[int, Query(ge=1, le=3600)] = 30) -> dict:
     with SessionLocal() as session:
         session.execute(text("BEGIN"))
         semester = session.scalars(select(models.SemesterConfig)).first()
@@ -99,7 +99,7 @@ def solve() -> dict:
         holidays = {h.date: h.name for h in session.scalars(select(models.SchoolHoliday))}
         start_date, weeks, semester_name = semester.start_date, semester.duration_weeks, semester.name
 
-    result = solve_timetable(**inputs)
+    result = solve_timetable(**inputs, time_limit=time_limit)
     schedule = result.pop("schedule", None)
     if schedule is not None:
         result["weeks"], result["lessons"] = expand_to_semester(schedule, start_date, weeks, holidays)

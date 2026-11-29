@@ -317,7 +317,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
         </div>
         <div class="block-sizes">
           ${row.cardSizes.map((size, position) => `<div class="block-size">
-            <input type="text" inputmode="numeric" value="${escapeHtml(size)}"
+            <input type="number" min="1" step="1" value="${escapeHtml(size)}"
               data-size="${position}" aria-label="Số tiết của cụm ${position + 1}">
             <button type="button" class="secondary" data-action="remove" data-position="${position}"
               aria-label="Bỏ cụm ${position + 1}">×</button>

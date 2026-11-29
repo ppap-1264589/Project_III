@@ -225,6 +225,24 @@ class SolverTests(unittest.TestCase):
         self.assertNotIn("schedule", result)
         self.assertIn("Chưa đủ thông tin", result["message"])
 
+    def test_returns_first_schedule_if_optimizer_times_out(self):
+        slots = [{"id": str(i), "weekday": "Thứ Hai", "session": "Sáng", "period": i} for i in (1, 2, 3)]
+        solve_model = cp_model.CpSolver.Solve
+
+        def time_out_during_optimization(solver, model):
+            if model.HasObjective():
+                return cp_model.UNKNOWN
+            return solve_model(solver, model)
+
+        with patch.object(cp_model.CpSolver, "Solve", time_out_during_optimization):
+            result = self.solve(
+                demands={("C1", "S1"): 2}, qualified={("T1", "S1")}, slots=slots,
+                class_busy={("C1", "Thứ Hai", "Sáng", 2)},
+            )
+        self.assertEqual(result["status"], "feasible")
+        self.assertEqual({row["slot_id"] for row in result["schedule"]}, {"1", "3"})
+        self.assertEqual(result["teacher_loads"][0]["gaps"], 1)
+
 
     def test_two_individually_valid_pins_conflict_with_a_lesson_block(self):
         slots = [

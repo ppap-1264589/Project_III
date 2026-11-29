@@ -6,7 +6,7 @@ import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=day-sessions";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=class-activities";
-import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=refactor";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=number-steppers";
 import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=refactor";
 
 const gridWrap = byId("gridWrap");

@@ -58,6 +58,7 @@ Chế độ chẩn đoán
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from math import ceil
+from time import monotonic
 
 from ortools.sat.python import cp_model
 
@@ -191,7 +192,7 @@ class _ModelBuilder:
         self.periods_of_teacher = defaultdict(list)       # giáo viên -> biểu thức số tiết được giao
         self.pin_matches = defaultdict(list)               # (lớp, khung) ghim -> biến teach khớp ghim
 
-    def build(self, optimize=True):
+    def build(self):
         for (class_id, subject_id), periods in sorted(self.data.demands.items()):
             pair = (class_id, subject_id)
             if pair in self.block_rules:
@@ -204,8 +205,6 @@ class _ModelBuilder:
         self._add_weekly_limits()
         if self.limits.min_day > 1 or self.limits.max_day is not None:
             self._add_daily_limits()
-        if self.assumptions is None and optimize:
-            self._minimize_teacher_gaps()
         return self.model, self.lessons
 
     # ---- công cụ chung ----
@@ -370,10 +369,10 @@ class _ModelBuilder:
 
     # ---- (6) và hàm mục tiêu ----
 
-    def _minimize_teacher_gaps(self):
+    def minimize_teacher_gaps(self):
         """Thêm biến gap, ràng buộc (6) và hàm mục tiêu Minimize Σ gap."""
         model = self.model
-        gap_vars = []
+        gap_vars = {}
         for teacher_id in sorted(self.data.free_slots_of_teacher):
             free_ids = {slot["id"] for slot in self.data.free_slots_of_teacher[teacher_id]}
 
@@ -394,17 +393,22 @@ class _ModelBuilder:
                     gap = model.NewBoolVar(f"gap_{teacher_id}_{slot['id']}")
                     for j, l in pairs:
                         model.Add(gap >= busy[j] + busy[l] - busy[k] - 1)  # (6)
-                    gap_vars.append(gap)
+                    gap_vars[teacher_id, slot["id"]] = gap
 
-        model.Minimize(sum(gap_vars))
+        model.Minimize(sum(gap_vars.values()))
+        return gap_vars
 
 
 def _find_conflict(data, limits, block_rules, fixed_lessons, time_limit):
     """Tìm một nhóm yêu cầu đủ gây vô nghiệm với giờ rảnh và chuyên môn hiện tại."""
+    deadline = monotonic() + min(5.0, time_limit)
     assumptions = {}
     model, _ = _ModelBuilder(data, limits, block_rules, fixed_lessons, assumptions).build()
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        return []
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = min(5.0, time_limit)
+    solver.parameters.max_time_in_seconds = remaining
     solver.parameters.num_workers = 1
     if solver.Solve(model) != cp_model.INFEASIBLE:
         return []
@@ -468,6 +472,31 @@ def _count_teacher_loads(schedule, data, names, gaps):
     ]
 
 
+def _improve_schedule(builder, solver, gaps, gap_count, deadline, workers):
+    """Tối ưu từ lịch hợp lệ đã tìm được, trong phần thời gian còn lại."""
+    model = builder.model
+    gap_vars = builder.minimize_teacher_gaps()
+    known_gaps = {(teacher_id, slot["id"]) for teacher_id, slots in gaps.items() for slot in slots}
+    gap_values = {var.Index(): int(key in known_gaps) for key, var in gap_vars.items()}
+    for index in range(len(model.Proto().variables)):
+        var = model.GetBoolVarFromProtoIndex(index)
+        value = gap_values[index] if index in gap_values else solver.Value(var)
+        model.AddHint(var, value)
+    model.Add(sum(gap_vars.values()) <= gap_count)
+
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        return None, 0
+    optimizer = cp_model.CpSolver()
+    optimizer.parameters.max_time_in_seconds = remaining
+    optimizer.parameters.num_workers = int(workers)
+    status = optimizer.Solve(model)
+    if status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
+        return None, 0
+    bound = max(0, ceil(optimizer.BestObjectiveBound() - 1e-6))
+    return optimizer, bound
+
+
 # ---------------------------------------------------------------------------
 # Hàm chính
 # ---------------------------------------------------------------------------
@@ -495,6 +524,7 @@ def solve_timetable(
     fixed_lessons=None,  # {(class_id, slot_id): (subject_id | None, teacher_id | None)}
     check_only=False,  # True: chỉ kiểm tra có lời giải, không tối ưu và không trả lịch
 ):
+    deadline = monotonic() + time_limit
     block_rules = {pair: BlockRule(*rule) for pair, rule in (block_rules or {}).items()}
     fixed_lessons = fixed_lessons or {}
     demands = {key: periods for key, periods in demands.items() if periods > 0}
@@ -507,15 +537,20 @@ def solve_timetable(
     if failure:
         return failure
 
-    model, lessons = _ModelBuilder(data, limits, block_rules, fixed_lessons).build(optimize=not check_only)
+    builder = _ModelBuilder(data, limits, block_rules, fixed_lessons)
+    model, lessons = builder.build()
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        return diagnostics.timeout_result(time_limit)
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = float(time_limit)
+    solver.parameters.max_time_in_seconds = remaining
     solver.parameters.num_workers = int(workers)
     status = solver.Solve(model)
 
     if status == cp_model.INFEASIBLE:
-        diagnostic_limit = min(0.5, time_limit) if check_only else time_limit
-        conflict = _find_conflict(data, limits, block_rules, fixed_lessons, float(diagnostic_limit))
+        remaining = deadline - monotonic()
+        diagnostic_limit = min(0.5, remaining) if check_only else remaining
+        conflict = _find_conflict(data, limits, block_rules, fixed_lessons, diagnostic_limit) if diagnostic_limit > 0 else []
         return diagnostics.infeasible_result(conflict, data, block_rules, limits, names, fixed_lessons)
     if status == cp_model.MODEL_INVALID:
         return diagnostics.model_error()
@@ -526,13 +561,21 @@ def solve_timetable(
 
     schedule = _read_schedule(solver, lessons, names)
     gaps = _find_teacher_gaps(schedule, data)
+    gap_count = sum(map(len, gaps.values()))
+    lower_bound = 0
+    if gap_count and monotonic() < deadline:
+        optimizer, lower_bound = _improve_schedule(builder, solver, gaps, gap_count, deadline, workers)
+        if optimizer is not None:
+            schedule = _read_schedule(optimizer, lessons, names)
+            gaps = _find_teacher_gaps(schedule, data)
+            gap_count = sum(map(len, gaps.values()))
     teacher_loads = _count_teacher_loads(schedule, data, names, gaps)
-    lower_bound = None
-    if status == cp_model.FEASIBLE:
-        lower_bound = max(0, ceil(solver.BestObjectiveBound() - 1e-6))
-    message, warnings = diagnostics.describe_schedule(len(schedule), teacher_loads, gaps, lower_bound)
+    optimal = gap_count == lower_bound
+    message, warnings = diagnostics.describe_schedule(len(schedule), teacher_loads, gaps, None if optimal else lower_bound)
+    if not optimal:
+        message += " Đây là lịch tốt nhất bộ giải tìm được trong thời gian đã cấp."
     return {
-        "status": "optimal" if status == cp_model.OPTIMAL else "feasible",
+        "status": "optimal" if optimal else "feasible",
         "message": message,
         "schedule": schedule,
         "teacher_loads": teacher_loads,
