@@ -4,8 +4,8 @@ import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, render
 import { pruneTeacherSubjects, renderTeacherSubjects } from "./admin/teacher-subjects.js?v=delete-layout";
 import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy-demand";
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
-import { renderTeacherBusy } from "./admin/teacher-busy.js?v=day-sessions";
-import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=class-activities";
+import { renderTeacherBusy } from "./admin/teacher-busy.js?v=copy-dialog";
+import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=copy-dialog";
 import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=number-steppers";
 import { discardPinDrafts, renderFixedLessons } from "./admin/fixed-lessons.js?v=refactor";
 
@@ -23,7 +23,7 @@ const pinOption = "fixed_lessons";
 const settingLabels = {
   [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
   [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
-  [blockOption]: "Tiết liền nhau theo lớp/môn",
+  [blockOption]: "Cụm tiết liền nhau theo lớp/môn",
   [pinOption]: "Cố định tiết theo lớp",
 };
 const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption, pinOption];

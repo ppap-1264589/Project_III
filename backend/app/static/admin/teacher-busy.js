@@ -1,4 +1,5 @@
 import { escapeHtml } from "./helpers.js";
+import { bindBusyCopy } from "./busy-copy.js?v=dialog";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
@@ -58,7 +59,9 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher = "", onChange 
   }
 
   wrap.innerHTML = `
-    <div class="ts-tools"><label>Giáo viên <select data-busy-teacher>${options}</select></label></div>
+    <div class="ts-tools"><label>Giáo viên <select data-busy-teacher>${options}</select></label>
+      <button type="button" class="secondary" data-copy-busy>Sao chép cấu hình giáo viên</button>
+    </div>
     <p class="muted matrix-note">Bấm tiết để đổi giữa có thể dạy (xanh) và không thể dạy (đỏ, dấu X).
       Bấm tên ngày để đánh dấu hoặc bỏ bận cả ngày. Lựa chọn áp dụng cho mọi tuần.</p>
     ${lessons.length ? `<div class="busy-timeline">${renderWeeklyTimeline(days, dayHeading, daySlots)}</div>`
@@ -66,6 +69,11 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher = "", onChange 
 
   const picker = wrap.querySelector("[data-busy-teacher]");
   picker.value = teacherId;
+  bindBusyCopy(wrap, {
+    tables, table: "GV_Ban", idField: "giao_vien_id", picker,
+    options: teachers.map((row) => ({ id: row.giao_vien_id, name: row.ten_hien_thi || row.giao_vien_id })),
+    onCopy: () => onChange(teacherId, true),
+  });
   const board = wrap.querySelector(".ts-board");
   picker.onchange = () => {
     teacherId = picker.value;

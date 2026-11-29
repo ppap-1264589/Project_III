@@ -1,4 +1,5 @@
 import { escapeHtml } from "./helpers.js";
+import { bindBusyCopy } from "./busy-copy.js?v=dialog";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
@@ -55,12 +56,22 @@ export function renderClassBusy(wrap, tables, preferred, onChange) {
     <div class="ts-tools">
       <label>Lớp <select data-blocked-class>${classes.map((row) =>
         `<option value="${escapeHtml(row.lop_id)}">${escapeHtml(row.ten_lop || row.lop_id)}</option>`).join("")}</select></label>
+      <button type="button" class="secondary" data-copy-busy>Sao chép cấu hình lớp</button>
     </div>
     <p class="muted matrix-note">Bấm vào tiết, buổi hoặc ngày để chặn hoặc bỏ chặn hằng tuần. Dấu X đỏ là tiết lớp không thể học.</p>
     <div class="busy-timeline">${renderWeeklyTimeline(days, dayHeading, daySlots)}</div>`;
   const picker = wrap.querySelector("[data-blocked-class]");
   const controls = [...wrap.querySelectorAll("[data-class-group]:enabled")];
   picker.value = classId;
+  bindBusyCopy(wrap, {
+    tables, table: "Lop_Ban", idField: "lop_id", picker,
+    options: classes.map((row) => ({
+      id: row.lop_id,
+      name: row.ten_lop || row.lop_id,
+      grade: String(row.khoi || String(row.ten_lop || row.lop_id).trim().match(/^\d+/)?.[0] || "").trim(),
+    })),
+    onCopy: () => onChange(classId),
+  });
 
   function blockedKeys() {
     return new Set(tables.Lop_Ban.filter((row) => row.lop_id === classId).map(busySlotKey));
