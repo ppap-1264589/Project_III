@@ -1,4 +1,4 @@
-import { escapeHtml as esc, readResponse } from "./helpers.js";
+import { errorText, escapeHtml as esc, readResponse } from "./helpers.js?v=refactor";
 import { confirmDelete } from "./table-grid.js?v=delete-layout";
 
 const endpoint = "/api/fixed-lessons";
@@ -16,7 +16,7 @@ async function request(path = "", method = "GET", payload) {
     body: payload ? JSON.stringify(payload) : undefined,
   });
   const result = await readResponse(response);
-  if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Không thể xử lý ô ghim.");
+  if (!response.ok) throw new Error(errorText(result, "Không thể xử lý ô ghim."));
   return result;
 }
 
