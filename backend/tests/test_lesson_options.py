@@ -12,6 +12,31 @@ from app.routes import lesson_options
 
 
 class LessonOptionTests(unittest.TestCase):
+    def test_busy_slots_and_choices_are_filtered_for_both_modes(self):
+        when = ("Thứ Hai", "Sáng", 1)
+        inputs = {
+            "class_names": {"C1": "6A", "C2": "6B"},
+            "subject_names": {"S": "Toán"},
+            "teacher_names": {"T1": "GV 1", "T2": "GV 2"},
+            "slots": [{"id": "P", "weekday": when[0], "session": when[1], "period": when[2]}],
+            "demands": {("C1", "S"): 1, ("C2", "S"): 1},
+            "qualified": {("T1", "S"), ("T2", "S")},
+            "class_busy": {("C1", *when)},
+            "busy": {("T1", *when)},
+            "lesson_options": [],
+        }
+        self.assertEqual(lesson_options.busy_slot_ids(inputs, "class"), {"C1": ["P"]})
+        self.assertEqual(lesson_options.busy_slot_ids(inputs, "teacher"), {"T1": ["P"]})
+        self.assertEqual(lesson_options.busy_slot_ids(inputs, "subject"), {})
+        for scope, owner, expected in [
+            ("class", "C1", set()),
+            ("teacher", "T1", set()),
+            ("subject", "S", {("C2", "S", "T2")}),
+        ]:
+            with self.subTest(scope=scope):
+                _, choices = lesson_options.editor_data(inputs, scope, owner, "P")
+                self.assertEqual(choices, {"allow": expected, "forbid": expected})
+
     def test_cross_scope_conflicts_and_clearing(self):
         engine = create_engine("sqlite://")
         self.addCleanup(engine.dispose)

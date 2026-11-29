@@ -6,8 +6,8 @@ import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=clear-toolbar";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=clear-toolbar";
-import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=save-empty";
-import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=save-empty";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=view-row";
+import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=teacher-id-order";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -181,7 +181,7 @@ function renderGrid() {
   }
   byId("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
   if (isLessonOption) {
-    renderLessonOptions(gridWrap, activeTable, saveButton, clearConstraint, dataSet.Lop ?? [], showSaveSuccess);
+    renderLessonOptions(gridWrap, activeTable, saveButton, clearConstraint, dataSet, showSaveSuccess);
   } else if (activeTable === blockOption) {
     renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess);
   } else if (activeTable === "GV_Mon") {

@@ -35,6 +35,20 @@ def scope_rows(inputs, scope):
     return {row[1:] for row in inputs["lesson_options"] if row[0] == scope}
 
 
+def busy_slot_ids(inputs, scope):
+    busy_key = {"class": "class_busy", "teacher": "busy"}.get(scope)
+    if busy_key is None:
+        return {}
+    slots = {(slot["weekday"], slot["session"], slot["period"]): slot["id"]
+             for slot in inputs["slots"]}
+    by_owner = defaultdict(list)
+    for owner, day, session, period in sorted(inputs[busy_key]):
+        slot_id = slots.get((day, session, period))
+        if slot_id is not None:
+            by_owner[owner].append(slot_id)
+    return by_owner
+
+
 def editor_data(inputs, scope, entity_id, slot_id, exclude_conflicts=True):
     index = SCOPES.index(scope)
     names = {kind: inputs[f"{kind}_names"] for kind in SCOPES}
@@ -56,7 +70,6 @@ def editor_data(inputs, scope, entity_id, slot_id, exclude_conflicts=True):
     for teacher_id, subject_id in inputs["qualified"]:
         teachers[subject_id].append(teacher_id)
     candidates = set()
-    available = set()
     when = (slot["weekday"], slot["session"], slot["period"])
     for (class_id, subject_id), periods in inputs["demands"].items():
         if periods <= 0:
@@ -65,12 +78,11 @@ def editor_data(inputs, scope, entity_id, slot_id, exclude_conflicts=True):
             assignment = (class_id, subject_id, teacher_id)
             if assignment[index] != entity_id:
                 continue
-            candidates.add(assignment)
             if ((class_id, *when) not in inputs["class_busy"]
                     and (teacher_id, *when) not in inputs["busy"]):
-                available.add(assignment)
+                candidates.add(assignment)
     return saved, {
-        "allow": available - by_mode["forbid"] if exclude_conflicts else available,
+        "allow": candidates - by_mode["forbid"] if exclude_conflicts else candidates,
         "forbid": candidates - by_mode["allow"] if exclude_conflicts else candidates,
     }
 
@@ -92,6 +104,7 @@ def read_options(scope: Scope, entity_id: str | None = None, slot_id: str | None
     return {
         "names": {kind: inputs[f"{kind}_names"] for kind in SCOPES},
         "slots": sorted(inputs["slots"], key=slot_sort_key),
+        "busy_slots": busy_slot_ids(inputs, scope),
         "rows": sorted(scope_rows(inputs, scope)),
         "counts": [
             (mode, slot, (class_id, subject_id, teacher_id)[SCOPES.index(scope)])

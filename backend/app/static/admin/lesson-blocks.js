@@ -80,12 +80,12 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   }
 
   panel.innerHTML = `
+    <div class="row block-toolbar" data-view-tabs role="group" aria-label="Góc nhìn">
+      <button type="button" data-view="class">Theo lớp</button>
+      <button type="button" data-view="subject">Theo môn</button>
+      <button type="button" data-view="matrix">Theo bảng</button>
+    </div>
     <div class="row block-toolbar">
-      <div class="row" role="group" aria-label="Góc nhìn">
-        <button type="button" data-view="class">Theo lớp</button>
-        <button type="button" data-view="subject">Theo môn</button>
-        <button type="button" data-view="matrix">Theo bảng</button>
-      </div>
       <label for="blockScope"></label>
       <select id="blockScope"></select>
       <button type="button" class="secondary" data-copy-scope>Sao chép cấu hình lớp</button>
@@ -414,7 +414,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     }
   }
 
-  panel.querySelector(".block-toolbar").addEventListener("click", (event) => {
+  panel.querySelector("[data-view-tabs]").addEventListener("click", (event) => {
     const button = event.target.closest("[data-view]");
     if (button && button.dataset.view !== view) setView(button.dataset.view);
   });
