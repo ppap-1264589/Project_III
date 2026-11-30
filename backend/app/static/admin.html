@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quản trị dữ liệu</title>
   <link rel="stylesheet" href="/static/app.css?v=objective-settings">
-  <script type="module" src="/static/admin.bundle.js?v=objective-save-status"></script>
+  <script type="module" src="/static/admin.bundle.js?v=teaching-load-save-confirmation"></script>
   <script src="/static/number-wheel.js" defer></script>
 </head>
 <body>
@@ -23,14 +23,16 @@
       <div class="admin-toolbar">
         <div>
           <h2>Bảng dữ liệu nghiệp vụ</h2>
-          <p class="muted">Chọn bảng, sửa từng ô như bảng tính, thêm hoặc xóa dòng. Bấm lưu để kiểm tra toàn bộ rồi ghi vào database.</p>
         </div>
       </div>
       <div class="row" id="adminSections" role="group" aria-label="Phần quản trị">
         <button type="button" id="dataSection" aria-pressed="true" aria-controls="tableSelect gridWrap" disabled>Dữ liệu</button>
         <button type="button" id="constraintsSection" class="secondary" aria-pressed="false" aria-controls="tableSelect gridWrap" disabled>Ràng buộc</button>
         <button type="button" id="objectivesSection" class="secondary" aria-pressed="false" aria-controls="objectiveSettings" disabled>Hàm mục tiêu</button>
+        <button type="button" id="saveAllData" class="secondary" title="Lưu các bảng dữ liệu và giờ bận đã chỉnh sửa" disabled>Lưu tất cả thay đổi</button>
       </div>
+      <p id="saveAllStatus" class="status" role="status" hidden></p>
+      <div id="saveAllIssues"></div>
       <form id="objectiveSettings" class="section-heading" aria-label="Hàm mục tiêu" hidden>
         <fieldset id="objectiveChoices" aria-describedby="objectiveExplanation" disabled>
           <legend>Tiêu chí xếp lịch</legend>

@@ -86,11 +86,3 @@ export function placementError(candidates, existing, movingIds = new Set()) {
 }
 
 export const busySlotKey = (row) => [row.thu, row.buoi, Number(row.tiet_so)].join("|");
-
-export function pruneBusy(tables) {
-  const valid = new Set((tables.KhungGio || []).filter((row) => row.loai_khung === LESSON)
-    .map(busySlotKey));
-  const before = (tables.GV_Ban || []).length;
-  tables.GV_Ban = (tables.GV_Ban || []).filter((row) => valid.has(busySlotKey(row)));
-  return before - tables.GV_Ban.length;
-}

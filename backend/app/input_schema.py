@@ -32,3 +32,8 @@ SHEETS: dict[str, tuple[str, ...]] = {
     "HocKy": ("hoc_ky_id", "ten_hoc_ky", "ngay_bat_dau", "so_tuan"),
     "NgayNghi": ("ngay_nghi_id", "ngay", "ten_ngay_nghi"),
 }
+
+INPUT_SHEETS = {
+    name: columns for name, columns in SHEETS.items()
+    if name not in {"GV_Ban", "Lop_Ban", "PhanCong"}
+}

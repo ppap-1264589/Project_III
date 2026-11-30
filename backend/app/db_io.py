@@ -63,6 +63,56 @@ def replace_all(session: Session, data: dict[str, list[dict]]) -> None:
             for row in data[sheet]
         )
         session.flush()  # ghi bảng cha trước khi ghi bảng con
+    prune_lesson_rules(session)
+
+
+def apply_table_changes(session: Session, before: dict, after: dict) -> set[str]:
+    """Ghi các dòng đã thay đổi, theo thứ tự khóa ngoại."""
+    changes = {}
+    for sheet, (model, columns) in TABLES.items():
+        mapper = inspect(model)
+        key_attrs = [mapper.get_property_by_column(col).key for col in mapper.primary_key]
+
+        def index(rows):
+            values = [
+                {attr: _to_python(model, attr, row[col]) for col, attr in columns.items()}
+                for row in rows
+            ]
+            return {tuple(row[attr] for attr in key_attrs): row for row in values}
+
+        old, new = index(before[sheet]), index(after[sheet])
+        if old == new:
+            continue
+        removed = old.keys() - new.keys()
+        added = new.keys() - old.keys()
+        updated = {key for key in old.keys() & new.keys() if old[key] != new[key]}
+        if sheet == "KhungGio":
+            # Xóa trước để các tiết đổi vị trí cho nhau không va vào khóa duy nhất.
+            removed |= updated
+            added |= updated
+            updated.clear()
+        changes[sheet] = model, removed, [new[key] for key in added], {
+            key: {attr: value for attr, value in new[key].items() if old[key][attr] != value}
+            for key in updated
+        }
+
+    for model, removed, _, _ in reversed(changes.values()):
+        for key in removed:
+            session.delete(session.get(model, key))
+        session.flush()
+    for model, _, added, updated in changes.values():
+        for key, values in updated.items():
+            row = session.get(model, key)
+            for attr, value in values.items():
+                setattr(row, attr, value)
+        session.add_all(model(**values) for values in added)
+        session.flush()
+    if changes.keys() & {"Lop", "Mon", "GiaoVien", "GV_Mon", "NhuCau", "KhungGio"}:
+        prune_lesson_rules(session)
+    return set(changes)
+
+
+def prune_lesson_rules(session: Session) -> None:
     rules = models.LessonBlockRule
     options = models.LessonOption
     demand = models.ClassSubjectDemand
@@ -81,10 +131,12 @@ def replace_all(session: Session, data: dict[str, list[dict]]) -> None:
     ))
 
 
-def read_all(session: Session) -> dict[str, list[dict]]:
-    """Đọc mọi bảng thành {tên sheet: [dòng]} với tên cột như trong Excel."""
+def read_all(session: Session, sheets: set[str] | None = None) -> dict[str, list[dict]]:
+    """Đọc các bảng thành {tên sheet: [dòng]} với tên cột như trong Excel."""
     result = {}
     for sheet, (model, columns) in TABLES.items():
+        if sheets is not None and sheet not in sheets:
+            continue
         rows = session.scalars(select(model).order_by(*inspect(model).primary_key)).all()
         result[sheet] = [{col: _to_json(getattr(r, attr)) for col, attr in columns.items()} for r in rows]
     return result

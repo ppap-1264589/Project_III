@@ -17,7 +17,7 @@ Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ 
 ## Nhập và chỉnh sửa dữ liệu
 
 - [Trang chủ](http://localhost:8000/) dùng để kiểm tra và nhập Excel, xem thống kê dữ liệu đã lưu, tổng số tiết dạy và số tiết từng môn của mỗi giáo viên trong tuần mẫu. Xác nhận nhập Excel sẽ thay thế dữ liệu đầu vào đang lưu.
-- [Quản trị dữ liệu](http://localhost:8000/admin) hỗ trợ chỉnh sửa lớp, môn, giáo viên và các ràng buộc. Bấm **Kiểm tra và lưu** để ghi vào SQLite. **Tải lại từ database** bỏ các thay đổi chưa lưu. Nút xóa dòng hoặc bỏ môn yêu cầu bấm lần hai. Nút xóa toàn bộ nằm trong mục thu gọn ở cuối trang.
+- [Quản trị dữ liệu](http://localhost:8000/admin) hỗ trợ chỉnh sửa lớp, môn, giáo viên và các ràng buộc. **Kiểm tra và lưu** ghi bảng hoặc cấu hình đang mở. **Lưu tất cả thay đổi** ở thanh quản trị ghi các bảng dữ liệu và bảng giờ bận đã sửa trong một giao dịch. Các cấu hình chuyên biệt dùng nút lưu tại mục tương ứng. **Tải lại từ database** bỏ các thay đổi chưa lưu. Nút xóa dòng hoặc bỏ môn yêu cầu bấm lần hai. Nút xóa toàn bộ nằm trong mục thu gọn ở cuối trang.
 - **Môn giáo viên có thể dạy** có cột **Thao tác** để thêm môn. Nút bỏ môn nằm cạnh môn tương ứng.
 - **Nhu cầu tiết học** là ma trận lớp × môn, với các cột theo thứ tự của bảng **Môn học**. Kéo để chọn vùng hoặc bấm tên lớp để chọn cả hàng, rồi dùng `Ctrl+C` và `Ctrl+V`. Bấm chuột phải vào tên lớp để sao chép số tiết sang các lớp còn lại cùng khối. Thao tác ghi đè sau lần xác nhận thứ hai.
 - **Khung giờ học** là lưới theo tuần. Có thể thêm, kéo, sửa, xóa và sao chép khung giờ qua các ngày. Khung loại **Tiết học** là vị trí bộ giải có thể dùng. Các hoạt động như **Truy bài** được hiển thị trên lưới.
@@ -54,7 +54,14 @@ Bên dưới bảng thời khóa biểu, **Tải tiết dạy trong tuần của
 
 ## Excel và lưu trữ
 
-Workbook có tiêu đề cột ở hàng 4 và dữ liệu từ hàng 5. Tên bảng và cột được khai báo trong `backend/app/input_schema.py`. Sheet `Lop_Ban` là tùy chọn để tương thích với file Excel cũ. `PhanCong` là sheet tham khảo của mẫu cũ, được ẩn khỏi giao diện quản trị và được bỏ qua khi trống. Kết quả xếp lịch được tạo ở trang xếp lịch.
+Workbook có tiêu đề cột ở hàng 4 và dữ liệu từ hàng 5. Tám bảng được nhập gồm `Lop`, `Mon`, `GiaoVien`, `GV_Mon`, `KhungGio`, `NhuCau`, `HocKy` và `NgayNghi`. File cũ có thể giữ các sheet `GV_Ban`, `Lop_Ban` và `PhanCong`, ứng dụng sẽ ghi rõ các sheet này bị bỏ qua khi xem trước.
+
+- **Dữ liệu đầu vào** mô tả danh mục, nhu cầu và lịch học của trường. GET và PATCH dùng `/api/timetable/input-data`. POST tới `/api/timetable/input-data/imports` để xem trước, rồi POST tới `/api/timetable/input-data/imports/{preview_id}/apply` để áp dụng.
+- **Ràng buộc** xác định phương án hợp lệ. API dưới `/api/timetable/constraints/` gồm `teacher-unavailability`, `class-unavailability`, `lesson-options`, `lesson-blocks` và `teaching-load`. Giới hạn tiết dạy dùng PATCH để cập nhật từng nhóm ngày hoặc tuần.
+- **Hàm mục tiêu** xác định tiêu chí solver ưu tiên trong các phương án hợp lệ. GET và PUT dùng `/api/timetable/objective`.
+- Nút lưu tất cả dùng PATCH `/api/timetable/admin-data` khi bản nháp gồm nhiều nhóm bảng, để lưu cùng một giao dịch. DELETE ở cùng đường dẫn thực hiện thao tác xóa dữ liệu đã xác nhận trên trang quản trị.
+
+Xem trước Excel liệt kê ràng buộc sẽ bị xóa do mất tham chiếu. Khi áp dụng, ứng dụng giữ các ràng buộc còn tham chiếu hợp lệ theo mã và yêu cầu kiểm tra lại file nếu dữ liệu đầu vào hoặc danh sách ràng buộc bị ảnh hưởng đã đổi. Các hàng phân công tham khảo cũ được bỏ khi thay bộ dữ liệu.
 
 SQLite lưu tại `backend/data/timetable.db`. Ứng dụng tự tạo bảng còn thiếu khi khởi động. Mỗi lượt lưu từ trang quản trị hoặc xác nhận nhập Excel ghi dữ liệu đầu vào trong một giao dịch. Cấu hình số tiết tối thiểu được giữ khi thay dữ liệu đầu vào.
 

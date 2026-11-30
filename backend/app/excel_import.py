@@ -4,9 +4,9 @@ from __future__ import annotations
 from io import BytesIO
 from typing import Any
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import load_workbook
 
-from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK, HEADER_ROW, SHEETS
+from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK, HEADER_ROW, INPUT_SHEETS, SHEETS
 from .input_validation import Issue, cell_text, is_empty, make_issue, validate_input
 
 
@@ -50,12 +50,12 @@ def parse_and_validate(content: bytes, min_periods: int = DEFAULT_MIN_TEACHING_P
         }
 
     try:
-        missing = sorted(set(SHEETS) - set(workbook.sheetnames) - {"Lop_Ban"})
+        missing = sorted(set(INPUT_SHEETS) - set(workbook.sheetnames))
         if missing:
             issues.append(make_issue("MISSING_SHEETS", f"Thiếu trang tính: {', '.join(missing)}.", "Workbook"))
         parsed: dict[str, list[dict[str, Any]]] = {}
         for name in SHEETS:
-            if name in workbook.sheetnames:
+            if name in INPUT_SHEETS and name in workbook.sheetnames:
                 parsed[name], sheet_issues = _rows(workbook[name])
                 issues.extend(sheet_issues)
             else:
@@ -63,21 +63,15 @@ def parse_and_validate(content: bytes, min_periods: int = DEFAULT_MIN_TEACHING_P
     finally:
         workbook.close()
 
-    return validate_input(parsed, issues, min_periods)
+    result = validate_input(parsed, issues, min_periods)
+    result["ignored_sheets"] = sorted((SHEETS.keys() - INPUT_SHEETS.keys()) & set(workbook.sheetnames))
+    return result
 
 
 def validate_tables(tables: dict[str, list[dict]], min_periods: int = DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK) -> dict:
-    """Kiểm tra dữ liệu sửa trên lưới: ghi tạm thành workbook rồi dùng lại parse_and_validate."""
-    workbook = Workbook()
-    workbook.remove(workbook.active)
-    for sheet_name, columns in SHEETS.items():
-        sheet = workbook.create_sheet(sheet_name)
-        for col, name in enumerate(columns, start=1):
-            sheet.cell(HEADER_ROW, col, name)
-        for row_number, row in enumerate(tables[sheet_name], start=HEADER_ROW + 1):
-            for col, name in enumerate(columns, start=1):
-                sheet.cell(row_number, col, row.get(name))
-    stream = BytesIO()
-    workbook.save(stream)
-    workbook.close()
-    return parse_and_validate(stream.getvalue(), min_periods)
+    """Validate grid data without applying Excel's sheet restrictions."""
+    parsed = {
+        sheet: [{column: row.get(column) for column in columns} for row in tables[sheet]]
+        for sheet, columns in SHEETS.items()
+    }
+    return validate_input(parsed, [], min_periods)

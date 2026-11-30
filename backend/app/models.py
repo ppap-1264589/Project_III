@@ -40,7 +40,7 @@ class ClassSubjectDemand(Base):
 
 class LessonBlockRule(Base):
     __tablename__ = "lesson_block_rules"
-    # The admin grid replaces parent tables wholesale. replace_all prunes deleted pairs.
+    # Input writes prune rules whose class or subject has been deleted.
     class_id: Mapped[str] = mapped_column(String(40), primary_key=True)
     subject_id: Mapped[str] = mapped_column(String(40), primary_key=True)
     sizes: Mapped[list[int]] = mapped_column(JSON, nullable=False)

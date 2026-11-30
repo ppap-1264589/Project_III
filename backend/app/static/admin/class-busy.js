@@ -3,12 +3,6 @@ import { bindBusyClear, bindBusyCopy } from "./busy-copy.js?v=all-class-targets"
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
-export function pruneClassBusy(tables) {
-  const classes = new Set(tables.Lop.map((row) => row.lop_id).filter(Boolean));
-  const lessons = new Set(tables.KhungGio.filter((row) => row.loai_khung === LESSON).map(busySlotKey));
-  tables.Lop_Ban = tables.Lop_Ban.filter((row) => classes.has(row.lop_id) && lessons.has(busySlotKey(row)));
-}
-
 export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
   const classes = tables.Lop.filter((row) => row.lop_id);
   const slots = tables.KhungGio.filter((row) => row.thu);
