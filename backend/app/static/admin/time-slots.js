@@ -71,7 +71,8 @@ export function renderTimeSlots(wrap, tables, onChange) {
           step="${STEP}" value="${durations[tool]}"> phút</label>
       </div>
       <p class="muted matrix-note">Bấm vùng trống để thêm. Ctrl+bấm để chọn từng ô.
-        Kéo ô đã chọn để di chuyển. Bấm chuột phải để chỉnh sửa, sao chép hoặc xóa.</p>
+        Kéo ô đã chọn để di chuyển. Giữ Ctrl khi bắt đầu kéo để sao chép.
+        Bấm chuột phải để chỉnh sửa, sao chép hoặc xóa.</p>
       ${message ? `<div class="status warn" role="status">${escapeHtml(message)}</div>` : ""}
       ${boardHtml()}
       <div class="ts-hover" hidden></div>
@@ -129,13 +130,13 @@ export function renderTimeSlots(wrap, tables, onChange) {
         return;
       }
       const block = byUid(event.target.closest(".ts-block"));
-      if (block && (event.ctrlKey || event.metaKey)) {
-        selectBlock(block, event);
-        draw();
-        return;
+      const copying = Boolean(block && (event.ctrlKey || event.metaKey));
+      if (block && !copying && !selected.has(block.uid)) selectBlock(block, event);
+      let group = [];
+      if (block) {
+        group = selected.has(block.uid) ? blocks.filter((item) => selected.has(item.uid)) : [block];
       }
-      if (block && !selected.has(block.uid)) selectBlock(block, event);
-      const group = block ? blocks.filter((item) => selected.has(item.uid)) : [];
+      const ignoredIds = new Set(copying ? [] : group.map((item) => item.uid));
       board.querySelectorAll(".ts-block").forEach((element) =>
         element.classList.toggle("selected", selected.has(Number(element.dataset.uid))));
       dragging = true;
@@ -143,11 +144,11 @@ export function renderTimeSlots(wrap, tables, onChange) {
       function check(candidates) {
         if (!candidates) return "Hãy thả trong bảng khung giờ.";
         if (candidates.some((item) => !item.day)) return "Một số hoạt động vượt ra ngoài các cột ngày.";
-        return placementError(candidates, blocks, block ? selected : new Set());
+        return placementError(candidates, blocks, ignoredIds);
       }
 
       startSlotDrag(event, board, {
-        lane, block, group, days, duration: durations[tool], type: tool,
+        lane, block, group, days, copying, duration: durations[tool], type: tool,
         onPreview(candidates) {
           drawDragPreview(board, candidates, check(candidates));
         },
@@ -164,7 +165,11 @@ export function renderTimeSlots(wrap, tables, onChange) {
             draw();
             return;
           }
-          if (block) {
+          if (copying) {
+            const copies = candidates.map((item) => ({ ...item, uid: ++uid }));
+            blocks.push(...copies);
+            selected = new Set(copies.map((item) => item.uid));
+          } else if (block) {
             const movedBlocks = new Map(candidates.map((item) => [item.uid, item]));
             blocks = blocks.map((item) => movedBlocks.get(item.uid) ?? item);
           } else {

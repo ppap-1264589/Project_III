@@ -6,15 +6,14 @@ export function minuteAt(lane, clientY) {
 }
 
 export function startSlotDrag(event, board, options) {
-  const { lane, block, group, days, duration, type, onPreview, onDrop, onCancel } = options;
-  const handle = event.target.dataset.handle;
+  const { lane, block, group, days, copying, duration, type, onPreview, onDrop, onCancel } = options;
+  const handle = copying ? null : event.target.dataset.handle;
   const originDay = days.indexOf(lane.dataset.day);
   const origin = snap(minuteAt(lane, event.clientY));
   const pointerId = event.pointerId;
   const initialX = event.clientX;
   const initialY = event.clientY;
   let moved = false;
-  let proposal = null;
   board.setPointerCapture(pointerId);
 
   function propose(pointer) {
@@ -43,8 +42,7 @@ export function startSlotDrag(event, board, options) {
     if (pointer.pointerId !== pointerId) return;
     moved ||= Math.hypot(pointer.clientX - initialX, pointer.clientY - initialY) > 3;
     if (!moved) return;
-    proposal = propose(pointer);
-    onPreview(proposal);
+    onPreview(propose(pointer));
   }
 
   function finish(pointer) {
