@@ -5,9 +5,9 @@ import { pruneTeacherSubjects, renderTeacherSubjects } from "./admin/teacher-sub
 import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy-demand";
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=clear-toolbar";
-import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=clear-toolbar";
-import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=preserve-scroll";
-import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=search-added-options";
+import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=all-class-targets";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=all-class-targets";
+import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=all-class-targets";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");

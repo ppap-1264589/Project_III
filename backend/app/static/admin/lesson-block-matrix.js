@@ -1,4 +1,5 @@
 import { escapeHtml } from "./helpers.js";
+import { bindClassTargetSelection } from "./busy-copy.js?v=all-class-targets";
 
 const clipboardType = "application/x-timetable-lesson-blocks";
 const distributionNames = {
@@ -237,10 +238,12 @@ export function createBlockMatrix(element, options) {
       : [{ col: subject, config: values(cell(source, subject)) }];
     if (subject !== undefined && !configs[0].config) return;
     const targets = classes.map((item, index) => ({ ...item, index })).filter(({ index }) => index !== source);
+    const sameGrade = ({ grade }) => grade === sourceClass.grade;
     showDialog(subjectName === undefined ? "Sao chép cấu hình lớp" : "Sao chép cấu hình môn hiện tại của lớp", `
       <p>Lớp nguồn <strong>${escapeHtml(sourceClass.name)}</strong></p>
       ${subjectName === undefined ? "" : `<p>Môn học <strong>${escapeHtml(subjectName)}</strong></p>`}
-      <label><input type="checkbox" data-same-grade> Chọn tất cả lớp cùng khối</label>
+      <label><input type="checkbox" data-all-classes> Chọn tất cả các lớp</label>
+      ${targets.some(sameGrade) ? '<label><input type="checkbox" data-same-grade> Chọn tất cả lớp cùng khối</label>' : ""}
       <ul>${targets.map(({ name, index }) => `<li><label>
         <input type="checkbox" data-target-class value="${index}"> ${escapeHtml(name)}
       </label></li>`).join("")}</ul>
@@ -253,11 +256,7 @@ export function createBlockMatrix(element, options) {
       preview(selected.flatMap(({ value }) => configs.map(({ col, config }) =>
         ({ row: Number(value), col, config }))), true);
     });
-    form.querySelector("[data-same-grade]").addEventListener("change", (event) => {
-      for (const input of form.querySelectorAll("[data-target-class]")) {
-        if (classes[input.value].grade === sourceClass.grade) input.checked = event.target.checked;
-      }
-    });
+    bindClassTargetSelection(form, "[data-target-class]", ({ value }) => sameGrade(classes[value]));
   }
   copyClass.addEventListener("click", () => copyClassFrom(selection?.start.row));
 

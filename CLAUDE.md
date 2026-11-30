@@ -2,6 +2,8 @@
 
 ## Purpose and workflow
 
+Project 3 is complete. This file records the delivered app's behavior for maintenance.
+
 Local Vietnamese web app for importing school data, editing it, and generating a lower-secondary school timetable. Treat the sample workbook as synthetic demonstration data. Reply in Vietnamese and preserve existing workbook and API field names where possible.
 
 Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQLAlchemy, SQLite, OpenPyXL, and OR-Tools CP-SAT. The frontend uses HTML, CSS, and JavaScript without a build step.
@@ -43,7 +45,7 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 
 - `objective_mode` in `AppSetting` stores the three states of **Hàm mục tiêu**. Mode 0 (the default in the app) finds a feasible schedule, mode 1 minimizes teacher gaps, and mode 2 also balances each teacher's subject mix. A gap is an available teaching slot between two taught slots on the same weekday and session.
 - Mode 2 sums absolute deviations `|k * subject_periods - teacher_periods|` over each teacher's `k` subjects with assignment candidates. A gap gets a weight greater than the upper bound of the entire balance penalty, so balance can improve only at equal gap count. Retain the first feasible schedule if optimization times out without a solution.
-- Saved teacher loads carry per-subject totals from the sample week before holiday expansion. For old snapshots the homepage deduplicates the expanded lessons by weekly slot and marks incomplete breakdowns.
+- Model building, the initial feasibility search, and optional optimization share one time limit. If the initial CP-SAT search returns `UNKNOWN`, the API reports `timeout`. Once a feasible schedule exists, an optimization timeout can still return a feasible schedule.
 
 `calendar_expand.py` repeats the sample week across the semester and omits lessons on fixed holidays. Holiday weeks may therefore have fewer lessons. Make-up scheduling and date-specific availability remain future work.
 
@@ -58,7 +60,10 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 ## Weekly results and export
 
 - `/api/solve` includes class, teacher, and slot IDs on each lesson. It returns the class roster and teaching slots alongside the existing teacher loads. The result page filters a selected week by class or teacher ID, including entities with zero lessons.
-- `static/timetable.js` builds the weekly grid from configured teaching slots and solved lessons. It shows morning before afternoon and marks holidays in the column headings. Sample-week teacher loads are always visible with a result. The expandable full weekly list comes last.
+- `POST /api/solve` defaults to 30 seconds and returns `solve_seconds`, measured with a monotonic clock around `solve_timetable`. The result message shows it to two decimal places, including on solver timeouts.
+- `static/timetable.js` builds the weekly grid from configured teaching slots and solved lessons. It shows morning before afternoon and marks holidays in the column headings. Sample-week teacher loads and subject assignments follow the grid. The expandable full weekly list comes last.
+- `static/teacher-subject-loads.js` renders the same per-teacher subject breakdown on both pages. The timetable page uses the result currently displayed, including a fresh unsaved solve. The homepage uses the saved result.
+- Teacher loads carry `subject_periods` from the sample week before holiday expansion. For older SQLite snapshots, `helpers.teacher_subject_periods` recovers available counts by deduplicating expanded lessons by teacher and weekly slot. The shared renderer flags incomplete breakdowns.
 - `/api/timetable/saved` uses HEAD for availability, GET to reload, and PUT to replace the single saved SQLite snapshot. The homepage reads the saved sample-week teacher loads. An explicit all-data clear also deletes the saved timetable.
 - Store the active admin section and the last table separately in session storage. A page reload in the same tab restores **Hàm mục tiêu** if it was open. Keep the last table available when the user switches back. Reloading the objective settings from the database keeps the objective panel open.
 - `POST /api/timetable/export` uses `timetable_export.py` to write the displayed grid to an XLSX with OpenPyXL. The export covers one week and one class or teacher per download.

@@ -23,7 +23,8 @@ export function bindBusyClear(wrap, { tables, table, idField, picker, onClear, a
 
 export function bindBusyCopy(wrap, { tables, table, idField, options, picker, onCopy }) {
   bindConfigurationCopy(wrap, {
-    options, picker, sourceLabel: table === "Lop_Ban" ? "Lớp nguồn" : "Giáo viên nguồn",
+    options, picker, isClass: table === "Lop_Ban",
+    sourceLabel: table === "Lop_Ban" ? "Lớp nguồn" : "Giáo viên nguồn",
     describe: (source) => `Sao chép ${(tables[table] || []).filter((row) => row[idField] === source).length} tiết bị chặn.
       Cấu hình giờ bận tại các đích đã chọn sẽ bị ghi đè.`,
     onCopy: (source, destinationIds) => {
@@ -38,7 +39,30 @@ export function bindBusyCopy(wrap, { tables, table, idField, options, picker, on
   });
 }
 
-export function bindConfigurationCopy(wrap, { options, picker, sourceLabel, describe, onCopy }) {
+export function bindClassTargetSelection(form, targetSelector, sameGrade) {
+  const targets = [...form.querySelectorAll(targetSelector)];
+  const groups = [
+    [form.querySelector("[data-all-classes]"), targets],
+    [form.querySelector("[data-same-grade]"), targets.filter(sameGrade)],
+  ].filter(([control]) => control);
+
+  function sync() {
+    for (const [control, members] of groups) {
+      control.checked = members.every((input) => input.checked);
+      control.indeterminate = !control.checked && members.some((input) => input.checked);
+    }
+  }
+
+  for (const [control, members] of groups) {
+    control.onchange = () => {
+      for (const input of members) input.checked = control.checked;
+      sync();
+    };
+  }
+  for (const input of targets) input.onchange = sync;
+}
+
+export function bindConfigurationCopy(wrap, { options, picker, isClass, sourceLabel, describe, onCopy }) {
   const button = wrap.querySelector("[data-copy-busy]");
   const dialog = document.createElement("dialog");
   dialog.className = "block-matrix-dialog";
@@ -68,6 +92,7 @@ export function bindConfigurationCopy(wrap, { options, picker, sourceLabel, desc
 
     const sourceSummary = `<p>${sourceLabel} <strong>${escapeHtml(sourceName)}</strong></p>`;
     showStep(`${sourceSummary}
+        ${isClass ? '<label><input type="checkbox" data-all-classes> Chọn tất cả các lớp</label>' : ""}
         ${targets.some(sameGrade) ? '<label><input type="checkbox" data-same-grade> Chọn tất cả lớp cùng khối</label>' : ""}
         <ul>${targets.map(({ name }, index) => `<li><label>
           <input type="checkbox" data-target value="${index}"> ${escapeHtml(name)}
@@ -88,18 +113,7 @@ export function bindConfigurationCopy(wrap, { options, picker, sourceLabel, desc
       });
       form.querySelector('[value="cancel"]').focus();
     });
-    const gradePicker = form.querySelector("[data-same-grade]");
-    if (gradePicker) {
-      const gradeTargets = [...form.querySelectorAll("[data-target]")].filter(({ value }) => sameGrade(targets[value]));
-      gradePicker.onchange = () => {
-        for (const input of gradeTargets) input.checked = gradePicker.checked;
-      };
-      form.onchange = (event) => {
-        if (!gradeTargets.includes(event.target)) return;
-        gradePicker.checked = gradeTargets.every((input) => input.checked);
-        gradePicker.indeterminate = !gradePicker.checked && gradeTargets.some((input) => input.checked);
-      };
-    }
+    if (isClass) bindClassTargetSelection(form, "[data-target]", ({ value }) => sameGrade(targets[value]));
     dialog.showModal();
   };
 }

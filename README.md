@@ -1,5 +1,7 @@
 # Project 3 - Xếp thời khóa biểu THCS
 
+**Trạng thái dự án** · Đã hoàn thành Đồ án 3.
+
 Ứng dụng web cục bộ để nhập dữ liệu trường THCS, chỉnh sửa trên lưới và xếp thời khóa biểu bằng OR-Tools CP-SAT. File Excel mẫu dùng dữ liệu giả định để chạy thử đồ án.
 
 ## Chạy thử trên Windows
@@ -45,6 +47,10 @@ Sau khi tạo lịch, chọn **Tuần**, **Xem theo** và tên lớp hoặc giá
 Bấm **Tải Excel tuần này** để lưu bảng của tuần và lớp hoặc giáo viên đang chọn thành file `.xlsx`. Có thể mở mục **Tất cả tiết học trong tuần** để xem danh sách của toàn trường.
 
 Bấm **Lưu thời khóa biểu** để lưu lời giải hiện tại vào SQLite và cập nhật số tiết dạy trong tuần mẫu trên trang chủ. Hệ thống giữ một lời giải, nên lần lưu tiếp theo sẽ thay thế lời giải trước. Bấm **Tải lại lời giải đã có** để mở lịch đã lưu. Trình duyệt ghi nhớ bảng đang mở khi tải lại trang quản trị trong cùng tab.
+
+Ô **Thời gian tối đa (giây)** mặc định là 30. Thông báo kết quả hiển thị thời gian chạy thực tế của bộ giải đến hai chữ số thập phân, kể cả khi hết giờ. Nếu hết giờ trước khi tìm được lịch hợp lệ hoặc chứng minh vô nghiệm, bộ giải trả `UNKNOWN` và giao diện báo chưa đủ thông tin để kết luận dữ liệu mâu thuẫn. Có thể thử tăng giới hạn lên 180 giây để bộ giải có thêm thời gian tìm lịch và tối ưu.
+
+Bên dưới bảng thời khóa biểu, **Tải tiết dạy trong tuần của giáo viên** hiển thị tổng số tiết và số tiết trống. **Phân công chuyên môn của giáo viên** liệt kê số tiết từng môn theo cùng cách trình bày với trang chủ. Cả hai bảng thống kê theo tuần mẫu của lịch đang xem, kể cả khi lời giải mới chưa lưu. Trang chủ cập nhật hai thống kê này sau khi bấm **Lưu thời khóa biểu**.
 
 ## Excel và lưu trữ
 

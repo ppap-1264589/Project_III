@@ -1,6 +1,6 @@
 import { errorText, escapeHtml, readResponse } from "./helpers.js?v=refactor";
 import { confirmDelete } from "./table-grid.js?v=delete-layout";
-import { createBlockMatrix, teacherSummary } from "./lesson-block-matrix.js?v=action-feedback";
+import { createBlockMatrix, teacherSummary } from "./lesson-block-matrix.js?v=all-class-targets";
 
 const distributions = [
   ["same_session", "Cho phép cùng buổi (mặc định)"],
