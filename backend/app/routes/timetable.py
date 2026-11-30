@@ -1,6 +1,12 @@
 """API xếp thời khóa biểu: giải 1 tuần mẫu rồi nhân ra cả học kỳ."""
+import json
+import sys
+from pathlib import Path
+from subprocess import PIPE, Popen
+from threading import Event, Lock
 from time import monotonic
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
@@ -16,6 +22,8 @@ from ..solver import solve_timetable
 from ..timetable_export import WeeklyGrid, export_weekly_grid
 
 router = APIRouter(prefix="/api")
+active_solves = {}
+active_solves_lock = Lock()
 
 
 class TeacherLoad(BaseModel):
@@ -98,8 +106,7 @@ def load_solver_input(session) -> dict:
     }
 
 
-@router.post("/solve")
-def solve(time_limit: Annotated[int, Query(ge=1, le=3600)] = 30) -> dict:
+def _solve_timetable_request(time_limit: int) -> dict:
     with SessionLocal() as session:
         session.execute(text("BEGIN"))
         semester = session.scalars(select(models.SemesterConfig)).first()
@@ -125,6 +132,61 @@ def solve(time_limit: Annotated[int, Query(ge=1, le=3600)] = 30) -> dict:
     return result
 
 
+@router.post("/solve")
+def solve(time_limit: Annotated[int, Query(ge=1, le=3600)] = 30, run_id: UUID | None = None) -> dict:
+    if run_id is None:
+        return _solve_timetable_request(time_limit)
+
+    cancelled = Event()
+    with active_solves_lock:
+        if run_id in active_solves:
+            raise HTTPException(409, "Lượt xếp lịch này đang chạy.")
+        process = Popen(
+            [sys.executable, "-m", "app.routes.timetable", str(time_limit)],
+            cwd=Path(__file__).resolve().parents[2],
+            stdout=PIPE,
+        )
+        active_solves[run_id] = (process, cancelled)
+
+    try:
+        output, _ = process.communicate()
+    finally:
+        with active_solves_lock:
+            del active_solves[run_id]
+        if process.poll() is None:
+            process.terminate()
+            process.wait()
+
+    if cancelled.is_set():
+        return {"status": "cancelled", "message": "Đã dừng bộ giải."}
+    if process.returncode != 0:
+        raise HTTPException(500, "Bộ giải đã kết thúc mà chưa trả kết quả.")
+    status, result = json.loads(output)
+    if status != 200:
+        raise HTTPException(status, result)
+    return result
+
+
+@router.delete("/solve/{run_id}", status_code=204)
+async def stop_solve(run_id: UUID) -> Response:
+    with active_solves_lock:
+        if run_id not in active_solves:
+            raise HTTPException(404, "Lượt xếp lịch chưa bắt đầu hoặc đã kết thúc.")
+        process, cancelled = active_solves[run_id]
+        if not cancelled.is_set():
+            process.terminate()
+            cancelled.set()
+    return Response(status_code=204)
+
+
 @router.post("/timetable/export")
 def export_timetable(grid: WeeklyGrid):
     return export_weekly_grid(grid)
+
+
+if __name__ == "__main__":
+    try:
+        response = (200, _solve_timetable_request(int(sys.argv[1])))
+    except HTTPException as error:
+        response = (error.status_code, error.detail)
+    print(json.dumps(response))

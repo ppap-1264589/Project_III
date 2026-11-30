@@ -142,6 +142,8 @@ function renderSchedule(data, message) {
   $("detail").hidden = false;
 }
 
+let activeRun = null;
+
 function updateActions(busy = false) {
   $("solve").disabled = busy;
   $("solveTimeLimit").disabled = busy;
@@ -170,23 +172,62 @@ async function scheduleRequest(url, options, pending, onSuccess) {
   }
 }
 
-function solve() {
+async function stopSolve() {
+  const runId = activeRun;
+  const button = $("stopSolve");
+  if (!runId || button.disabled) return;
+  button.disabled = true;
+  const box = $("result");
+  box.textContent = "Đang dừng bộ giải…";
+  try {
+    // The stop request can reach the server before the solve request is registered.
+    for (let attempt = 0; attempt < 20 && activeRun === runId; attempt++) {
+      const response = await fetch(`/api/solve/${runId}`, { method: "DELETE" });
+      if (response.ok || activeRun !== runId) return;
+      if (response.status !== 404) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (activeRun === runId) throw new Error("Chưa dừng được bộ giải. Hãy thử lại.");
+  } catch {
+    if (activeRun !== runId) return;
+    button.disabled = false;
+    box.className = "status bad";
+    box.textContent = "Chưa dừng được bộ giải. Hãy thử lại.";
+  }
+}
+
+async function solve() {
   const limit = $("solveTimeLimit");
   if (!limit.reportValidity()) return;
-  return scheduleRequest(`/api/solve?time_limit=${limit.valueAsNumber}`, { method: "POST" },
-    `Đang xếp thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
-    const message = Number.isFinite(data.solve_seconds)
-      ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
-      : data.message;
-    if (!data.lessons) {
-      $("result").className = "status bad";
-      $("result").innerHTML = esc(message) + diagnosticsHtml(data) + listHtml(data.warnings) +
-        (schedule ? "<p>Bảng bên dưới vẫn là thời khóa biểu từ lần trước.</p>" : "");
-      return;
-    }
-    renderSchedule(data, message + " Lời giải chưa lưu.");
-    unsaved = true;
-  });
+  // getRandomValues is also available when the local app is served over HTTP.
+  activeRun = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const stopButton = $("stopSolve");
+  stopButton.disabled = false;
+  stopButton.hidden = false;
+  try {
+    await scheduleRequest(`/api/solve?time_limit=${limit.valueAsNumber}&run_id=${activeRun}`, { method: "POST" },
+      `Đang xếp thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
+      const message = Number.isFinite(data.solve_seconds)
+        ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
+        : data.message;
+      if (data.status === "cancelled") {
+        $("result").textContent = message;
+        return;
+      }
+      if (!data.lessons) {
+        $("result").className = "status bad";
+        $("result").innerHTML = esc(message) + diagnosticsHtml(data) + listHtml(data.warnings) +
+          (schedule ? "<p>Bảng bên dưới vẫn là thời khóa biểu từ lần trước.</p>" : "");
+        return;
+      }
+      renderSchedule(data, message + " Lời giải chưa lưu.");
+      unsaved = true;
+    });
+  } finally {
+    activeRun = null;
+    stopButton.hidden = true;
+  }
 }
 
 function loadSaved() {
@@ -214,6 +255,7 @@ $("viewSelect").onchange = populateEntities;
 $("entitySelect").onchange = showWeek;
 $("export").onclick = exportWeek;
 $("solve").onclick = solve;
+$("stopSolve").onclick = stopSolve;
 $("loadSaved").onclick = loadSaved;
 $("saveSchedule").onclick = saveSchedule;
 
