@@ -12,7 +12,7 @@ Cài Python 3.10 trở lên. Từ thư mục gốc của dự án, chạy:
 .\backend\run.bat
 ```
 
-Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ `backend/requirements.txt` và khởi động FastAPI. Mở [trang chủ](http://localhost:8000/) sau khi máy chủ chạy. Nếu cổng 8000 đang được sử dụng, có thể đổi `--port` trong `backend/run.bat` và mở địa chỉ tương ứng.
+Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ `backend/requirements.txt` và khởi động FastAPI ở cổng 8000. Mở [trang chủ](http://localhost:8000/) sau khi máy chủ chạy. Để chạy trên cổng khác sau khi đã cài thư viện, mở thư mục `backend` và chạy `.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8001`.
 
 ## Nhập và chỉnh sửa dữ liệu
 
@@ -36,6 +36,10 @@ Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ 
 
 ## Cách xếp thời khóa biểu
 
+Khi khởi động lần đầu, SQLite tự tạo các bảng trống. Nếu nhập tay, lưu **Cấu hình học kỳ** cùng dữ liệu đầu vào cần thiết trước khi tạo lịch. Khi thiếu học kỳ đã lưu, trang **Xếp lịch** hiển thị hướng dẫn bổ sung hoặc nhập bảng `HocKy`.
+
+Để chạy workbook mẫu, xem trước và xác nhận nhập ở trang chủ. Trong **Quản trị dữ liệu → Ràng buộc**, để trống mức tối thiểu theo tuần rồi bấm **Kiểm tra và lưu**. Dữ liệu mẫu có giáo viên không thể đạt mức mặc định 19 tiết/tuần.
+
 Ở **Quản trị dữ liệu → Hàm mục tiêu**, chọn tiêu chí rồi bấm **Kiểm tra và lưu**. Khi bỏ chọn cả hai, bộ giải tìm một lịch thỏa các ràng buộc bắt buộc. Chọn **Tối ưu giảm tiết trống cho giáo viên** để giảm tổng số tiết giáo viên còn rảnh giữa hai tiết dạy trong cùng một buổi. Chọn **Cân bằng chuyên môn cho một giáo viên** sẽ tự bật tiêu chí thứ nhất. Bộ giải ưu tiên giảm tiết trống trước, rồi ưu tiên chia đều số tiết giữa các môn có thể phân công cho từng giáo viên. Cân bằng là tiêu chí mềm.
 
 Ở [trang xếp lịch](http://localhost:8000/timetable), bấm **Tạo thời khóa biểu**. Bộ giải tạo một tuần mẫu từ dữ liệu đã lưu và luôn áp dụng các ràng buộc bắt buộc, gồm giờ bận, chuyên môn và định mức tiết dạy đã cấu hình. Trạng thái `optimal` cho biết đã chứng minh tối ưu theo các tiêu chí đã bật. Trạng thái `feasible` cho biết đã tìm được lịch hợp lệ. Thông báo kết quả cho biết còn tiêu chí nào chưa chứng minh tối ưu.
@@ -48,7 +52,11 @@ Bấm **Tải Excel tuần này** để lưu bảng của tuần và lớp hoặ
 
 Bấm **Lưu thời khóa biểu** để lưu lời giải hiện tại vào SQLite và cập nhật số tiết dạy trong tuần mẫu trên trang chủ. Hệ thống giữ một lời giải, nên lần lưu tiếp theo sẽ thay thế lời giải trước. Bấm **Tải lại lời giải đã có** để mở lịch đã lưu. Trình duyệt ghi nhớ bảng đang mở khi tải lại trang quản trị trong cùng tab.
 
+Trong trang quản trị, có thể bôi đen và sao chép thông báo lưu hoặc xóa. Thông báo ẩn khi thực hiện thao tác khác như chuyển bảng hoặc bấm nút chức năng.
+
 Ô **Thời gian tối đa (giây)** mặc định là 30. Thông báo kết quả hiển thị thời gian chạy thực tế của bộ giải đến hai chữ số thập phân, kể cả khi hết giờ. Nếu hết giờ trước khi tìm được lịch hợp lệ hoặc chứng minh vô nghiệm, bộ giải trả `UNKNOWN` và giao diện báo chưa đủ thông tin để kết luận dữ liệu mâu thuẫn. Có thể thử tăng giới hạn lên 180 giây để bộ giải có thêm thời gian tìm lịch và tối ưu.
+
+Bấm **Dừng bộ giải** để hủy lượt xếp lịch đang chạy. Lịch đang hiển thị vẫn có thể được xem sau khi dừng.
 
 Bên dưới bảng thời khóa biểu, **Tải tiết dạy trong tuần của giáo viên** hiển thị tổng số tiết và số tiết trống. **Phân công chuyên môn của giáo viên** liệt kê số tiết từng môn theo cùng cách trình bày với trang chủ. Cả hai bảng thống kê theo tuần mẫu của lịch đang xem, kể cả khi lời giải mới chưa lưu. Trang chủ cập nhật hai thống kê này sau khi bấm **Lưu thời khóa biểu**.
 
@@ -97,3 +105,9 @@ Sau khi tạo môi trường bằng `backend\run.bat`, chạy từ thư mục g�
 cd backend
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
+
+## Kiểm tra bản build cuối
+
+1. Chạy ứng dụng với SQLite mới trong bản sao của dự án. Mở **Quản trị dữ liệu** để kiểm tra bảng trống vẫn có cấu trúc cột, rồi bấm **Tạo thời khóa biểu** để kiểm tra chẩn đoán khi thiếu học kỳ.
+2. Nhập workbook mẫu, bỏ mức tối thiểu theo tuần như hướng dẫn trên, rồi chạy xếp lịch, lưu và tải lại lời giải. Kiểm tra cả hai chế độ xem theo lớp và theo giáo viên, rồi tải Excel của một tuần.
+3. Kiểm tra nút **Dừng bộ giải** khi có lượt chạy và khả năng sao chép thông báo lưu hoặc xóa ở trang quản trị. Chạy lại bộ kiểm thử trước khi đóng gói. File `backend/data/timetable.db` được tạo khi chạy ứng dụng.

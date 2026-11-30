@@ -19,6 +19,7 @@ from ..database import SessionLocal
 from ..db_io import DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, get_maximum, get_minimum, get_objective_mode, get_optional_limit
 from ..helpers import session_order, teacher_subject_periods, weekday_index
 from ..solver import solve_timetable
+from ..timetable_diagnostics import missing_semester_result
 from ..timetable_export import WeeklyGrid, export_weekly_grid
 
 router = APIRouter(prefix="/api")
@@ -111,7 +112,7 @@ def _solve_timetable_request(time_limit: int) -> dict:
         session.execute(text("BEGIN"))
         semester = session.scalars(select(models.SemesterConfig)).first()
         if semester is None:
-            raise HTTPException(status_code=422, detail="Chưa có cấu hình học kỳ (HocKy). Hãy nhập ở trang Excel hoặc /admin.")
+            return missing_semester_result()
         inputs = load_solver_input(session)
         objective_mode = get_objective_mode(session)
         holidays = {h.date: h.name for h in session.scalars(select(models.SchoolHoliday))}

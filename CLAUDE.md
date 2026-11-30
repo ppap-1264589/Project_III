@@ -6,7 +6,7 @@ Project 3 is complete. This file records the delivered app's behavior for mainte
 
 Local Vietnamese web app for importing school data, editing it, and generating a lower-secondary school timetable. Treat the sample workbook as synthetic demonstration data. Reply in Vietnamese and preserve existing workbook and API field names where possible.
 
-Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQLAlchemy, SQLite, OpenPyXL, and OR-Tools CP-SAT. The frontend uses HTML, CSS, and JavaScript without a build step.
+Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQLAlchemy, SQLite, OpenPyXL, and OR-Tools CP-SAT. The runtime serves the checked-in admin bundle. Rebuild it with `node backend/build_admin.cjs` after changing an admin source module, and update the bundle URL version in `admin.html` when shipping the change.
 
 | Page | Purpose |
 | --- | --- |
@@ -17,15 +17,15 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 
 ## Data and persistence
 
-- `main.py` registers pages and creates missing SQLite tables at startup. `backend/data/timetable.db` is runtime data and is Git-ignored.
+- `main.py` registers pages and creates missing SQLite tables at startup. `backend/data/timetable.db` is runtime data and is Git-ignored. A fresh database returns empty rows and column metadata from the admin table APIs.
 - `routes/data.py` serves admin load, save, clear, settings, and summary. The admin save path writes the normalized result from validation, which skips completely blank rows. Validation errors identify the affected table and field.
-- `input_schema.py`, `excel_import.py`, and `input_validation.py` define and validate workbook data. Headers are on row 4 and data starts on row 5. `Lop_Ban` is optional in Excel, so older workbooks can still be imported.
+- `input_schema.py`, `excel_import.py`, and `input_validation.py` define and validate workbook data. Headers are on row 4 and data starts on row 5.
 - `db_io.py` maps sheets to SQLAlchemy models and replaces input tables in a single transaction. Class blocks are stored in `class_unavailable_slots`, keyed by class, weekday, session, and period number. Teacher blocks use `GV_Ban` and the same time coordinates.
 - `INPUT_SHEETS` defines the eight workbook tables. Legacy `PhanCong`, `GV_Ban` and `Lop_Ban` sheets are ignored by Excel imports. Existing reference assignments are cleared on import; solver output comes from `/api/solve`.
 - Use `/api/timetable/input-data` for the eight input tables, `/api/timetable/constraints/*` for application-managed rules, and `/api/timetable/objective` for optimization preferences. Mixed grid saves use `PATCH /api/timetable/admin-data` for atomic writes.
 - Excel preview and apply use the same incremental SQLite write, with a rollback for preview. Keep stable IDs to preserve valid constraints. Apply rechecks the preview baseline and the exact set of pruned references.
 - Keep availability tables in the same in-memory grid state as input data. Fetch them at initial load or explicit reload, keep drafts across tab switches, and refresh only affected rule caches after successful saves.
-- `normalize_workbook.mjs` generates the synthetic workbook. The sample XLSX is available for demonstrations, and the DOCX contains the original project plan.
+- The checked-in sample XLSX contains synthetic data for demonstrations. On a fresh database, clear the default weekly minimum of 19 periods and save the teaching-load setting before solving the sample. At 19, the sample reports a weekly minimum conflict.
 
 ## Admin behavior
 
@@ -37,6 +37,7 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 - The time-slot editor supports moving blocks, editing them, and copying activities across a range of weekdays. Time slots can represent either lessons or activities such as **Truy bài**.
 - `teacher-busy.js` and `class-busy.js` render separate availability editors using the shared `weekly-timeline.js`. Each has a dropdown and per-day controls for **Sáng**, **Chiều**, and the whole day. Morning precedes afternoon. Pressed session controls are red. Clicking a lesson toggles its block and shows a red X. Activity blocks display as context. The class editor has no separate group dropdown.
 - The former `/busy` page and its dedicated API routes were retired. Availability is edited at `/admin`.
+- Keep save and delete confirmations selectable. Dismiss them on functional clicks and selector changes. Background clicks, text selection, and clipboard shortcuts leave the confirmation visible.
 
 ## Solver semantics
 
@@ -64,9 +65,11 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 
 - `/api/solve` includes class, teacher, and slot IDs on each lesson. It returns the class roster and teaching slots alongside the existing teacher loads. The result page filters a selected week by class or teacher ID, including entities with zero lessons.
 - `POST /api/solve` defaults to 30 seconds and returns `solve_seconds`, measured with a monotonic clock around `solve_timetable`. The result message shows it to two decimal places, including on solver timeouts.
+- `POST /api/solve` accepts an optional UUID `run_id`. With a run ID, the solver runs in a subprocess that `DELETE /api/solve/{run_id}` can terminate. A 32-character hexadecimal UUID is accepted. Malformed query parameters, including a time limit outside 1–3600 seconds, still return HTTP 422.
+- A missing saved semester returns HTTP 200 with `status: "error"` and diagnostic `MISSING_SEMESTER` in both inline and subprocess modes. This uses the existing result panel and occurs before solver timing begins. Save the semester in admin or import `HocKy` before retrying.
 - `static/timetable.js` builds the weekly grid from configured teaching slots and solved lessons. It shows morning before afternoon and marks holidays in the column headings. Sample-week teacher loads and subject assignments follow the grid. The expandable full weekly list comes last.
 - `static/teacher-subject-loads.js` renders the same per-teacher subject breakdown on both pages. The timetable page uses the result currently displayed, including a fresh unsaved solve. The homepage uses the saved result.
 - Teacher loads carry `subject_periods` from the sample week before holiday expansion. For older SQLite snapshots, `helpers.teacher_subject_periods` recovers available counts by deduplicating expanded lessons by teacher and weekly slot. The shared renderer flags incomplete breakdowns.
-- `/api/timetable/saved` uses HEAD for availability, GET to reload, and PUT to replace the single saved SQLite snapshot. The homepage reads the saved sample-week teacher loads. An explicit all-data clear also deletes the saved timetable.
+- `/api/timetable/saved` uses HEAD for availability (200 with a snapshot, 204 when empty), GET to reload, and PUT to replace the single saved SQLite snapshot. The homepage reads the saved sample-week teacher loads. An explicit all-data clear also deletes the saved timetable.
 - Store the active admin section and the last table separately in session storage. A page reload in the same tab restores **Hàm mục tiêu** if it was open. Keep the last table available when the user switches back. Reloading the objective settings from the database keeps the objective panel open.
 - `POST /api/timetable/export` uses `timetable_export.py` to write the displayed grid to an XLSX with OpenPyXL. The export covers one week and one class or teacher per download.

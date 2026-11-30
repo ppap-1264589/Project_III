@@ -65,24 +65,33 @@ const saveAllStatus = byId("saveAllStatus");
 const setStatus = (text, style) => showStatus(byId("status"), text, style);
 const showSaveSuccess = () => setStatus(saveSuccessMessage, "ok");
 
-function dismissSaveConfirmation() {
-  if (byId("status").textContent.startsWith(saveSuccessMessage)) setStatus("");
-  if (saveAllStatus.textContent.startsWith(saveSuccessMessage)) saveAllStatus.hidden = true;
-  if (objectiveStatus.textContent === objectiveSavedMessage) showStatus(objectiveStatus, "");
+function dismissActionConfirmation() {
+  const status = byId("status");
+  if (status.classList.contains("ok") || status.textContent.startsWith("Đã xóa dữ liệu trên lưới")) {
+    setStatus("");
+  }
+  if (saveAllStatus.classList.contains("ok")) saveAllStatus.hidden = true;
+  if (objectiveStatus.classList.contains("ok")) showStatus(objectiveStatus, "");
+  for (const message of gridWrap.querySelectorAll('.status.ok[role="status"]')) {
+    message.textContent = "";
+    message.classList.remove("ok");
+  }
 }
 
-document.addEventListener("pointerdown", dismissSaveConfirmation, { capture: true });
-document.addEventListener("keydown", dismissSaveConfirmation, { capture: true });
+document.addEventListener("click", (event) => {
+  if (event.target.closest("button:not(:disabled), a[href], summary")) dismissActionConfirmation();
+}, { capture: true });
+document.addEventListener("change", (event) => {
+  if (event.target.matches('select, input[type="checkbox"], input[type="radio"]')) {
+    dismissActionConfirmation();
+  }
+}, { capture: true });
 
 function updateDestructiveActions(hasData) {
   const actions = byId("destructiveActions");
   actions.hidden = !hasData;
   if (actions.hidden) actions.open = false;
 }
-
-saveButton.addEventListener("click", () => {
-  if (byId("status").textContent === saveSuccessMessage) setStatus("");
-}, { capture: true });
 
 async function loadData(successMessage = reloadMessage, discardDrafts = false) {
   loadingTables = saveAllButton.disabled = true;
@@ -227,11 +236,7 @@ function updateClearTable() {
 }
 
 function renderGrid() {
-  const statusText = byId("status").textContent;
-  if (statusText === reloadMessage
-      || (activeTable !== tableSelect.value && statusText === saveSuccessMessage)) {
-    setStatus("");
-  }
+  if (byId("status").textContent === reloadMessage) setStatus("");
   activeTable = tableSelect.value;
   lastTableBySection[sectionForTable(activeTable)] = activeTable;
   gridWrap.onclick = gridWrap.onchange = gridWrap.oninput = gridWrap.onkeydown = gridWrap.onpointerdown = null;

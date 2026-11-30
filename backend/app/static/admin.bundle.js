@@ -65,26 +65,35 @@ const objectiveSavedMessage = "Đã lưu hàm mục tiêu hiện tại.";
 const saveAllStatus = (0, helpers_js_v_refactor_1.byId)("saveAllStatus");
 const setStatus = (text, style) => (0, helpers_js_v_refactor_1.showStatus)((0, helpers_js_v_refactor_1.byId)("status"), text, style);
 const showSaveSuccess = () => setStatus(helpers_js_v_refactor_1.saveSuccessMessage, "ok");
-function dismissSaveConfirmation() {
-    if ((0, helpers_js_v_refactor_1.byId)("status").textContent.startsWith(helpers_js_v_refactor_1.saveSuccessMessage))
+function dismissActionConfirmation() {
+    const status = (0, helpers_js_v_refactor_1.byId)("status");
+    if (status.classList.contains("ok") || status.textContent.startsWith("Đã xóa dữ liệu trên lưới")) {
         setStatus("");
-    if (saveAllStatus.textContent.startsWith(helpers_js_v_refactor_1.saveSuccessMessage))
+    }
+    if (saveAllStatus.classList.contains("ok"))
         saveAllStatus.hidden = true;
-    if (objectiveStatus.textContent === objectiveSavedMessage)
+    if (objectiveStatus.classList.contains("ok"))
         (0, helpers_js_v_refactor_1.showStatus)(objectiveStatus, "");
+    for (const message of gridWrap.querySelectorAll('.status.ok[role="status"]')) {
+        message.textContent = "";
+        message.classList.remove("ok");
+    }
 }
-document.addEventListener("pointerdown", dismissSaveConfirmation, { capture: true });
-document.addEventListener("keydown", dismissSaveConfirmation, { capture: true });
+document.addEventListener("click", (event) => {
+    if (event.target.closest("button:not(:disabled), a[href], summary"))
+        dismissActionConfirmation();
+}, { capture: true });
+document.addEventListener("change", (event) => {
+    if (event.target.matches('select, input[type="checkbox"], input[type="radio"]')) {
+        dismissActionConfirmation();
+    }
+}, { capture: true });
 function updateDestructiveActions(hasData) {
     const actions = (0, helpers_js_v_refactor_1.byId)("destructiveActions");
     actions.hidden = !hasData;
     if (actions.hidden)
         actions.open = false;
 }
-saveButton.addEventListener("click", () => {
-    if ((0, helpers_js_v_refactor_1.byId)("status").textContent === helpers_js_v_refactor_1.saveSuccessMessage)
-        setStatus("");
-}, { capture: true });
 async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     loadingTables = saveAllButton.disabled = true;
     setStatus("Đang tải các bảng...");
@@ -230,11 +239,8 @@ function updateClearTable() {
     clearTable.hidden = !hasData;
 }
 function renderGrid() {
-    const statusText = (0, helpers_js_v_refactor_1.byId)("status").textContent;
-    if (statusText === reloadMessage
-        || (activeTable !== tableSelect.value && statusText === helpers_js_v_refactor_1.saveSuccessMessage)) {
+    if ((0, helpers_js_v_refactor_1.byId)("status").textContent === reloadMessage)
         setStatus("");
-    }
     activeTable = tableSelect.value;
     lastTableBySection[sectionForTable(activeTable)] = activeTable;
     gridWrap.onclick = gridWrap.onchange = gridWrap.oninput = gridWrap.onkeydown = gridWrap.onpointerdown = null;

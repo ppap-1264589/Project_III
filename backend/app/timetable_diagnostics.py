@@ -419,6 +419,15 @@ def infeasible_result(conflict, data, block_rules, limits, names, pins):
     )])
 
 
+def missing_semester_result():
+    return _failure("error", "Chưa thể xếp thời khóa biểu.", [Diagnostic(
+        "MISSING_SEMESTER",
+        "Chưa có cấu hình học kỳ đã lưu.",
+        "Vào Quản trị dữ liệu → Cấu hình học kỳ, điền thông tin và bấm “Kiểm tra và lưu”. "
+        "Bạn cũng có thể nhập bảng HocKy từ Excel ở trang chủ.",
+    )])
+
+
 def model_error():
     return _failure("error", "Không thể chạy bộ giải.", [Diagnostic(
         "INVALID_MODEL", "Mô hình xếp lịch bị lỗi.", "Hãy kiểm tra nhật ký ứng dụng.",
