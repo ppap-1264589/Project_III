@@ -51,7 +51,7 @@ class SavedResult(BaseModel):
 def saved_timetable_status():
     with SessionLocal() as session:
         exists = session.scalar(select(models.SavedTimetable.id).where(models.SavedTimetable.id == models.SAVED_TIMETABLE_ID))
-    return Response(status_code=200 if exists else 404)
+    return Response(status_code=200 if exists is not None else 204)
 
 
 @router.get("/timetable/saved")

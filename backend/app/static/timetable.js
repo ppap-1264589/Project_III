@@ -261,6 +261,9 @@ $("saveSchedule").onclick = saveSchedule;
 
 updateActions(true);
 fetch(savedUrl, { method: "HEAD" })
-  .then((response) => { hasSaved = response.ok; })
+  .then((response) => {
+    if (!response.ok) throw new Error();
+    hasSaved = response.status === 200;
+  })
   .catch(() => { $("result").textContent = "Không kiểm tra được thời khóa biểu đã lưu."; })
   .finally(() => updateActions());
