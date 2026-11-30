@@ -190,7 +190,7 @@ async function stopSolve() {
   }
 }
 
-const waitForPoll = () => new Promise((resolve) => setTimeout(resolve, 1000));
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function requestSolve(url, method) {
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -208,9 +208,36 @@ async function requestSolve(url, method) {
     if (response && !response.ok && response.status < 502 && response.status !== 408 && response.status !== 429) {
       throw new Error(typeof data?.detail === "string" ? data.detail : `Máy chủ báo lỗi HTTP ${response.status}.`);
     }
-    if (attempt < 5) await waitForPoll();
+    if (attempt < 5) await wait(method === "GET" ? 10_000 : 1_000);
   }
   throw new Error("Mất kết nối khi lấy trạng thái xếp lịch. Máy chủ có thể vẫn đang xử lý.");
+}
+
+function waitForSolveEvent(url) {
+  if (!window.EventSource) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stream = new EventSource(`${url}/events`);
+    let timer;
+    let errors = 0;
+    const finish = () => {
+      clearTimeout(timer);
+      stream.close();
+      resolve();
+    };
+    const expectHeartbeat = () => {
+      clearTimeout(timer);
+      timer = setTimeout(finish, 25_000);
+    };
+    expectHeartbeat();
+    stream.addEventListener("heartbeat", () => {
+      errors = 0;
+      expectHeartbeat();
+    });
+    stream.addEventListener("complete", finish);
+    stream.onerror = () => {
+      if (++errors >= 3 || stream.readyState === EventSource.CLOSED) finish();
+    };
+  });
 }
 
 async function solve() {
@@ -232,11 +259,12 @@ async function solve() {
     if (accepted.status !== 202) throw new Error("Máy chủ chưa hỗ trợ xếp lịch theo lượt.");
     stopButton.disabled = false;
     box.textContent = `Đang xếp thời khóa biểu với giới hạn ${limit.valueAsNumber} giây.`;
-    let result;
-    do {
-      await waitForPoll();
+    await waitForSolveEvent(url);
+    let result = await requestSolve(url, "GET");
+    while (result.status === 202) {
+      await wait(10_000);
       result = await requestSolve(url, "GET");
-    } while (result.status === 202);
+    }
     const { data } = result;
     const message = Number.isFinite(data.solve_seconds)
       ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`

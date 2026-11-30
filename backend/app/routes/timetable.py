@@ -2,6 +2,7 @@
 import json
 import logging
 import sys
+from asyncio import sleep
 from dataclasses import dataclass
 from pathlib import Path
 from subprocess import PIPE, Popen
@@ -11,6 +12,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.dialects.sqlite import insert
@@ -225,6 +227,35 @@ async def get_solve_result(run_id: UUID, response: Response) -> dict:
             return {"status": "running"}
         response.status_code = run.status_code
         return run.result
+
+
+@router.get("/solve/{run_id}/events")
+async def solve_events(run_id: UUID) -> StreamingResponse:
+    with solve_runs_lock:
+        run = solve_runs.get(run_id)
+        if run is None or (run.expires_at is not None and run.expires_at <= monotonic()):
+            raise HTTPException(404, "Không tìm thấy lượt giải hoặc kết quả đã hết hạn.",
+                                headers={"Cache-Control": "no-store"})
+
+    async def events():
+        next_heartbeat = monotonic()
+        while True:
+            with solve_runs_lock:
+                finished = run.result is not None
+            if finished:
+                yield "event: complete\ndata: {}\n\n"
+                return
+            now = monotonic()
+            if now >= next_heartbeat:
+                yield "event: heartbeat\ndata: {}\n\n"
+                next_heartbeat = now + 10
+            await sleep(0.5)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.delete("/solve/{run_id}", status_code=204)
