@@ -4,11 +4,10 @@ import { confirmDelete } from "./table-grid.js?v=delete-layout";
 export function bindBusyClear(wrap, { tables, table, idField, picker, onClear, all, allLabel }) {
   const current = wrap.querySelector("[data-clear-busy-current]");
   all.textContent = allLabel;
-  all.hidden = false;
   function update() {
     const rows = tables[table] ?? [];
-    current.disabled = !rows.some((row) => row[idField] === picker.value);
-    all.disabled = !rows.length;
+    current.hidden = !rows.some((row) => row[idField] === picker.value);
+    all.hidden = !rows.length;
   }
   for (const button of [current, all]) {
     button.onclick = () => {

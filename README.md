@@ -71,6 +71,17 @@ SQLite lưu tại `backend/data/timetable.db`. Ứng dụng tự tạo bảng c�
 
 Xem [tài liệu API](http://localhost:8000/docs) khi phát triển. Xem `CLAUDE.md` để nắm chi tiết luồng dữ liệu và hành vi cần giữ khi sửa mã.
 
+## Build JavaScript trang quản trị
+
+`/admin` tải `backend/app/static/admin.bundle.js` để giảm số request qua tunnel. File này được sinh từ `admin.js` và các module mà nó import. Sau khi sửa các file nguồn, chạy lại lệnh dưới đây từ thư mục gốc và lưu cả bundle cập nhật vào Git. Máy chạy FastAPI dùng bundle có sẵn.
+
+```powershell
+npm install --no-save --no-package-lock typescript@6.0.3
+node backend/build_admin.cjs
+```
+
+Nếu đã có TypeScript trong VS Code, có thể truyền đường dẫn đến `typescript/lib/typescript.js` làm đối số cho script build. `number-wheel.js` được nạp riêng trên trang quản trị.
+
 ## Kiểm thử khi phát triển
 
 Sau khi tạo môi trường bằng `backend\run.bat`, chạy từ thư mục gốc:

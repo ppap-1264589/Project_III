@@ -36,7 +36,7 @@ function readGridValue(input, previousValue) {
   return year + "-" + month + "-" + day;
 }
 
-export function renderTableGrid(wrap, table, tableColumns, rows) {
+export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
   const cols = visibleColumns(table, tableColumns);
   let html = '<table class="edit-grid"><thead><tr>';
   for (const col of cols) html += "<th>" + escapeHtml(columns[col] || col) + "</th>";
@@ -82,6 +82,7 @@ export function renderTableGrid(wrap, table, tableColumns, rows) {
     calendar.addEventListener("change", () => {
       row[column] = calendar.value;
       input.value = displaySemesterDate(calendar.value);
+      onChange();
     });
   });
   wrap.querySelectorAll("input[data-row]").forEach((input) => {
@@ -89,6 +90,7 @@ export function renderTableGrid(wrap, table, tableColumns, rows) {
       const row = Number(input.dataset.row);
       const column = input.dataset.column;
       if (!input.hasAttribute("data-semester-date")) rows[row][column] = input.value;
+      onChange();
     });
   });
   wrap.querySelectorAll("[data-delete-row]").forEach((button) => {
@@ -96,7 +98,8 @@ export function renderTableGrid(wrap, table, tableColumns, rows) {
       if (!confirmDelete(button)) return;
       captureVisibleInputs(wrap, rows);
       rows.splice(Number(button.dataset.deleteRow), 1);
-      renderTableGrid(wrap, table, tableColumns, rows);
+      renderTableGrid(wrap, table, tableColumns, rows, onChange);
+      onChange();
     });
   });
 }

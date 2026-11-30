@@ -150,7 +150,7 @@ export function pruneDemand(tables) {
   tables.NhuCau = (tables.NhuCau || []).filter((r) => classIds.has(r.lop_id) && subjectIds.has(r.mon_id));
 }
 
-export function renderDemandMatrix(wrap, tables) {
+export function renderDemandMatrix(wrap, tables, onChange) {
   pruneDemand(tables);
   const hasId = (value) => String(value || "").trim() !== "";
   const classes = (tables.Lop || []).filter((c) => hasId(c.lop_id)).sort((a, b) =>
@@ -203,6 +203,7 @@ export function renderDemandMatrix(wrap, tables) {
     else rows.push({ lop_id: classId, mon_id: subjectId, so_tiet_tuan: n });
     const total = wrap.querySelector('[data-total-for="' + CSS.escape(classId) + '"]');
     if (total) total.textContent = classTotal(classId);
+    onChange();
   };
 
   wrap.onkeydown = (event) => {                  // Enter: xuống ô cùng cột ở lớp kế tiếp

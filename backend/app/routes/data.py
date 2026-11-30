@@ -124,8 +124,13 @@ def list_teachers() -> list[dict]:
 @router.get("/admin/data")
 def get_admin_data() -> dict:
     with SessionLocal() as session:
+        tables = read_all(session)
+        has_clearable_data = any(tables.values()) or session.get(
+            models.SavedTimetable, models.SAVED_TIMETABLE_ID
+        ) is not None
         return {
-            "tables": read_all(session),
+            "tables": tables,
+            "has_clearable_data": has_clearable_data,
             "columns": {name: list(columns) for name, columns in SHEETS.items()},
             "minimum_periods_per_teacher": get_minimum(session),
         }
