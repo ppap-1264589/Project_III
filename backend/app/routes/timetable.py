@@ -1,5 +1,6 @@
 """API xếp thời khóa biểu: giải 1 tuần mẫu rồi nhân ra cả học kỳ."""
 import json
+import logging
 import sys
 from pathlib import Path
 from subprocess import PIPE, Popen
@@ -23,6 +24,7 @@ from ..timetable_diagnostics import missing_semester_result
 from ..timetable_export import WeeklyGrid, export_weekly_grid
 
 router = APIRouter(prefix="/api")
+logger = logging.getLogger("uvicorn.error")
 active_solves = {}
 active_solves_lock = Lock()
 
@@ -135,6 +137,7 @@ def _solve_timetable_request(time_limit: int) -> dict:
 
 @router.post("/solve")
 def solve(time_limit: Annotated[int, Query(ge=1, le=3600)] = 30, run_id: UUID | None = None) -> dict:
+    logger.info("Đã nhận yêu cầu xếp lịch | run_id=%s | giới hạn=%ss", run_id or "-", time_limit)
     if run_id is None:
         return _solve_timetable_request(time_limit)
 
