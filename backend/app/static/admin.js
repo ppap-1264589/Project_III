@@ -7,7 +7,7 @@ import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=clear-toolbar";
 import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=all-class-targets";
 import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=all-class-targets";
-import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=all-class-targets";
+import { discardOptionDrafts, invalidateOptionCache, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=all-class-targets";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -61,6 +61,7 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     const result = await readResponse(response);
     if (!response.ok) throw new Error(result.detail || "Không tải được dữ liệu.");
     dataSet = result.tables;
+    invalidateOptionCache();
     const destructiveActions = byId("destructiveActions");
     destructiveActions.hidden = !result.has_clearable_data;
     if (destructiveActions.hidden) destructiveActions.open = false;
@@ -456,7 +457,7 @@ byId("clearData").addEventListener("click", async () => {
     const response = await fetch("/api/admin/data", { method: "DELETE" });
     const result = await readResponse(response);
     if (!response.ok) throw new Error(errorText(result, "Không thể xóa dữ liệu."));
-    await loadData();
+    await loadData(undefined, true);
     setStatus(result.message + " Các bảng hiện đang trống.", "ok");
   } catch (error) {
     setStatus(error.message, "bad");

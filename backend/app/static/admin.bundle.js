@@ -62,6 +62,7 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
         if (!response.ok)
             throw new Error(result.detail || "Không tải được dữ liệu.");
         dataSet = result.tables;
+        (0, lesson_options_js_v_all_class_targets_1.invalidateOptionCache)();
         const destructiveActions = (0, helpers_js_v_refactor_1.byId)("destructiveActions");
         destructiveActions.hidden = !result.has_clearable_data;
         if (destructiveActions.hidden)
@@ -473,7 +474,7 @@ function disarmClear() {
         const result = await (0, helpers_js_v_refactor_1.readResponse)(response);
         if (!response.ok)
             throw new Error((0, helpers_js_v_refactor_1.errorText)(result, "Không thể xóa dữ liệu."));
-        await loadData();
+        await loadData(undefined, true);
         setStatus(result.message + " Các bảng hiện đang trống.", "ok");
     }
     catch (error) {
@@ -2980,6 +2981,7 @@ function createBlockMatrix(element, options) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.discardOptionDrafts = exports.lessonOptionTables = void 0;
+exports.invalidateOptionCache = invalidateOptionCache;
 exports.renderLessonOptions = renderLessonOptions;
 const helpers_js_v_refactor_1 = require("./helpers.js?v=refactor");
 const busy_copy_js_v_all_class_targets_1 = require("./busy-copy.js?v=all-class-targets");
@@ -2994,6 +2996,12 @@ const kinds = ["class", "subject", "teacher"];
 const modes = { allow: "Cho phép", forbid: "Ngăn cấm" };
 const drafts = new Map();
 const selections = new Map();
+const overviewCache = new Map();
+const detailCache = new Map();
+function invalidateOptionCache() {
+    overviewCache.clear();
+    detailCache.clear();
+}
 const discardOptionDrafts = () => drafts.clear();
 exports.discardOptionDrafts = discardOptionDrafts;
 const keyOf = JSON.stringify;
@@ -3015,6 +3023,18 @@ async function request(params, payload) {
     if (!response.ok)
         throw new Error((0, helpers_js_v_refactor_1.errorText)(result, "Không thể tải hoặc lưu phương án."));
     return result;
+}
+function cachedRead(cache, params) {
+    const key = keyOf(params);
+    if (!cache.has(key)) {
+        const pending = request(params).catch((error) => {
+            if (cache.get(key) === pending)
+                cache.delete(key);
+            throw error;
+        });
+        cache.set(key, pending);
+    }
+    return cache.get(key);
 }
 async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showSaveSuccess) {
     const [scope, title] = exports.lessonOptionTables[table];
@@ -3053,7 +3073,7 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
     const slotTime = (slot) => (0, time_slot_data_js_1.busySlotKey)({ thu: slot.weekday, buoi: slot.session, tiet_so: slot.period });
     const locallyBlocked = (kind, owner, slot) => unsavedBusy[kind]?.has(keyOf([owner, slotTime(slot)]));
     const assignmentBlocked = (kind, owner, slot) => locallyBlocked(kind, owner, slot) || metadata.busy_slots_by_kind?.[kind]?.[owner]?.includes(slot.id);
-    const blockedSlots = (owner) => metadata.slots.filter((slot) => metadata.busy_slots[owner]?.includes(slot.id) || locallyBlocked(scope, owner, slot)).map((slot) => slot.id);
+    const blockedSlots = (owner) => metadata.slots.filter((slot) => metadata.busy_slots_by_kind[scope]?.[owner]?.includes(slot.id) || locallyBlocked(scope, owner, slot)).map((slot) => slot.id);
     const sameRows = (a, b) => keyOf(a.map(keyOf).sort()) === keyOf(b.map(keyOf).sort());
     const replaceSlot = (rows, owner, id, replacement) => rows.filter((row) => row[ownerIndex] !== owner || row[1] !== id).concat(replacement);
     clearAll.textContent = `Xóa ràng buộc của tất cả các ${noun}`;
@@ -3353,7 +3373,7 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
             return;
         const params = { scope, entity_id: entity.value, slot_id: id };
         try {
-            const data = await request(params);
+            const data = await cachedRead(detailCache, params);
             if (token !== generation || !panel.isConnected)
                 return;
             drawEditor(data, params);
@@ -3512,7 +3532,8 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
         }
         runOperation(async () => {
             await updateRequest(state.rows);
-            state.previous = state.rows;
+            state.previous = metadata.rows_by_scope[scope] = state.rows;
+            detailCache.clear();
             await openSlot(slotId);
             showSaveSuccess();
         }, "Đang kiểm tra và lưu cấu hình…");
@@ -3521,13 +3542,17 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
     clearOwner.onclick = () => clearRules(clearOwner, entity.value);
     show("Đang tải tuần mẫu…");
     try {
-        metadata = await request({ scope });
+        metadata = await cachedRead(overviewCache, {});
         if (!panel.isConnected)
             return;
+        const savedRows = metadata.rows_by_scope[scope];
         state = drafts.get(scope);
         if (!state) {
-            state = { rows: metadata.rows, previous: metadata.rows, pending: new Map(), edits: new Map(), selected: new Map() };
+            state = { rows: savedRows, previous: savedRows, pending: new Map(), edits: new Map(), selected: new Map() };
             drafts.set(scope, state);
+        }
+        else if (!state.pending.size && !state.edits.size && sameRows(state.rows, state.previous)) {
+            state.rows = state.previous = savedRows;
         }
         for (const [owner, selected] of state.selected) {
             for (const id of blockedSlots(owner)) {

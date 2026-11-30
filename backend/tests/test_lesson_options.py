@@ -92,6 +92,13 @@ class LessonOptionTests(unittest.TestCase):
             lesson_options.save_batch("class", delete_scope)
             self.assertEqual(lesson_options.read_options("class")["rows"], [])
             self.assertEqual(lesson_options.read_options("subject")["rows"], [("forbid", "P", *first)])
+            overview = lesson_options.read_options()
+            self.assertEqual(overview["rows_by_scope"], {
+                "class": [],
+                "subject": [("forbid", "P", *first)],
+                "teacher": [],
+            })
+            self.assertEqual([slot["id"] for slot in overview["slots"]], ["P"])
             with sessions.begin() as session:
                 replace_all(session, {name: [] for name in TABLES})
             self.assertEqual(lesson_options.read_options("subject")["counts"], [])
