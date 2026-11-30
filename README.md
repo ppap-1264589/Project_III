@@ -30,6 +30,7 @@ Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ 
 - Danh sách **Cho phép** giới hạn các tổ hợp có thể xếp vào tiết đó. Tiết vẫn có thể để trống. Danh sách **Ngăn cấm** loại các tổ hợp đã chọn khỏi tiết.
 - **Cụm tiết liền nhau** có ba chế độ **Theo lớp**, **Theo môn** và **Theo bảng** trên một hàng riêng. Theo lớp và theo môn có thể sao chép hoặc xóa cách chia của mục đang chọn. Nút **Xóa toàn bộ cách chia** áp dụng cho toàn bảng.
 - Khi bấm **Xác nhận**, **✓** hoặc áp dụng hàng loạt, giữ nguyên vị trí cuộn của trang và của bảng, tab, bảng và vùng đang thao tác. Ô chỉnh sửa có thể đóng sau khi cập nhật bảng. Hiện phản hồi ngay tại vùng thao tác và ghi rõ thay đổi còn là bản nháp nếu cần bấm **Kiểm tra và lưu** để ghi vào SQLite.
+- Tải lại trang quản trị trong cùng tab sẽ mở lại mục đang dùng. Khi đang ở **Hàm mục tiêu**, cả tải lại trang và nút **Tải lại từ cơ sở dữ liệu** đều giữ mục này mở.
 
 ## Cách xếp thời khóa biểu
 

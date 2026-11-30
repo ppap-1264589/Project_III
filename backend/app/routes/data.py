@@ -1,6 +1,5 @@
 """API quản lý dữ liệu đầu vào: sửa trên lưới, cài đặt, thống kê."""
 import re
-from collections import Counter, defaultdict
 from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
@@ -14,6 +13,7 @@ from ..db_io import (
     OBJECTIVE_MODE_KEY, get_maximum, get_minimum, get_objective_mode, get_optional_limit, read_all, replace_all,
 )
 from ..excel_import import validate_tables
+from ..helpers import teacher_subject_periods
 from ..input_schema import SHEETS
 from .data_storage import save_tables
 from .excel import clear_previews
@@ -109,21 +109,10 @@ def list_teachers() -> list[dict]:
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None:
             loads = sorted(saved.result["teacher_loads"], key=lambda item: item["teacher_id"])
-            # Lịch cũ chỉ lưu các tiết đã nhân ra học kỳ. Gộp lại theo ô tuần mẫu.
-            subjects = defaultdict(Counter)
-            seen = set()
-            legacy_teachers = {t["teacher_id"] for t in loads if t.get("subject_periods") is None}
-            if legacy_teachers:
-                for row in saved.result["lessons"]:
-                    teacher = row["teacher_id"]
-                    key = (teacher, row["weekday"], row["session"], row["period"])
-                    if teacher in legacy_teachers and key not in seen:
-                        seen.add(key)
-                        subjects[teacher][row["subject"]] += 1
+            subjects = teacher_subject_periods(saved.result)
             return [
                 {"id": t["teacher_id"], "name": t["teacher"], "assigned_periods": t["periods"],
-                 "subject_periods": t.get("subject_periods") if t.get("subject_periods") is not None
-                 else dict(subjects[t["teacher_id"]])}
+                 "subject_periods": subjects[t["teacher_id"]]}
                 for t in loads
             ]
         teachers = session.scalars(select(models.Teacher).order_by(models.Teacher.id))

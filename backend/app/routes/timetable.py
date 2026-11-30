@@ -1,4 +1,5 @@
 """API xếp thời khóa biểu: giải 1 tuần mẫu rồi nhân ra cả học kỳ."""
+from time import monotonic
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -10,7 +11,7 @@ from .. import models
 from ..calendar_expand import expand_to_semester
 from ..database import SessionLocal
 from ..db_io import DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, get_maximum, get_minimum, get_objective_mode, get_optional_limit
-from ..helpers import session_order, weekday_index
+from ..helpers import session_order, teacher_subject_periods, weekday_index
 from ..solver import solve_timetable
 from ..timetable_export import WeeklyGrid, export_weekly_grid
 
@@ -51,7 +52,12 @@ def load_saved_timetable() -> dict:
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is None:
             raise HTTPException(status_code=404, detail="Chưa có thời khóa biểu đã lưu.")
-        return saved.result
+        result = saved.result
+        subjects = teacher_subject_periods(result)
+        return {**result, "teacher_loads": [
+            {**teacher, "subject_periods": subjects[teacher["teacher_id"]]}
+            for teacher in result["teacher_loads"]
+        ]}
 
 
 @router.put("/timetable/saved")
@@ -104,7 +110,9 @@ def solve(time_limit: Annotated[int, Query(ge=1, le=3600)] = 30) -> dict:
         holidays = {h.date: h.name for h in session.scalars(select(models.SchoolHoliday))}
         start_date, weeks, semester_name = semester.start_date, semester.duration_weeks, semester.name
 
+    started = monotonic()
     result = solve_timetable(**inputs, time_limit=time_limit, objective_mode=objective_mode)
+    result["solve_seconds"] = monotonic() - started
     schedule = result.pop("schedule", None)
     if schedule is not None:
         result["weeks"], result["lessons"] = expand_to_semester(schedule, start_date, weeks, holidays)

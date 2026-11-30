@@ -126,6 +126,13 @@ function renderSchedule(data, message) {
     data.teacher_loads.map((t) => `<tr><td>${esc(t.teacher)} (${esc(t.teacher_id)})</td><td>${t.periods}</td><td>${t.gaps ?? "—"}</td></tr>`).join("") +
     "</tbody></table>";
 
+  $("teacherSubjectLoads").innerHTML = teacherSubjectLoadsHtml(data.teacher_loads.map((teacher) => ({
+    id: teacher.teacher_id,
+    name: teacher.teacher,
+    assigned_periods: teacher.periods,
+    subject_periods: teacher.subject_periods,
+  })), esc);
+
   schedule = data;
   $("exportStatus").hidden = true;
   $("weekSelect").innerHTML = data.weeks.map((w) =>
@@ -168,13 +175,16 @@ function solve() {
   if (!limit.reportValidity()) return;
   return scheduleRequest(`/api/solve?time_limit=${limit.valueAsNumber}`, { method: "POST" },
     `Đang xếp thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
+    const message = Number.isFinite(data.solve_seconds)
+      ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
+      : data.message;
     if (!data.lessons) {
       $("result").className = "status bad";
-      $("result").innerHTML = esc(data.message) + diagnosticsHtml(data) + listHtml(data.warnings) +
+      $("result").innerHTML = esc(message) + diagnosticsHtml(data) + listHtml(data.warnings) +
         (schedule ? "<p>Bảng bên dưới vẫn là thời khóa biểu từ lần trước.</p>" : "");
       return;
     }
-    renderSchedule(data, data.message + " Lời giải chưa lưu.");
+    renderSchedule(data, message + " Lời giải chưa lưu.");
     unsaved = true;
   });
 }

@@ -67,7 +67,11 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
       loadSettingsRequested = false;
     }
     const previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
-    showSection(sectionForTable(previous), previous);
+    const previousSection = sectionForTable(previous);
+    lastTableBySection[previousSection] = previous;
+    const section = sessionStorage.getItem("admin.activeSection") === "objectives"
+      ? "objectives" : previousSection;
+    showSection(section);
     byId("dataSection").disabled = false;
     byId("constraintsSection").disabled = false;
     byId("objectivesSection").disabled = false;
@@ -83,6 +87,7 @@ function sectionForTable(table) {
 }
 
 function showSection(section, preferredTable = lastTableBySection[section]) {
+  sessionStorage.setItem("admin.activeSection", section);
   byId("adminTables").hidden = section === "objectives";
   objectiveForm.hidden = section !== "objectives";
   for (const name of ["data", "constraints", "objectives"]) {
@@ -237,7 +242,7 @@ for (const section of ["data", "constraints", "objectives"]) {
     if (byId(section + "Section").getAttribute("aria-pressed") === "true") return;
     captureVisibleInputs(gridWrap, dataSet[activeTable]);
     showSection(section);
-    sessionStorage.setItem("admin.activeTable", activeTable);
+    if (section !== "objectives") sessionStorage.setItem("admin.activeTable", activeTable);
   });
 }
 

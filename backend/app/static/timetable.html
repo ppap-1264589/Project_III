@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Xếp thời khóa biểu</title>
   <link rel="stylesheet" href="/static/app.css?v=solve-time-limit">
-  <script src="/static/timetable.js?v=objective-settings" defer></script>
+  <script src="/static/teacher-subject-loads.js" defer></script>
+  <script src="/static/timetable.js?v=teacher-subject-loads" defer></script>
   <script src="/static/number-wheel.js" defer></script>
 </head>
 <body>
@@ -53,8 +54,11 @@
       <p id="weekSummary" class="muted" aria-live="polite"></p>
       <p id="exportStatus" role="status" hidden></p>
       <div id="weeklyGrid" class="grid-wrap" role="region" aria-label="Bảng thời khóa biểu" tabindex="0"></div>
-      <h2 class="section-heading">Tải tiết của giáo viên trong tuần mẫu</h2>
+      <h2 class="section-heading">Tải tiết dạy trong tuần của giáo viên</h2>
       <div id="loads" class="grid-wrap"></div>
+      <h2 class="section-heading">Phân công chuyên môn của giáo viên</h2>
+      <p class="muted">Số tiết từng môn trong tuần mẫu của thời khóa biểu đang xem.</p>
+      <div id="teacherSubjectLoads" class="grid-wrap"></div>
       <details class="section-heading timetable-lessons">
         <summary>Tất cả tiết học trong tuần</summary>
         <div id="lessons" class="grid-wrap"></div>

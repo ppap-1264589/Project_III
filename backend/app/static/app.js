@@ -71,21 +71,10 @@ async function refreshData() {
     ? "Theo thời khóa biểu đã lưu."
     : "Chưa có thời khóa biểu đã lưu.";
   byId("teacherSubjectSource").textContent = summary.has_saved_timetable
-    ? "Số tiết từng môn trong tuần mẫu của thời khóa biểu đã lưu."
+    ? "Số tiết từng môn trong tuần của thời khóa biểu đã lưu."
     : "Phân công sẽ xuất hiện sau khi lưu thời khóa biểu.";
-  byId("teacherSubjectLoads").innerHTML = summary.has_saved_timetable && teachers.length
-    ? "<table><thead><tr><th>Giáo viên</th><th>Môn và số tiết</th></tr></thead><tbody>" +
-      teachers.map((teacher) => {
-        const subjects = Object.entries(teacher.subject_periods ?? {}).sort(([first], [second]) =>
-          first.localeCompare(second, "vi"),
-        );
-        const total = subjects.reduce((sum, [, count]) => sum + count, 0);
-        const breakdown = subjects.map(([subject, count]) => escapeHtml(subject) + " · " + count + " tiết");
-        if (total < teacher.assigned_periods) breakdown.push("Lịch lưu cũ thiếu dữ liệu một số tiết.");
-        return "<tr><td>" + escapeHtml(teacher.id) + " · " + escapeHtml(teacher.name) +
-          "</td><td>" + (breakdown.join("<br>") || "Chưa được phân công") + "</td></tr>";
-      }).join("") + "</tbody></table>"
-    : "";
+  byId("teacherSubjectLoads").innerHTML = summary.has_saved_timetable
+    ? teacherSubjectLoadsHtml(teachers, escapeHtml) : "";
 }
 
 window.addEventListener("pageshow", (event) => {
