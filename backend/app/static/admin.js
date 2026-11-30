@@ -273,7 +273,7 @@ async function updateObjectives(save = false) {
   const objective_mode = balanceSubjects.checked ? 2 : Number(optimizeGaps.checked);
   objectiveForm.setAttribute("aria-busy", "true");
   objectiveChoices.disabled = saveObjectives.disabled = reloadObjectives.disabled = true;
-  showStatus(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "Đang tải hàm mục tiêu...", "");
+  showStatus(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "", "");
   try {
     const response = await fetch("/api/settings", save ? {
       method: "PUT",
@@ -285,7 +285,7 @@ async function updateObjectives(save = false) {
     optimizeGaps.checked = settings.objective_mode >= 1;
     balanceSubjects.checked = settings.objective_mode === 2;
     objectivesLoaded = true;
-    showStatus(objectiveStatus, save ? "Đã lưu hàm mục tiêu." : "Đã tải hàm mục tiêu.", "ok");
+    showStatus(objectiveStatus, save ? "Đã lưu hàm mục tiêu hiện tại." : "", save ? "ok" : "");
   } catch (error) {
     showStatus(objectiveStatus, error.message, "bad");
   } finally {
