@@ -8,7 +8,7 @@ export function pruneTeacherSubjects(tables) {
   tables.GV_Mon = (tables.GV_Mon || []).filter((r) => teacherIds.has(r.giao_vien_id) && subjectIds.has(r.mon_id));
 }
 
-export function renderTeacherSubjects(wrap, tables) {
+export function renderTeacherSubjects(wrap, tables, onChange) {
   pruneTeacherSubjects(tables);
   const hasId = (value) => String(value || "").trim() !== "";
   const teachers = (tables.GiaoVien || []).filter((t) => hasId(t.giao_vien_id));
@@ -46,13 +46,14 @@ export function renderTeacherSubjects(wrap, tables) {
   if (!teachers.length) html += '<p class="muted empty-grid">Chưa có giáo viên nào. Hãy thêm và lưu ở bảng Giáo viên trước.</p>';
 
   wrap.innerHTML = html;
+  onChange();
   wrap.onclick = (event) => {
     const remove = event.target.closest("[data-remove-subject]");
     if (remove) {
       if (!confirmDelete(remove)) return;
       tables.GV_Mon = tables.GV_Mon.filter((r) =>
         !(r.giao_vien_id === remove.dataset.removeSubject && r.mon_id === remove.dataset.subject));
-      renderTeacherSubjects(wrap, tables);
+      renderTeacherSubjects(wrap, tables, onChange);
       return;
     }
     const add = event.target.closest("[data-add-for]");
@@ -68,6 +69,6 @@ export function renderTeacherSubjects(wrap, tables) {
     const picker = event.target.closest("select[data-teacher]");
     if (!picker || !picker.value) return;
     tables.GV_Mon.push({ giao_vien_id: picker.dataset.teacher, mon_id: picker.value });
-    renderTeacherSubjects(wrap, tables);
+    renderTeacherSubjects(wrap, tables, onChange);
   };
 }

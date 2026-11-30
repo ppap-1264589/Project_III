@@ -13,6 +13,7 @@ const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
 const saveButton = byId("saveData");
 const clearConstraint = byId("clearConstraint");
+const clearTable = byId("clearTable");
 const minimumOption = "minimum_periods_per_teacher";
 const dailyOption = "minimum_periods_per_teacher_per_day";
 const loadSettings = byId("loadSettings");
@@ -60,6 +61,9 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     const result = await readResponse(response);
     if (!response.ok) throw new Error(result.detail || "Không tải được dữ liệu.");
     dataSet = result.tables;
+    const destructiveActions = byId("destructiveActions");
+    destructiveActions.hidden = !result.has_clearable_data;
+    if (destructiveActions.hidden) destructiveActions.open = false;
     tableColumns = result.columns;
     if (discardDrafts) {
       discardBlockDrafts();
@@ -166,6 +170,14 @@ async function saveTeachingLimits() {
   }
 }
 
+function updateClearTable() {
+  const hasData = dataSet[activeTable]?.some((row) =>
+    Object.values(row).some((value) => String(value ?? "").trim() !== ""))
+    || [...gridWrap.querySelectorAll("[data-semester-date]")].some((input) => input.value.trim());
+  if (!hasData) clearTable.blur();
+  clearTable.hidden = !hasData;
+}
+
 function renderGrid() {
   const statusText = byId("status").textContent;
   if (statusText === reloadMessage
@@ -181,10 +193,12 @@ function renderGrid() {
   loadSettings.hidden = !isLoadSetting;
   clearConstraint.blur();
   clearConstraint.hidden = true;
+  clearConstraint.disabled = false;
   clearConstraint.onclick = null;
   saveButton.onclick = isLoadSetting ? saveTeachingLimits : isCustomSetting ? null : saveGridData;
   saveButton.disabled = isCustomSetting || (isLoadSetting && loadControls[0].disabled);
-  byId("clearTable").hidden = isLoadSetting || isCustomSetting || ["GV_Ban", "Lop_Ban"].includes(activeTable);
+  clearTable.blur();
+  clearTable.hidden = true;
   byId("gridWrap").hidden = isLoadSetting;
   byId("issues").hidden = isLoadSetting || isCustomSetting;
   if (isLoadSetting) {
@@ -204,18 +218,19 @@ function renderGrid() {
   } else if (activeTable === blockOption) {
     renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess);
   } else if (activeTable === "GV_Mon") {
-    renderTeacherSubjects(gridWrap, dataSet);
+    renderTeacherSubjects(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "NhuCau") {
-    renderDemandMatrix(gridWrap, dataSet);
+    renderDemandMatrix(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "KhungGio") {
-    renderTimeSlots(gridWrap, dataSet);
+    renderTimeSlots(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "GV_Ban") {
     renderTeacherBusy(gridWrap, dataSet, busyTeacher, (teacherId) => { busyTeacher = teacherId; }, clearConstraint);
   } else if (activeTable === "Lop_Ban") {
     renderClassBusy(gridWrap, dataSet, busyClass, (classId) => { busyClass = classId; }, clearConstraint);
   } else {
-    renderTableGrid(gridWrap, activeTable, tableColumns, dataSet[activeTable] || []);
+    renderTableGrid(gridWrap, activeTable, tableColumns, dataSet[activeTable] || [], updateClearTable);
   }
+  if (!isCustomSetting && !["GV_Ban", "Lop_Ban"].includes(activeTable)) updateClearTable();
 }
 
 function adminWritePending() {
@@ -335,8 +350,8 @@ byId("reloadData").addEventListener("click", async (event) => {
   }
 });
 
-byId("clearTable").addEventListener("click", (event) => {
-  if (!dataSet[activeTable]?.length || !confirmDelete(event.currentTarget)) return;
+clearTable.addEventListener("click", (event) => {
+  if (clearTable.hidden || !confirmDelete(event.currentTarget)) return;
   event.currentTarget.blur();
   dataSet[activeTable] = [];
   renderGrid();

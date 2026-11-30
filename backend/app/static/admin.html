@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quản trị dữ liệu</title>
   <link rel="stylesheet" href="/static/app.css?v=objective-settings">
-  <script type="module" src="/static/admin.bundle.js"></script>
+  <script type="module" src="/static/admin.bundle.js?v=delete-visibility"></script>
   <script src="/static/number-wheel.js" defer></script>
 </head>
 <body>
@@ -52,7 +52,7 @@
         <button id="reloadData" class="secondary">Tải lại từ database</button>
         <button id="saveData">Kiểm tra và lưu</button>
         <button id="clearConstraint" type="button" class="danger" hidden></button>
-        <button id="clearTable" type="button" class="danger">Xóa dữ liệu ở bảng hiện tại</button>
+        <button id="clearTable" type="button" class="danger" hidden>Xóa dữ liệu ở bảng hiện tại</button>
       </div>
       <div id="status" class="status">Đang tải dữ liệu...</div>
       <div id="issues"></div>
@@ -85,7 +85,7 @@
       </div>
     </section>
     <section>
-      <details id="destructiveActions">
+      <details id="destructiveActions" hidden>
         <summary>Thao tác với toàn bộ dữ liệu</summary>
         <p>Thao tác này xóa dữ liệu của tất cả các bảng đã lưu.</p>
         <button id="clearData" type="button" class="danger">Xóa toàn bộ dữ liệu</button>

@@ -27,7 +27,7 @@ function showPopup(popup, x, y) {
   popup.style.top = top + "px";
 }
 
-export function renderTimeSlots(wrap, tables) {
+export function renderTimeSlots(wrap, tables, onChange) {
   let uid = 0;
   let blocks = (tables.KhungGio || []).filter((row) => String(row.thu || "").trim())
     .map((row) => blockFromRow(row, ++uid));
@@ -42,6 +42,7 @@ export function renderTimeSlots(wrap, tables) {
 
   function commit(notice = "") {
     tables.KhungGio = toRows(blocks, days);
+    onChange();
     message = notice;
     draw();
   }

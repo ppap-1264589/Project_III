@@ -48,7 +48,7 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
     <div class="row">
       <label>${title} <select data-entity disabled></select></label>
       <button type="button" class="secondary" data-copy-busy disabled>Sao chép cấu hình ${noun}</button>
-      <button type="button" class="danger" data-clear-owner disabled>Xóa ràng buộc của ${noun} hiện tại</button>
+      <button type="button" class="danger" data-clear-owner hidden>Xóa ràng buộc của ${noun} hiện tại</button>
     </div>
     <div class="pin-grid" data-week></div>
     <div data-selection></div>
@@ -83,8 +83,6 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
     rows.filter((row) => row[ownerIndex] !== owner || row[1] !== id).concat(replacement);
 
   clearAll.textContent = `Xóa ràng buộc của tất cả các ${noun}`;
-  clearAll.hidden = false;
-  clearAll.disabled = true;
 
   function show(message, style = "") {
     status.className = "status " + style;
@@ -127,9 +125,10 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
   function updateActions() {
     if (!panel.isConnected) return;
     saveAll.disabled = busy || state.pending.size > 0;
-    clearAll.disabled = busy || (!state.rows.length && !state.pending.size);
-    clearOwner.disabled = busy || (!rowsFor(state.rows, entity.value).length
-      && ![...state.pending.keys()].some((key) => JSON.parse(key)[0] === entity.value));
+    clearAll.hidden = !state.rows.length && !state.pending.size;
+    clearOwner.hidden = !rowsFor(state.rows, entity.value).length
+      && ![...state.pending.keys()].some((key) => JSON.parse(key)[0] === entity.value);
+    clearAll.disabled = busy;
   }
 
   function drawSelection() {
@@ -247,7 +246,7 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
         selectAll.setAttribute("aria-pressed", String(allSelected));
         selectAll.textContent = allSelected ? "Bỏ chọn tất cả" : "Chọn tất cả";
         confirm.disabled = !checked.size;
-        removeAll.disabled = !rows.size && !checked.size;
+        removeAll.hidden = !rows.size && !checked.size;
         confirmMode.disabled = !edits[mode] && !checked.size;
         if (focusIndex !== undefined) choiceList.querySelector(`[value="${focusIndex}"]`)?.focus();
       }
@@ -261,7 +260,7 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
       }
       function drawRows() {
         const matches = matchingRows();
-        removeMatches.disabled = !searchRows.value.trim() || !matches.length;
+        removeMatches.hidden = !searchRows.value.trim() || !matches.length;
         list.innerHTML = matches.sort(([, a], [, b]) => compareAssignments(a, b))
           .map(([key, ids]) => `<li><span>${esc(label(ids))}
             ${availableKeys.has(key) ? "" : '<small class="muted"> · Không còn khả dụng</small>'}</span>
@@ -335,7 +334,7 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
       };
       searchRows.oninput = drawRows;
       removeMatches.onclick = () => {
-        if (removeMatches.disabled) return;
+        if (removeMatches.hidden) return;
         for (const [key] of matchingRows()) rows.delete(key);
         stageRows();
       };

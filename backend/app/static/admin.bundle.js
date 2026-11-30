@@ -17,6 +17,7 @@ const gridWrap = (0, helpers_js_v_refactor_1.byId)("gridWrap");
 const tableSelect = (0, helpers_js_v_refactor_1.byId)("tableSelect");
 const saveButton = (0, helpers_js_v_refactor_1.byId)("saveData");
 const clearConstraint = (0, helpers_js_v_refactor_1.byId)("clearConstraint");
+const clearTable = (0, helpers_js_v_refactor_1.byId)("clearTable");
 const minimumOption = "minimum_periods_per_teacher";
 const dailyOption = "minimum_periods_per_teacher_per_day";
 const loadSettings = (0, helpers_js_v_refactor_1.byId)("loadSettings");
@@ -61,6 +62,10 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
         if (!response.ok)
             throw new Error(result.detail || "Không tải được dữ liệu.");
         dataSet = result.tables;
+        const destructiveActions = (0, helpers_js_v_refactor_1.byId)("destructiveActions");
+        destructiveActions.hidden = !result.has_clearable_data;
+        if (destructiveActions.hidden)
+            destructiveActions.open = false;
         tableColumns = result.columns;
         if (discardDrafts) {
             (0, lesson_blocks_js_v_all_class_targets_1.discardBlockDrafts)();
@@ -170,6 +175,13 @@ async function saveTeachingLimits() {
             saveButton.disabled = false;
     }
 }
+function updateClearTable() {
+    const hasData = dataSet[activeTable]?.some((row) => Object.values(row).some((value) => String(value ?? "").trim() !== ""))
+        || [...gridWrap.querySelectorAll("[data-semester-date]")].some((input) => input.value.trim());
+    if (!hasData)
+        clearTable.blur();
+    clearTable.hidden = !hasData;
+}
 function renderGrid() {
     const statusText = (0, helpers_js_v_refactor_1.byId)("status").textContent;
     if (statusText === reloadMessage
@@ -185,10 +197,12 @@ function renderGrid() {
     loadSettings.hidden = !isLoadSetting;
     clearConstraint.blur();
     clearConstraint.hidden = true;
+    clearConstraint.disabled = false;
     clearConstraint.onclick = null;
     saveButton.onclick = isLoadSetting ? saveTeachingLimits : isCustomSetting ? null : saveGridData;
     saveButton.disabled = isCustomSetting || (isLoadSetting && loadControls[0].disabled);
-    (0, helpers_js_v_refactor_1.byId)("clearTable").hidden = isLoadSetting || isCustomSetting || ["GV_Ban", "Lop_Ban"].includes(activeTable);
+    clearTable.blur();
+    clearTable.hidden = true;
     (0, helpers_js_v_refactor_1.byId)("gridWrap").hidden = isLoadSetting;
     (0, helpers_js_v_refactor_1.byId)("issues").hidden = isLoadSetting || isCustomSetting;
     if (isLoadSetting) {
@@ -212,13 +226,13 @@ function renderGrid() {
         (0, lesson_blocks_js_v_all_class_targets_1.renderLessonBlocks)(gridWrap, saveButton, clearConstraint, showSaveSuccess);
     }
     else if (activeTable === "GV_Mon") {
-        (0, teacher_subjects_js_v_delete_layout_1.renderTeacherSubjects)(gridWrap, dataSet);
+        (0, teacher_subjects_js_v_delete_layout_1.renderTeacherSubjects)(gridWrap, dataSet, updateClearTable);
     }
     else if (activeTable === "NhuCau") {
-        (0, demand_matrix_js_v_copy_demand_1.renderDemandMatrix)(gridWrap, dataSet);
+        (0, demand_matrix_js_v_copy_demand_1.renderDemandMatrix)(gridWrap, dataSet, updateClearTable);
     }
     else if (activeTable === "KhungGio") {
-        (0, time_slots_js_1.renderTimeSlots)(gridWrap, dataSet);
+        (0, time_slots_js_1.renderTimeSlots)(gridWrap, dataSet, updateClearTable);
     }
     else if (activeTable === "GV_Ban") {
         (0, teacher_busy_js_v_clear_toolbar_1.renderTeacherBusy)(gridWrap, dataSet, busyTeacher, (teacherId) => { busyTeacher = teacherId; }, clearConstraint);
@@ -227,8 +241,10 @@ function renderGrid() {
         (0, class_busy_js_v_all_class_targets_1.renderClassBusy)(gridWrap, dataSet, busyClass, (classId) => { busyClass = classId; }, clearConstraint);
     }
     else {
-        (0, table_grid_js_v_delete_layout_1.renderTableGrid)(gridWrap, activeTable, tableColumns, dataSet[activeTable] || []);
+        (0, table_grid_js_v_delete_layout_1.renderTableGrid)(gridWrap, activeTable, tableColumns, dataSet[activeTable] || [], updateClearTable);
     }
+    if (!isCustomSetting && !["GV_Ban", "Lop_Ban"].includes(activeTable))
+        updateClearTable();
 }
 function adminWritePending() {
     return Boolean(objectiveForm.getAttribute("aria-busy") === "true"
@@ -351,8 +367,8 @@ function addBlankRow() {
         button.disabled = toolbar.inert = gridWrap.inert = loadSettings.inert = false;
     }
 });
-(0, helpers_js_v_refactor_1.byId)("clearTable").addEventListener("click", (event) => {
-    if (!dataSet[activeTable]?.length || !(0, table_grid_js_v_delete_layout_1.confirmDelete)(event.currentTarget))
+clearTable.addEventListener("click", (event) => {
+    if (clearTable.hidden || !(0, table_grid_js_v_delete_layout_1.confirmDelete)(event.currentTarget))
         return;
     event.currentTarget.blur();
     dataSet[activeTable] = [];
@@ -590,7 +606,7 @@ function readGridValue(input, previousValue) {
     const year = previousYear?.endsWith(shortYear) ? previousYear : "20" + shortYear;
     return year + "-" + month + "-" + day;
 }
-function renderTableGrid(wrap, table, tableColumns, rows) {
+function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
     const cols = visibleColumns(table, tableColumns);
     let html = '<table class="edit-grid"><thead><tr>';
     for (const col of cols)
@@ -637,6 +653,7 @@ function renderTableGrid(wrap, table, tableColumns, rows) {
         calendar.addEventListener("change", () => {
             row[column] = calendar.value;
             input.value = displaySemesterDate(calendar.value);
+            onChange();
         });
     });
     wrap.querySelectorAll("input[data-row]").forEach((input) => {
@@ -645,6 +662,7 @@ function renderTableGrid(wrap, table, tableColumns, rows) {
             const column = input.dataset.column;
             if (!input.hasAttribute("data-semester-date"))
                 rows[row][column] = input.value;
+            onChange();
         });
     });
     wrap.querySelectorAll("[data-delete-row]").forEach((button) => {
@@ -653,7 +671,8 @@ function renderTableGrid(wrap, table, tableColumns, rows) {
                 return;
             captureVisibleInputs(wrap, rows);
             rows.splice(Number(button.dataset.deleteRow), 1);
-            renderTableGrid(wrap, table, tableColumns, rows);
+            renderTableGrid(wrap, table, tableColumns, rows, onChange);
+            onChange();
         });
     });
 }
@@ -704,7 +723,7 @@ function pruneTeacherSubjects(tables) {
     const subjectIds = new Set((tables.Mon || []).map((s) => String(s.mon_id || "").trim()).filter(Boolean));
     tables.GV_Mon = (tables.GV_Mon || []).filter((r) => teacherIds.has(r.giao_vien_id) && subjectIds.has(r.mon_id));
 }
-function renderTeacherSubjects(wrap, tables) {
+function renderTeacherSubjects(wrap, tables, onChange) {
     pruneTeacherSubjects(tables);
     const hasId = (value) => String(value || "").trim() !== "";
     const teachers = (tables.GiaoVien || []).filter((t) => hasId(t.giao_vien_id));
@@ -740,13 +759,14 @@ function renderTeacherSubjects(wrap, tables) {
     if (!teachers.length)
         html += '<p class="muted empty-grid">Chưa có giáo viên nào. Hãy thêm và lưu ở bảng Giáo viên trước.</p>';
     wrap.innerHTML = html;
+    onChange();
     wrap.onclick = (event) => {
         const remove = event.target.closest("[data-remove-subject]");
         if (remove) {
             if (!(0, table_grid_js_v_delete_layout_1.confirmDelete)(remove))
                 return;
             tables.GV_Mon = tables.GV_Mon.filter((r) => !(r.giao_vien_id === remove.dataset.removeSubject && r.mon_id === remove.dataset.subject));
-            renderTeacherSubjects(wrap, tables);
+            renderTeacherSubjects(wrap, tables, onChange);
             return;
         }
         const add = event.target.closest("[data-add-for]");
@@ -766,7 +786,7 @@ function renderTeacherSubjects(wrap, tables) {
         if (!picker || !picker.value)
             return;
         tables.GV_Mon.push({ giao_vien_id: picker.dataset.teacher, mon_id: picker.value });
-        renderTeacherSubjects(wrap, tables);
+        renderTeacherSubjects(wrap, tables, onChange);
     };
 }
 }],
@@ -926,7 +946,7 @@ function pruneDemand(tables) {
     const subjectIds = ids("Mon", "mon_id");
     tables.NhuCau = (tables.NhuCau || []).filter((r) => classIds.has(r.lop_id) && subjectIds.has(r.mon_id));
 }
-function renderDemandMatrix(wrap, tables) {
+function renderDemandMatrix(wrap, tables, onChange) {
     pruneDemand(tables);
     const hasId = (value) => String(value || "").trim() !== "";
     const classes = (tables.Lop || []).filter((c) => hasId(c.lop_id)).sort((a, b) => (Number(a.khoi) - Number(b.khoi)) || String(a.ten_lop).localeCompare(String(b.ten_lop), "vi", { numeric: true }));
@@ -982,6 +1002,7 @@ function renderDemandMatrix(wrap, tables) {
         const total = wrap.querySelector('[data-total-for="' + CSS.escape(classId) + '"]');
         if (total)
             total.textContent = classTotal(classId);
+        onChange();
     };
     wrap.onkeydown = (event) => {
         if (event.key !== "Enter" || event.isComposing)
@@ -1023,7 +1044,7 @@ function showPopup(popup, x, y) {
     popup.style.left = left + "px";
     popup.style.top = top + "px";
 }
-function renderTimeSlots(wrap, tables) {
+function renderTimeSlots(wrap, tables, onChange) {
     let uid = 0;
     let blocks = (tables.KhungGio || []).filter((row) => String(row.thu || "").trim())
         .map((row) => (0, time_slot_data_js_1.blockFromRow)(row, ++uid));
@@ -1034,6 +1055,7 @@ function renderTimeSlots(wrap, tables) {
     const dayOptions = (value) => days.map((day) => `<option${day === value ? " selected" : ""}>${(0, helpers_js_1.escapeHtml)(day)}</option>`).join("");
     function commit(notice = "") {
         tables.KhungGio = (0, time_slot_data_js_1.toRows)(blocks, days);
+        onChange();
         message = notice;
         draw();
     }
@@ -1648,11 +1670,10 @@ const table_grid_js_v_delete_layout_1 = require("./table-grid.js?v=delete-layout
 function bindBusyClear(wrap, { tables, table, idField, picker, onClear, all, allLabel }) {
     const current = wrap.querySelector("[data-clear-busy-current]");
     all.textContent = allLabel;
-    all.hidden = false;
     function update() {
         const rows = tables[table] ?? [];
-        current.disabled = !rows.some((row) => row[idField] === picker.value);
-        all.disabled = !rows.length;
+        current.hidden = !rows.some((row) => row[idField] === picker.value);
+        all.hidden = !rows.length;
     }
     for (const button of [current, all]) {
         button.onclick = () => {
@@ -1965,7 +1986,7 @@ async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) 
       <label for="blockScope"></label>
       <select id="blockScope"></select>
       <button type="button" class="secondary" data-copy-scope>Sao chép cấu hình lớp</button>
-      <button type="button" class="danger" data-clear-scope></button>
+      <button type="button" class="danger" data-clear-scope hidden></button>
     </div>
     <div class="block-workspace">
       <div class="block-overview"></div>
@@ -1988,7 +2009,6 @@ async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) 
         message.textContent = text;
     }
     const undo = panel.querySelector("[data-cancel-split]");
-    clearScope.hidden = false;
     const state = editorState();
     let view = state.view;
     let rows = [];
@@ -2104,7 +2124,7 @@ async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) 
         const label = panel.querySelector('label[for="blockScope"]');
         label.hidden = scope.hidden = overview.hidden = inMatrix;
         matrix.element.hidden = !inMatrix;
-        copyScope.hidden = clearCurrent.hidden = inMatrix;
+        copyScope.hidden = inMatrix;
         copyScope.textContent = byClass ? "Sao chép cấu hình lớp" : "Sao chép cấu hình môn";
         clearCurrent.blur();
         clearCurrent.textContent = byClass ? "Xóa cách chia theo lớp hiện tại" : "Xóa cách chia theo môn hiện tại";
@@ -2144,8 +2164,8 @@ async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) 
         return scopeRows.filter((row) => row.sizes.length || (activeRows.has(row) && row.cardSizes?.length));
     }
     function updateClearScope() {
-        clearScope.disabled = !rowsToClear([...pairs.values()]).length;
-        clearCurrent.disabled = !rowsToClear(rows).length;
+        clearScope.hidden = !rowsToClear([...pairs.values()]).length;
+        clearCurrent.hidden = view === "matrix" || !rowsToClear(rows).length;
         copyScope.disabled = (view === "class" ? data.classes : data.subjects).length < 2
             || (view === "subject" && !rows.some((row) => row.sizes.length && validSplit(row)));
     }
@@ -3008,7 +3028,7 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
     <div class="row">
       <label>${title} <select data-entity disabled></select></label>
       <button type="button" class="secondary" data-copy-busy disabled>Sao chép cấu hình ${noun}</button>
-      <button type="button" class="danger" data-clear-owner disabled>Xóa ràng buộc của ${noun} hiện tại</button>
+      <button type="button" class="danger" data-clear-owner hidden>Xóa ràng buộc của ${noun} hiện tại</button>
     </div>
     <div class="pin-grid" data-week></div>
     <div data-selection></div>
@@ -3037,8 +3057,6 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
     const sameRows = (a, b) => keyOf(a.map(keyOf).sort()) === keyOf(b.map(keyOf).sort());
     const replaceSlot = (rows, owner, id, replacement) => rows.filter((row) => row[ownerIndex] !== owner || row[1] !== id).concat(replacement);
     clearAll.textContent = `Xóa ràng buộc của tất cả các ${noun}`;
-    clearAll.hidden = false;
-    clearAll.disabled = true;
     function show(message, style = "") {
         status.className = "status " + style;
         status.hidden = !message;
@@ -3080,9 +3098,10 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
         if (!panel.isConnected)
             return;
         saveAll.disabled = busy || state.pending.size > 0;
-        clearAll.disabled = busy || (!state.rows.length && !state.pending.size);
-        clearOwner.disabled = busy || (!rowsFor(state.rows, entity.value).length
-            && ![...state.pending.keys()].some((key) => JSON.parse(key)[0] === entity.value));
+        clearAll.hidden = !state.rows.length && !state.pending.size;
+        clearOwner.hidden = !rowsFor(state.rows, entity.value).length
+            && ![...state.pending.keys()].some((key) => JSON.parse(key)[0] === entity.value);
+        clearAll.disabled = busy;
     }
     function drawSelection() {
         const selected = checkedSlots();
@@ -3199,7 +3218,7 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
                 selectAll.setAttribute("aria-pressed", String(allSelected));
                 selectAll.textContent = allSelected ? "Bỏ chọn tất cả" : "Chọn tất cả";
                 confirm.disabled = !checked.size;
-                removeAll.disabled = !rows.size && !checked.size;
+                removeAll.hidden = !rows.size && !checked.size;
                 confirmMode.disabled = !edits[mode] && !checked.size;
                 if (focusIndex !== undefined)
                     choiceList.querySelector(`[value="${focusIndex}"]`)?.focus();
@@ -3214,7 +3233,7 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
             }
             function drawRows() {
                 const matches = matchingRows();
-                removeMatches.disabled = !searchRows.value.trim() || !matches.length;
+                removeMatches.hidden = !searchRows.value.trim() || !matches.length;
                 list.innerHTML = matches.sort(([, a], [, b]) => compareAssignments(a, b))
                     .map(([key, ids]) => `<li><span>${(0, helpers_js_v_refactor_1.escapeHtml)(label(ids))}
             ${availableKeys.has(key) ? "" : '<small class="muted"> · Không còn khả dụng</small>'}</span>
@@ -3300,7 +3319,7 @@ async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showS
             };
             searchRows.oninput = drawRows;
             removeMatches.onclick = () => {
-                if (removeMatches.disabled)
+                if (removeMatches.hidden)
                     return;
                 for (const [key] of matchingRows())
                     rows.delete(key);

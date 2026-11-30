@@ -91,7 +91,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       <label for="blockScope"></label>
       <select id="blockScope"></select>
       <button type="button" class="secondary" data-copy-scope>Sao chép cấu hình lớp</button>
-      <button type="button" class="danger" data-clear-scope></button>
+      <button type="button" class="danger" data-clear-scope hidden></button>
     </div>
     <div class="block-workspace">
       <div class="block-overview"></div>
@@ -115,7 +115,6 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     message.textContent = text;
   }
   const undo = panel.querySelector("[data-cancel-split]");
-  clearScope.hidden = false;
   const state = editorState();
   let view = state.view;
   let rows = [];
@@ -227,7 +226,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     const label = panel.querySelector('label[for="blockScope"]');
     label.hidden = scope.hidden = overview.hidden = inMatrix;
     matrix.element.hidden = !inMatrix;
-    copyScope.hidden = clearCurrent.hidden = inMatrix;
+    copyScope.hidden = inMatrix;
     copyScope.textContent = byClass ? "Sao chép cấu hình lớp" : "Sao chép cấu hình môn";
     clearCurrent.blur();
     clearCurrent.textContent = byClass ? "Xóa cách chia theo lớp hiện tại" : "Xóa cách chia theo môn hiện tại";
@@ -271,8 +270,8 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   }
 
   function updateClearScope() {
-    clearScope.disabled = !rowsToClear([...pairs.values()]).length;
-    clearCurrent.disabled = !rowsToClear(rows).length;
+    clearScope.hidden = !rowsToClear([...pairs.values()]).length;
+    clearCurrent.hidden = view === "matrix" || !rowsToClear(rows).length;
     copyScope.disabled = (view === "class" ? data.classes : data.subjects).length < 2
       || (view === "subject" && !rows.some((row) => row.sizes.length && validSplit(row)));
   }
