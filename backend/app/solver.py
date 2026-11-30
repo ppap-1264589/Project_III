@@ -287,50 +287,53 @@ class _ModelBuilder:
         place[g, k, s] = 1 nếu giáo viên g dạy một cụm dài s bắt đầu ở khung k.
           - Với mỗi độ dài s: Σ place[·, ·, s] = số cụm dài s.
           - "different_sessions"/"different_days": mỗi buổi/ngày có tối đa một cụm.
-          - same_teacher: chỉ một giáo viên được chọn cho mọi cụm.
+          - Các cụm đã nhóm dùng chung giáo viên, mỗi nhóm dùng một người khác nhau.
           - Hai cụm không được nằm sát nhau (nếu không chúng thành một cụm dài hơn).
         """
         class_id, subject_id = pair
         model = self.model
-        required_counts = Counter(rule.sizes)
-        placements_by_size = defaultdict(list)
+        group_of = {index: group for group, indices in enumerate(rule.groups) for index in indices}
+        required_counts = Counter((size, group_of.get(index)) for index, size in enumerate(rule.sizes))
+        placements_by_kind = defaultdict(list)
         placements_by_group = defaultdict(list)   # buổi hoặc ngày -> các biến place
         starts_at = defaultdict(list)              # khung -> các cụm bắt đầu ở khung đó
         covers_slot = defaultdict(list)            # khung -> các cụm phủ khung đó
         teachers = self.data.teachers_of_subject[subject_id]
         blocked = self.data.blocked_slots_of_class[class_id]
 
-        chosen_teacher = {}
-        if rule.same_teacher:
-            chosen_teacher = {
-                teacher_id: model.NewBoolVar(f"block_teacher_{class_id}_{subject_id}_{teacher_id}")
-                for teacher_id in teachers
-            }
-            model.AddExactlyOne(chosen_teacher.values())
+        chosen_teacher = {
+            (group, teacher_id): model.NewBoolVar(f"block_teacher_{class_id}_{subject_id}_{group}_{teacher_id}")
+            for group in range(len(rule.groups)) for teacher_id in teachers
+        }
+        for group in range(len(rule.groups)):
+            model.AddAtMostOne(chosen_teacher[group, teacher_id] for teacher_id in teachers)
+        if len(rule.groups) > 1:
+            for teacher_id in teachers:
+                model.AddAtMostOne(chosen_teacher[group, teacher_id] for group in range(len(rule.groups)))
 
         for teacher_id in teachers:
             available = {slot["id"] for slot in self.data.free_slots_of_teacher[teacher_id]} - blocked
             for session in self.sessions:
                 session_key = _session_key(session[0])
-                group = session_key[0] if rule.distribution == "different_days" else session_key
-                for size in required_counts:
+                time_group = session_key[0] if rule.distribution == "different_days" else session_key
+                for size, teacher_group in required_counts:
                     for window in _consecutive_windows(session, size, available):
                         if not all(self._permits_lesson(class_id, subject_id, teacher_id, s["id"]) for s in window):
                             continue
                         first = window[0]
-                        placed = model.NewBoolVar(f"block_{class_id}_{subject_id}_{teacher_id}_{first['id']}_{size}")
-                        placements_by_size[size].append(placed)
-                        placements_by_group[group].append(placed)
+                        placed = model.NewBoolVar(f"block_{class_id}_{subject_id}_{teacher_id}_{first['id']}_{size}_{teacher_group}")
+                        placements_by_kind[size, teacher_group].append(placed)
+                        placements_by_group[time_group].append(placed)
                         self.periods_of_teacher[teacher_id].append(size * placed)
-                        if rule.same_teacher:
-                            model.AddImplication(placed, chosen_teacher[teacher_id])
+                        if teacher_group is not None:
+                            model.AddImplication(placed, chosen_teacher[teacher_group, teacher_id])
                         starts_at[first["id"]].append(placed)
                         for slot in window:
                             covers_slot[slot["id"]].append(placed)
                             self._add_lesson(placed, class_id, subject_id, teacher_id, slot)
 
-        for size, count in required_counts.items():
-            self._require(model.Add(sum(placements_by_size[size]) == count), ("demand", pair))
+        for kind, count in required_counts.items():
+            self._require(model.Add(sum(placements_by_kind[kind]) == count), ("demand", pair))
         if rule.distribution != "same_session":
             for placements in placements_by_group.values():
                 model.AddAtMostOne(placements)

@@ -16,13 +16,15 @@ Distribution = Literal["same_session", "different_sessions", "different_days"]
 
 def rule_data(rule):
     return {"class_id": rule.class_id, "subject_id": rule.subject_id, "sizes": rule.sizes,
-            "distribution": rule.distribution, "same_teacher": rule.same_teacher}
+            "distribution": rule.distribution, "same_teacher": rule.same_teacher,
+            "teacher_groups": rule.assigned_teacher_groups}
 
 
 class BlockChoice(BaseModel):
     class_id: str
     sizes: list[PositiveSize] = Field(max_length=40)
     same_teacher: bool = False
+    teacher_groups: list[list[Annotated[int, Field(strict=True, ge=0)]]] | None = None
     distribution: Distribution | None = None
 
 
@@ -48,12 +50,23 @@ class DistributionUpdate(BaseModel):
 def _rule_values(choice):
     """Giá trị cần ghi cho một cách chia cụm hợp lệ.
 
-    Cụm sắp từ dài đến ngắn. Chỉ có một cụm thì không cần "cùng giáo viên" và luôn là "same_session".
+    Cụm sắp từ dài đến ngắn, chỉ số trong nhóm được chuyển theo thứ tự mới.
     Không gửi distribution thì giữ phân bố đang lưu (dòng mới mặc định "same_session").
     """
-    sizes = sorted(choice.sizes, reverse=True)
-    values = {"sizes": sizes, "same_teacher": len(sizes) > 1 and choice.same_teacher}
+    order = sorted(range(len(choice.sizes)), key=choice.sizes.__getitem__, reverse=True)
+    sizes = [choice.sizes[index] for index in order]
+    groups = choice.teacher_groups
+    if groups is None:
+        groups = [order] if len(order) > 1 and choice.same_teacher else []
+    members = [index for group in groups for index in group]
+    if len(set(members)) != len(members) or any(index >= len(order) for index in members):
+        raise HTTPException(422, "Mỗi cụm phải hợp lệ và chỉ được nằm trong một nhóm giáo viên.")
+    new_index = {old: new for new, old in enumerate(order)}
+    groups = [sorted(new_index[index] for index in group) for group in groups if group]
+    values = {"sizes": sizes, "teacher_groups": groups,
+              "same_teacher": len(sizes) > 1 and len(groups) == 1 and len(groups[0]) == len(sizes)}
     if len(sizes) == 1:
+        values["teacher_groups"] = []
         values["distribution"] = "same_session"
     elif choice.distribution is not None:
         values["distribution"] = choice.distribution
@@ -101,6 +114,7 @@ def save_block_rules(payload: BlockUpdate | BlockBatchUpdate) -> dict:
             if school_class is None:
                 raise HTTPException(422, "Lớp không còn tồn tại. Hãy tải lại trang.")
             key = (choice.class_id, choice.subject_id)
+            values = _rule_values(choice)
             if not choice.sizes:
                 rule = session.get(models.LessonBlockRule, key)
                 if rule is not None:
@@ -110,7 +124,6 @@ def save_block_rules(payload: BlockUpdate | BlockBatchUpdate) -> dict:
             if demand is None or sum(choice.sizes) != demand.periods_per_week:
                 raise HTTPException(422, f"Tổng số tiết trong các cụm của lớp {school_class.name} "
                                     "phải bằng nhu cầu tiết học đã lưu. Hãy tải lại nếu nhu cầu vừa thay đổi.")
-            values = _rule_values(choice)
             statement = insert(models.LessonBlockRule).values(
                 class_id=choice.class_id, subject_id=choice.subject_id,
                 **({"distribution": "same_session"} | values),
