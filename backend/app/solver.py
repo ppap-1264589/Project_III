@@ -51,7 +51,7 @@ Ràng buộc bổ sung (tùy cấu hình)
 
 Chế độ chẩn đoán
 ----------------
-  Khi vô nghiệm, mô hình được dựng lại và mỗi nhóm yêu cầu (một cặp lớp–môn, một ô ghim,
+  Khi vô nghiệm, mô hình được dựng lại và mỗi nhóm yêu cầu (một cặp lớp–môn,
   giới hạn của một giáo viên...) được gắn với một literal giả định (assumption).
   CP-SAT trả về tập giả định đủ gây vô nghiệm, dùng để giải thích cho người dùng.
 """
@@ -174,15 +174,14 @@ class _ModelBuilder:
     assumptions: None khi giải bình thường. Khi chẩn đoán, truyền vào một dict rỗng;
     mỗi nhóm yêu cầu sẽ được gắn với một literal giả định và ghi vào dict này
     dưới dạng {nhóm: literal}. Nhóm là tuple, ví dụ ("demand", (lớp, môn)),
-    ("pin", (lớp, khung)), ("weekly_min", giáo viên), ("daily", giáo viên, tên thứ).
+    ("weekly_min", giáo viên), ("daily", giáo viên, tên thứ).
     """
 
-    def __init__(self, data, limits, block_rules, fixed_lessons, assumptions=None, lesson_options=()):
+    def __init__(self, data, limits, block_rules, assumptions=None, lesson_options=()):
         self.model = cp_model.CpModel()
         self.data = data
         self.limits = limits
         self.block_rules = block_rules
-        self.fixed_lessons = fixed_lessons
         self.assumptions = assumptions
         self.allowed = defaultdict(set)
         self.forbidden = set()
@@ -199,7 +198,6 @@ class _ModelBuilder:
         self.lessons_of_class_slot = defaultdict(list)    # (lớp, khung)       -> các biến teach
         self.lessons_of_teacher_slot = defaultdict(list)  # (giáo viên, khung) -> các biến teach
         self.periods_of_teacher = defaultdict(list)       # giáo viên -> biểu thức số tiết được giao
-        self.pin_matches = defaultdict(list)               # (lớp, khung) ghim -> biến teach khớp ghim
 
     def build(self):
         for (class_id, subject_id), periods in sorted(self.data.demands.items()):
@@ -209,7 +207,6 @@ class _ModelBuilder:
             else:
                 self._add_single_lessons(pair, periods)
 
-        self._add_pins()
         self._add_no_double_booking()
         self._add_weekly_limits()
         if self.limits.min_day > 1 or self.limits.max_day is not None:
@@ -233,10 +230,6 @@ class _ModelBuilder:
         self.lessons.append(Lesson(var, class_id, subject_id, teacher_id, slot))
         key = (class_id, slot["id"])
         self.lessons_of_class_slot[key].append(var)
-        if key in self.fixed_lessons:
-            subject, teacher = self.fixed_lessons[key]
-            if subject in (None, subject_id) and teacher in (None, teacher_id):
-                self.pin_matches[key].append(var)
         self.lessons_of_teacher_slot[(teacher_id, slot["id"])].append(var)
 
     # ---- (1), (2): xếp từng tiết lẻ ----
@@ -344,11 +337,7 @@ class _ModelBuilder:
                 if current["period"] == previous["period"] + 1:
                     model.AddAtMostOne(covers_slot[previous["id"]] + starts_at[current["id"]])
 
-    # ---- ô ghim, (3), (4) ----
-
-    def _add_pins(self):
-        for key in self.fixed_lessons:
-            self._require(self.model.Add(sum(self.pin_matches[key]) == 1), ("pin", key))
+    # ---- (3), (4) ----
 
     def _add_no_double_booking(self):
         for same_class_slot in self.lessons_of_class_slot.values():
@@ -444,11 +433,11 @@ class _ModelBuilder:
         return sum(deviations), upper_bound
 
 
-def _find_conflict(data, limits, block_rules, fixed_lessons, time_limit, lesson_options=()):
+def _find_conflict(data, limits, block_rules, time_limit, lesson_options=()):
     """Tìm một nhóm yêu cầu đủ gây vô nghiệm với giờ rảnh và chuyên môn hiện tại."""
     deadline = monotonic() + min(5.0, time_limit)
     assumptions = {}
-    model, _ = _ModelBuilder(data, limits, block_rules, fixed_lessons, assumptions, lesson_options).build()
+    model, _ = _ModelBuilder(data, limits, block_rules, assumptions, lesson_options).build()
     remaining = deadline - monotonic()
     if remaining <= 0:
         return []
@@ -557,11 +546,6 @@ def _improve_schedule(builder, solver, gaps, gap_count, deadline, workers, balan
 # Hàm chính
 # ---------------------------------------------------------------------------
 
-def check_fixed_lessons(**inputs):
-    """Chỉ kiểm tra có lịch thỏa các ô ghim hay không (không tối ưu, giới hạn thời gian ngắn)."""
-    return solve_timetable(**inputs, time_limit=3.0, workers=4, check_only=True)
-
-
 def solve_timetable(
     *,
     demands,          # {(class_id, subject_id): số tiết/tuần}               (NhuCau)
@@ -577,25 +561,21 @@ def solve_timetable(
     block_rules=None,  # {(class_id, subject_id): (sizes, distribution, same_teacher)}
     min_daily_periods=0,
     max_daily_periods=None,
-    fixed_lessons=None,  # {(class_id, slot_id): (subject_id | None, teacher_id | None)}
     lesson_options=(),
-    check_only=False,  # True: chỉ kiểm tra có lời giải, không tối ưu và không trả lịch
     objective_mode=1,  # 0: tìm lịch hợp lệ, 1: giảm tiết trống, 2: thêm cân bằng môn
 ):
     deadline = monotonic() + time_limit
     block_rules = {pair: BlockRule(*rule) for pair, rule in (block_rules or {}).items()}
-    fixed_lessons = fixed_lessons or {}
     demands = {key: periods for key, periods in demands.items() if periods > 0}
     data = _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names)
     names = Names(teacher_names, class_names, subject_names)
     limits = Limits(min_periods, max_periods, min_daily_periods, max_daily_periods)
 
-    failure = (diagnostics.check_pins(data, fixed_lessons, names, block_rules)
-               or diagnostics.check_input(data, block_rules, limits, names))
+    failure = diagnostics.check_input(data, block_rules, limits, names)
     if failure:
         return failure
 
-    builder = _ModelBuilder(data, limits, block_rules, fixed_lessons, lesson_options=lesson_options)
+    builder = _ModelBuilder(data, limits, block_rules, lesson_options=lesson_options)
     model, lessons = builder.build()
     remaining = deadline - monotonic()
     if remaining <= 0:
@@ -607,16 +587,13 @@ def solve_timetable(
 
     if status == cp_model.INFEASIBLE:
         remaining = deadline - monotonic()
-        diagnostic_limit = min(0.5, remaining) if check_only else remaining
-        conflict = (_find_conflict(data, limits, block_rules, fixed_lessons, diagnostic_limit, lesson_options)
-                    if diagnostic_limit > 0 else [])
-        return diagnostics.infeasible_result(conflict, data, block_rules, limits, names, fixed_lessons)
+        conflict = (_find_conflict(data, limits, block_rules, remaining, lesson_options)
+                    if remaining > 0 else [])
+        return diagnostics.infeasible_result(conflict, data, block_rules, limits, names)
     if status == cp_model.MODEL_INVALID:
         return diagnostics.model_error()
     if status == cp_model.UNKNOWN:
         return diagnostics.timeout_result(time_limit)
-    if check_only:
-        return {"status": "feasible", "diagnostics": []}
 
     schedule = _read_schedule(solver, lessons, names)
     gaps = _find_teacher_gaps(schedule, data)

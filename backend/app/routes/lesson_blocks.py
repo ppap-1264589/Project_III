@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.sqlite import insert
 
 from .. import models
@@ -39,12 +39,6 @@ class ScopedBlockChoice(BlockChoice):
 
 class BlockBatchUpdate(BaseModel):
     rules: list[ScopedBlockChoice] = Field(min_length=1)
-
-
-class DistributionUpdate(BaseModel):
-    class_id: str
-    subject_id: str
-    distribution: Distribution
 
 
 def _rule_values(choice):
@@ -88,15 +82,6 @@ def read_block_editor() -> dict:
         }
 
 
-@router.delete("")
-def delete_block_rules(scope: Literal["class", "subject"], scope_id: Annotated[str, Field(min_length=1)]) -> dict:
-    model = models.LessonBlockRule
-    column = model.class_id if scope == "class" else model.subject_id
-    with SessionLocal.begin() as session:
-        session.execute(delete(model).where(column == scope_id))
-    return {"saved": True}
-
-
 @router.put("")
 def save_block_rules(payload: BlockUpdate | BlockBatchUpdate) -> dict:
     choices = payload.rules if isinstance(payload, BlockBatchUpdate) else [
@@ -133,16 +118,3 @@ def save_block_rules(payload: BlockUpdate | BlockBatchUpdate) -> dict:
             ).returning(models.LessonBlockRule)).one()
             saved_rules.append(rule_data(saved))
     return {"saved": True, "rules": saved_rules}
-
-
-@router.put("/distribution")
-def save_distribution(payload: DistributionUpdate) -> dict:
-    with SessionLocal.begin() as session:
-        session.execute(text("BEGIN IMMEDIATE"))
-        key = (payload.class_id, payload.subject_id)
-        rule = session.get(models.LessonBlockRule, key)
-        demand = session.get(models.ClassSubjectDemand, key)
-        if rule is None or len(rule.sizes) < 2 or demand is None or sum(rule.sizes) != demand.periods_per_week:
-            raise HTTPException(422, "Hãy lưu cách chia hợp lệ có ít nhất hai cụm trước khi đổi phân bố.")
-        rule.distribution = payload.distribution
-        return {"saved": True, "rule": rule_data(rule)}

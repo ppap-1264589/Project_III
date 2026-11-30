@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -13,7 +14,25 @@ from .routes import data, excel, lesson_blocks, lesson_options, timetable
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="Project 3 Timetable", description="Nhập dữ liệu và xếp thời khóa biểu THCS.", version="0.3.0")
+def initialize_database() -> None:
+    Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        connection.execute(text("BEGIN IMMEDIATE"))
+        columns = connection.execute(text("PRAGMA table_info(lesson_block_rules)"))
+        if "teacher_groups" not in {column[1] for column in columns}:
+            connection.execute(text("ALTER TABLE lesson_block_rules ADD COLUMN teacher_groups JSON"))
+    with SessionLocal.begin() as session:
+        if session.get(models.AppSetting, MINIMUM_KEY) is None:
+            session.add(models.AppSetting(key=MINIMUM_KEY, value=str(DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK)))
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    initialize_database()
+    yield
+
+
+app = FastAPI(title="Project 3 Timetable", description="Nhập dữ liệu và xếp thời khóa biểu THCS.", version="0.3.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.include_router(data.router)
 app.include_router(excel.router)
@@ -42,19 +61,6 @@ for url, filename in PAGES.items():
 @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
 def favicon() -> FileResponse:
     return FileResponse(STATIC_DIR / "favicon.ico", media_type="image/x-icon")
-
-
-@app.on_event("startup")
-def initialize_database() -> None:
-    Base.metadata.create_all(bind=engine)
-    with engine.begin() as connection:
-        connection.execute(text("BEGIN IMMEDIATE"))
-        columns = connection.execute(text("PRAGMA table_info(lesson_block_rules)"))
-        if "teacher_groups" not in {column[1] for column in columns}:
-            connection.execute(text("ALTER TABLE lesson_block_rules ADD COLUMN teacher_groups JSON"))
-    with SessionLocal.begin() as session:
-        if session.get(models.AppSetting, MINIMUM_KEY) is None:
-            session.add(models.AppSetting(key=MINIMUM_KEY, value=str(DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK)))
 
 
 @app.get("/health")

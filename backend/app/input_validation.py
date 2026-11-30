@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 import datetime as dt
 from typing import Any, Iterator
 
+from .helpers import weekday_index
 from .input_schema import HEADER_ROW
 
 LESSON = "Tiết học"
@@ -97,7 +98,8 @@ def _json_value(value: Any) -> Any:
 
 def _numbered(rows: list[dict]) -> Iterator[tuple[int, dict]]:
     """(số dòng trong Excel, dòng); dữ liệu bắt đầu ngay dưới hàng tiêu đề."""
-    return enumerate(rows, start=HEADER_ROW + 1)
+    return ((getattr(row, "excel_row", index), row)
+            for index, row in enumerate(rows, start=HEADER_ROW + 1))
 
 
 def _ids(rows: list[dict], column: str) -> set[str]:
@@ -221,8 +223,24 @@ def _parse_start_and_length(row) -> tuple[int, int]:
     return hour * 60 + minute, int(row["thoi_luong_phut"])
 
 
+def _validate_integer_cell(issues, sheet, row_index, row, column, minimum, code, message):
+    value = row[column]
+    if is_empty(value):
+        return
+    number = _integer(value)
+    if number is None or not minimum <= number <= 2**63 - 1:
+        issues.append(make_issue(code, message, sheet, row_index, column))
+
+
 def _validate_time_slots(parsed, teacher_ids, issues):
     for row_index, row in _numbered(parsed["KhungGio"]):
+        _validate_integer_cell(
+            issues, "KhungGio", row_index, row, "nghi_sau_tiet_phut", 0,
+            "INVALID_SLOT_BREAK", "Số phút nghỉ sau tiết phải là số nguyên không âm và trong phạm vi lưu trữ.",
+        )
+        if not is_empty(row["thu"]) and weekday_index(row["thu"]) is None:
+            issues.append(make_issue("INVALID_WEEKDAY", "Thứ không hợp lệ. Ví dụ: Thứ Hai, T2 hoặc Chủ nhật.",
+                                     "KhungGio", row_index, "thu"))
         if not _valid_slot_number(cell_text(row["loai_khung"]), _integer(row["tiet_so"])):
             issues.append(make_issue(
                 "INVALID_SLOT_TYPE_OR_NUMBER",
@@ -320,6 +338,11 @@ def _reference_load_warnings(parsed, teacher_load, min_periods):
 def validate_input(parsed, issues: list[Issue], min_periods: int) -> dict[str, Any]:
     """Kiểm tra mọi bảng. `issues` chứa sẵn lỗi từ bước đọc file và được bổ sung thêm."""
     _validate_required_fields_and_keys(parsed, issues)
+    for row_index, row in _numbered(parsed["Lop"]):
+        _validate_integer_cell(
+            issues, "Lop", row_index, row, "khoi", 1,
+            "INVALID_CLASS_GRADE", "Khối phải là số nguyên dương và trong phạm vi lưu trữ.",
+        )
     class_ids, subject_ids, teacher_ids, demand_totals, teacher_load = _validate_demands_and_assignments(parsed, issues)
     _validate_time_slots(parsed, teacher_ids, issues)
     _validate_class_blocks(parsed, class_ids, issues)

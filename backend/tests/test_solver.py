@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from ortools.sat.python import cp_model
 
-from app.solver import check_fixed_lessons, solve_timetable
+from app.solver import solve_timetable
 
 
 class SolverTests(unittest.TestCase):
@@ -101,12 +101,16 @@ class SolverTests(unittest.TestCase):
                     demands={("C1", "S1"): 1, ("C2", "S2"): 1, ("C3", "S1"): 1, ("C4", "S2"): 1},
                     qualified={(teacher, subject) for teacher in ("T1", "T2") for subject in ("S1", "S2")},
                     slots=slots,
-                    fixed_lessons={
-                        ("C1", "P1"): ("S1", "T1"),
-                        ("C2", "P3"): ("S2", "T2"),
-                        ("C3", "P2"): ("S1", None),
-                        ("C4", last_slot): ("S2", None),
+                    class_busy={
+                        (class_id, slot["weekday"], slot["session"], slot["period"])
+                        for class_id, assigned_slot in zip(("C1", "C2", "C3", "C4"),
+                                                           ("P1", "P3", "P2", last_slot))
+                        for slot in slots if slot["id"] != assigned_slot
                     },
+                    lesson_options=[
+                        ("class", "allow", "P1", "C1", "S1", "T1"),
+                        ("class", "allow", "P3", "C2", "S2", "T2"),
+                    ],
                     objective_mode=2,
                     max_periods=2,
                 )
@@ -175,7 +179,7 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(first["teacher_id"], second["teacher_id"])
         self.assertEqual(third["teacher_id"], fourth["teacher_id"])
         self.assertNotEqual(first["teacher_id"], third["teacher_id"])
-        result = self.solve(**inputs, block_rules={pair: ([2, 2], "different_days", True)})
+        result = self.solve(**inputs, block_rules={pair: ([2, 2], "different_days", True, [[0, 1]])})
         self.assertEqual(result["status"], "infeasible")
 
     def test_teacher_groups_link_equal_size_blocks_and_keep_other_blocks_free(self):
@@ -199,6 +203,28 @@ class SolverTests(unittest.TestCase):
         inputs["block_rules"] = {pair: ([2, 1, 1, 1], "different_days", False, [])}
         result = self.solve(**inputs, qualified={("T1", "S1")})
         self.assertEqual(result["status"], "optimal")
+
+    def test_ungrouped_block_can_share_a_teacher_with_either_group(self):
+        pair = ("C1", "S1")
+        days = ("Thứ Hai", "Thứ Ba", "Thứ Tư")
+        slots = [
+            {"id": f"P{i}", "weekday": day, "session": "Sáng", "period": 1}
+            for i, day in enumerate(days)
+        ]
+        for free_teacher in ("T1", "T2"):
+            with self.subTest(free_teacher=free_teacher):
+                result = self.solve(
+                    demands={pair: 3}, qualified={("T1", "S1"), ("T2", "S1")},
+                    slots=slots, max_daily_periods=1,
+                    block_rules={pair: ([1, 1, 1], "different_days", False, [[0], [1]])},
+                    lesson_options=[
+                        ("class", "allow", f"P{i}", *pair, teacher)
+                        for i, teacher in enumerate(("T1", "T2", free_teacher))
+                    ],
+                )
+                self.assertEqual(result["status"], "optimal")
+                self.assertEqual([row["teacher_id"] for row in result["schedule"]],
+                                 ["T1", "T2", free_teacher])
 
     def test_same_teacher_can_teach_all_blocks_when_available(self):
         pair = ("C1", "S1")
@@ -317,27 +343,25 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(result["teacher_loads"][0]["gaps"], 1)
 
 
-    def test_two_individually_valid_pins_conflict_with_a_lesson_block(self):
-        slots = [
-            {"id": f"{day}-{period}", "weekday": day, "session": "Sáng", "period": period}
-            for day in ("Thứ Hai", "Thứ Ba") for period in (1, 2)
-        ]
+    def test_daily_maximum_counts_every_period_in_a_block(self):
+        pair = ("C1", "S1")
         inputs = dict(
-            demands={("C1", "S1"): 2}, qualified={("T1", "S1")}, slots=slots,
-            busy=(), teacher_names={"T1": "Lan"}, class_names={"C1": "6A"},
-            subject_names={"S1": "Toán"}, block_rules={("C1", "S1"): ([2], "same_session", False)},
+            demands={pair: 3},
+            qualified={("T1", "S1")},
+            slots=[
+                {"id": f"{day}-{period}", "weekday": day, "session": "Sáng", "period": period}
+                for day, periods in (("Thứ Hai", (1, 2)), ("Thứ Ba", (1,)))
+                for period in periods
+            ],
+            block_rules={pair: ([2, 1], "different_days", True, [[0, 1]])},
         )
-        monday = {("C1", "Thứ Hai-1"): ("S1", None)}
-        tuesday = {("C1", "Thứ Ba-1"): (None, "T1")}
-        for pin in (monday, tuesday):
-            self.assertEqual(check_fixed_lessons(**inputs, fixed_lessons=pin)["status"], "feasible")
-        result = check_fixed_lessons(**inputs, fixed_lessons=monday | tuesday)
+        result = self.solve(**inputs, max_daily_periods=2)
+        self.assertEqual(result["status"], "optimal")
+        self.assertEqual([row["slot_id"] for row in result["schedule"]],
+                         ["Thứ Hai-1", "Thứ Hai-2", "Thứ Ba-1"])
+        result = self.solve(**inputs, max_daily_periods=1)
         self.assertEqual(result["status"], "infeasible")
-        codes = [issue["code"] for issue in result["diagnostics"]]
-        self.assertEqual(codes.count("CONFLICT_FIXED_LESSON"), 2)
-        self.assertIn("CONFLICT_LESSON_BLOCK", codes)
-        result = solve_timetable(**inputs, fixed_lessons=tuesday, workers=1)
-        self.assertEqual({lesson["slot_id"] for lesson in result["schedule"]}, {"Thứ Ba-1", "Thứ Ba-2"})
+        self.assertIn("CONFLICT_DAILY_LIMIT", {issue["code"] for issue in result["diagnostics"]})
 
 
 if __name__ == "__main__":

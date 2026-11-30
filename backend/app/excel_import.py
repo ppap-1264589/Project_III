@@ -10,6 +10,12 @@ from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK, HEADER_ROW, INP
 from .input_validation import Issue, cell_text, is_empty, make_issue, validate_input
 
 
+class _ExcelRow(dict):
+    def __init__(self, columns, values, excel_row):
+        super().__init__(zip(columns, values))
+        self.excel_row = excel_row
+
+
 def _rows(sheet: Any) -> tuple[list[dict[str, Any]], list[Issue]]:
     expected = SHEETS[sheet.title]
     actual = tuple(cell_text(sheet.cell(HEADER_ROW, col).value) for col in range(1, len(expected) + 1))
@@ -28,12 +34,13 @@ def _rows(sheet: Any) -> tuple[list[dict[str, Any]], list[Issue]]:
     if max_row is None:
         sheet.calculate_dimension(force=True)
         max_row = sheet.max_row or HEADER_ROW
-    for values in sheet.iter_rows(
+    rows = sheet.iter_rows(
         min_row=HEADER_ROW + 1, max_row=max_row, max_col=len(expected), values_only=True,
-    ):
+    )
+    for row_index, values in enumerate(rows, start=HEADER_ROW + 1):
         if all(is_empty(value) for value in values):
             continue
-        result.append(dict(zip(expected, values)))
+        result.append(_ExcelRow(expected, values, row_index))
     return result, issues
 
 

@@ -5,7 +5,6 @@ Các hàm ở đây nhận dữ liệu do solver.py chuẩn bị:
   limits:      Limits(min_week, max_week, min_day, max_day)
   names:       Names, tra tên lớp/môn/giáo viên theo mã
   block_rules: {(lớp, môn): BlockRule(sizes, distribution, same_teacher)}
-  pins:        {(lớp, khung): (môn | None, giáo viên | None)}
 Các hàm công khai cũng nhận tuple thường theo đúng thứ tự trường trên.
 """
 from collections import Counter, defaultdict
@@ -223,106 +222,8 @@ def check_input(data, block_rules, limits, names):
 
 
 # ---------------------------------------------------------------------------
-# Kiểm tra ô ghim
-# ---------------------------------------------------------------------------
-
-def pin_label(key, slots, class_names):
-    class_id, slot_id = key
-    slot = slots.get(slot_id)
-    when = f"{slot['weekday']}, {slot['session']}, tiết {slot['period']}" if slot else f"khung {slot_id}"
-    return f"Lớp {class_names.get(class_id, class_id)} · {when}"
-
-
-def _invalid_pin_reason(data, key, subject, teacher, slots, names):
-    """Lý do một ô ghim không hợp lệ khi xét riêng, hoặc None nếu ô ghim hợp lệ."""
-    class_id, slot_id = key
-    if slot_id not in slots:
-        return "khung ghim đã bị xóa hoặc không còn là tiết học"
-    if slot_id in data.blocked_slots_of_class.get(class_id, ()):
-        return "lớp không thể học ở khung đã ghim"
-    if subject is not None and (class_id, subject) not in data.demands:
-        return f"môn {names.subject(subject)} không còn nhu cầu ở lớp"
-    if teacher is None:
-        return None
-    if teacher not in names.teachers:
-        return f"giáo viên {teacher} không còn trong danh sách"
-    if subject is not None and teacher not in data.teachers_of_subject.get(subject, ()):
-        return f"{names.teacher(teacher)} chưa được khai báo dạy môn {names.subject(subject)}"
-    if not any(slot["id"] == slot_id for slot in data.free_slots_of_teacher.get(teacher, ())):
-        return f"{names.teacher(teacher)} bận hoặc không có môn có thể dạy"
-    return None
-
-
-def check_pins(data, pins, names, block_rules):
-    """Trả về kết quả lỗi nếu các ô ghim mâu thuẫn rõ ràng, ngược lại trả về None."""
-    block_rules, _, names = _named(block_rules, names=names)
-    slots = {slot["id"]: slot for slot in data.slots}
-    issues = []
-    pin_of_teacher_slot = {}                 # (giáo viên, khung) -> ô ghim đầu tiên dùng
-    pinned_teachers = defaultdict(dict)      # (lớp, môn) -> {giáo viên: ô ghim đầu tiên}
-    for key, (subject, teacher) in pins.items():
-        class_id, slot_id = key
-        label = pin_label(key, slots, names.classes)
-        reason = _invalid_pin_reason(data, key, subject, teacher, slots, names)
-        if reason:
-            issues.append(Diagnostic("INVALID_PIN", f"{label} · {reason}.", "Sửa hoặc bỏ ghim ở ô này."))
-            continue
-        if teacher is None:
-            continue
-
-        other = pin_of_teacher_slot.setdefault((teacher, slot_id), key)
-        if other != key:
-            issues.append(Diagnostic(
-                "PIN_TEACHER_OVERLAP",
-                f"{names.teacher(teacher)} được ghim cùng giờ cho {pin_label(other, slots, names.classes)} và {label}.",
-                "Chuyển một ô hoặc đổi giáo viên.",
-            ))
-        # Cặp lớp–môn chỉ có một giáo viên, trừ khi chia cụm và cho phép mỗi cụm một người.
-        pair = (class_id, subject)
-        rule = block_rules.get(pair)
-        if subject is not None and (rule is None or rule.same_teacher):
-            pinned_teachers[pair].setdefault(teacher, key)
-
-    pinned_counts = Counter((class_id, subject) for (class_id, _), (subject, _) in pins.items()
-                            if subject is not None)
-    for (class_id, subject), count in pinned_counts.items():
-        demand = data.demands.get((class_id, subject), 0)
-        if demand and count > demand:
-            issues.append(Diagnostic(
-                "PIN_EXCEEDS_DEMAND",
-                f"Lớp {names.class_(class_id)} đã ghim {count} tiết "
-                f"{names.subject(subject)}, nhu cầu là {demand}.",
-                f"Bỏ phần ghim môn ở ít nhất {count - demand} ô hoặc kiểm tra lại nhu cầu.",
-            ))
-    for (_, subject), teachers in pinned_teachers.items():
-        if len(teachers) > 1:
-            examples = ", ".join(f"{pin_label(key, slots, names.classes)} ({names.teacher(teacher)})"
-                                 for teacher, key in teachers.items())
-            issues.append(Diagnostic(
-                "PIN_INCONSISTENT_TEACHER",
-                f"Môn {names.subject(subject)} của lớp phải do cùng một giáo viên dạy. "
-                f"Các ô đang ghim khác giáo viên gồm {examples}.",
-                "Chọn cùng giáo viên hoặc bỏ phần ghim giáo viên ở các ô liên quan.",
-            ))
-    if issues:
-        return _failure("infeasible", "Có ô ghim cần điều chỉnh.", issues)
-    return None
-
-
-# ---------------------------------------------------------------------------
 # Giải thích khi vô nghiệm
 # ---------------------------------------------------------------------------
-
-def _describe_pin(key, pins, slots, names):
-    subject, teacher = pins[key]
-    choices = [label for value, label in
-               ((subject, names.subject(subject)), (teacher, names.teacher(teacher))) if value is not None]
-    return Diagnostic(
-        "CONFLICT_FIXED_LESSON",
-        f"{pin_label(key, slots, names.classes)} · ghim {', '.join(choices)}.",
-        "Thử chuyển ô hoặc bỏ một phần ghim để bộ giải có thêm lựa chọn.",
-    )
-
 
 def _teacher_options(data, class_id, subject_id, names):
     """'Tên GV (n khung cùng rảnh · ...)' cho từng giáo viên dạy được môn."""
@@ -389,28 +290,25 @@ def _describe_teacher_limit(kind, teacher_id, details, limits, names):
     )
 
 
-def _describe_conflict(conflict, data, block_rules, limits, names, pins):
+def _describe_conflict(conflict, data, block_rules, limits, names):
     """Đổi mỗi nhóm yêu cầu trong tập xung đột thành một Diagnostic."""
-    slots = {slot["id"]: slot for slot in data.slots}
     problems = []
     for kind, key, *details in conflict:
-        if kind == "pin":
-            problems.append(_describe_pin(key, pins, slots, names))
-        elif kind == "demand":
+        if kind == "demand":
             problems.append(_describe_demand(key, data, block_rules, names))
         else:
             problems.append(_describe_teacher_limit(kind, key, details, limits, names))
     return problems
 
 
-def infeasible_result(conflict, data, block_rules, limits, names, pins):
+def infeasible_result(conflict, data, block_rules, limits, names):
     block_rules, limits, names = _named(block_rules, limits, names)
     if conflict:
         return _failure(
             "infeasible",
             "Không thể xếp lịch. Các yêu cầu dưới đây xung đột khi áp dụng cùng nhau "
             "với giờ bận và chuyên môn hiện tại.",
-            _describe_conflict(conflict, data, block_rules, limits, names, pins),
+            _describe_conflict(conflict, data, block_rules, limits, names),
         )
     return _failure("infeasible", "Bộ giải xác nhận không có lịch thỏa mọi ràng buộc.", [Diagnostic(
         "CONFLICT_NOT_LOCALIZED",
