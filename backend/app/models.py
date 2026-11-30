@@ -46,6 +46,13 @@ class LessonBlockRule(Base):
     sizes: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     distribution: Mapped[str] = mapped_column(String(20), nullable=False)
     same_teacher: Mapped[bool] = mapped_column(nullable=False)
+    teacher_groups: Mapped[list[list[int]] | None] = mapped_column(JSON, nullable=True)
+
+    @property
+    def assigned_teacher_groups(self) -> list[list[int]]:
+        if self.teacher_groups is not None:
+            return self.teacher_groups
+        return [list(range(len(self.sizes)))] if self.same_teacher else []
 
 
 class TeachingAssignment(Base):

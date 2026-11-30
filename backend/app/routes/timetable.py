@@ -84,7 +84,7 @@ def load_solver_input(session) -> dict:
             for r in session.scalars(select(models.LessonOption))
         ],
         "block_rules": {
-            (r.class_id, r.subject_id): (r.sizes, r.distribution, r.same_teacher)
+            (r.class_id, r.subject_id): (r.sizes, r.distribution, r.same_teacher, r.assigned_teacher_groups)
             for r in session.scalars(select(models.LessonBlockRule))
         },
     }

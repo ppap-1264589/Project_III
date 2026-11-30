@@ -7,6 +7,12 @@ const distributionNames = {
   different_days: "Khác ngày",
 };
 
+export function teacherSummary(config) {
+  if (!config.teacherGroups.length) return "";
+  const groups = config.teacherGroups.map((group) => `(${group.map((index) => config.sizes[index]).join("+")})`);
+  return `${groups.length} nhóm giáo viên ${groups.join(" ")}`;
+}
+
 export function createBlockMatrix(element, options) {
   const { classes, subjects } = options.data;
   element.innerHTML = `
@@ -32,7 +38,7 @@ export function createBlockMatrix(element, options) {
 
   function values(row) {
     if (!row?.periods || !row.sizes.length || !options.validSplit(row)) return null;
-    return { sizes: [...row.sizes], distribution: row.distribution, sameTeacher: row.sameTeacher };
+    return { sizes: [...row.sizes], distribution: row.distribution, teacherGroups: row.teacherGroups };
   }
 
   function describe(row) {
@@ -40,9 +46,9 @@ export function createBlockMatrix(element, options) {
     if (!row.sizes.length) return `${row.periods} tiết · Chưa chia`;
     const sizes = escapeHtml(row.sizes.join(" + "));
     const details = row.sizes.length > 1
-      ? `${distributionNames[row.distribution]} · ${row.sameTeacher ? "☑" : "☐"} Cùng GV`
+      ? `${[distributionNames[row.distribution], teacherSummary(row)].filter(Boolean).join(" · ")}`
       : "Một cụm";
-    return `<strong>${sizes}</strong><small>${details}</small>${options.validSplit(row)
+    return `<strong>${sizes}</strong><small>${escapeHtml(details)}</small>${options.validSplit(row)
       ? "" : '<small class="block-stale">Cần cập nhật</small>'}`;
   }
 
@@ -188,7 +194,8 @@ export function createBlockMatrix(element, options) {
     }
     const apply = () => {
       options.apply(changes);
-      options.showMessage(`Đã dán ${changes.length} ô vào bản nháp. Hãy bấm Kiểm tra và lưu để lưu dữ liệu.`, "ok");
+      const result = forcePreview ? "sao chép cấu hình cho" : "dán";
+      options.showMessage(`Đã ${result} ${changes.length} ô vào bản nháp. Hãy bấm Kiểm tra và lưu để lưu dữ liệu.`, "ok");
     };
     if (entries.length === 1 && !forcePreview) {
       if (changes.length) apply();
@@ -284,9 +291,9 @@ export function createBlockMatrix(element, options) {
     event.preventDefault();
     event.clipboardData.setData(clipboardType, JSON.stringify(cells));
     event.clipboardData.setData("text/plain", cells.map((line) => line.map((config) => config
-      ? `${config.sizes.join(" + ")} · ${distributionNames[config.distribution]} · ${config.sameTeacher ? "Cùng GV" : "Có thể khác GV"}`
+      ? `${[config.sizes.join(" + "), distributionNames[config.distribution], teacherSummary(config)].filter(Boolean).join(" · ")}`
       : "").join("\t")).join("\n"));
-    options.showMessage(`Đã sao chép ${cells.length * cells[0].length} ô.`);
+    options.showMessage(`Đã sao chép ${cells.length * cells[0].length} ô.`, "ok");
   });
 
   scroll.addEventListener("paste", (event) => {
@@ -299,7 +306,10 @@ export function createBlockMatrix(element, options) {
           || line.some((config) => config !== null && (!Array.isArray(config?.sizes)
             || !config.sizes.every((size) => typeof size === "string")
             || !Object.hasOwn(distributionNames, config.distribution)
-            || typeof config.sameTeacher !== "boolean")))) throw new Error();
+            || !Array.isArray(config.teacherGroups)
+            || config.teacherGroups.some((group) => !Array.isArray(group) || !group.length
+              || group.some((index) => !Number.isInteger(index) || index < 0 || index >= config.sizes.length))
+            || new Set(config.teacherGroups.flat()).size !== config.teacherGroups.flat().length)))) throw new Error();
       preview(cells.flatMap((line, row) => line.map((config, col) =>
         ({ row: area.top + row, col: area.left + col, config }))), false);
     } catch {

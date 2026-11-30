@@ -153,6 +153,28 @@ class SolverTests(unittest.TestCase):
         result = self.solve(**inputs, block_rules={pair: ([2, 2], "different_days", True)})
         self.assertEqual(result["status"], "infeasible")
 
+    def test_teacher_groups_link_equal_size_blocks_and_keep_other_blocks_free(self):
+        pair = ("C1", "S1")
+        slots = [
+            {"id": f"{day}-{period}", "weekday": day, "session": "Sáng", "period": period}
+            for day, length in [("Thứ Hai", 2), ("Thứ Ba", 1), ("Thứ Tư", 1), ("Thứ Năm", 1)]
+            for period in range(1, length + 1)
+        ]
+        rules = {pair: ([2, 1, 1, 1], "different_days", False, [[0], [1, 2]])}
+        inputs = {"demands": {pair: 5}, "slots": slots, "block_rules": rules}
+        result = self.solve(**inputs, qualified={("T1", "S1"), ("T2", "S1")})
+        self.assertEqual(result["status"], "optimal")
+        first_teacher = result["schedule"][0]["teacher_id"]
+        self.assertEqual(first_teacher, result["schedule"][1]["teacher_id"])
+        self.assertGreaterEqual(sum(row["teacher_id"] != first_teacher for row in result["schedule"]), 2)
+
+        result = self.solve(**inputs, qualified={("T1", "S1")})
+        self.assertEqual(result["status"], "infeasible")
+
+        inputs["block_rules"] = {pair: ([2, 1, 1, 1], "different_days", False, [])}
+        result = self.solve(**inputs, qualified={("T1", "S1")})
+        self.assertEqual(result["status"], "optimal")
+
     def test_same_teacher_can_teach_all_blocks_when_available(self):
         pair = ("C1", "S1")
         result = self.solve(

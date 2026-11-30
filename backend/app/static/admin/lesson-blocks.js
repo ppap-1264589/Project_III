@@ -1,6 +1,6 @@
 import { errorText, escapeHtml, readResponse } from "./helpers.js?v=refactor";
 import { confirmDelete } from "./table-grid.js?v=delete-layout";
-import { createBlockMatrix } from "./lesson-block-matrix.js?v=copy-subject-scope";
+import { createBlockMatrix, teacherSummary } from "./lesson-block-matrix.js?v=action-feedback";
 
 const distributions = [
   ["same_session", "Cho phép cùng buổi (mặc định)"],
@@ -50,12 +50,14 @@ const validSize = (size) => /^\d+$/.test(size) && Number.isSafeInteger(Number(si
 const total = (sizes) => sizes.reduce((sum, size) => sum + Number(size), 0);
 const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === row.periods;
 
-// Mỗi dòng có hai bản: bản nháp đã áp dụng (sizes, distribution, sameTeacher) và
-// bản đang sửa trong thẻ (cardSizes, cardDistribution, cardTeacher).
+// Mỗi dòng có hai bản: bản nháp đã áp dụng (sizes, distribution, teacherGroups) và
+// bản đang sửa trong thẻ (cardSizes, cardDistribution, cardGroups).
 function resetCard(row) {
+  row.groupDraft = null;
+  row.groupUndo = [];
+  row.cardGroups = row.teacherGroups.map((group) => [...group]);
   row.cardSizes = [...row.sizes];
   row.cardDistribution = row.distribution;
-  row.cardTeacher = row.sameTeacher;
 }
 
 export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) {
@@ -137,12 +139,19 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   }
   for (const [key, row] of pairs) {
     const draft = state.drafts[key];
-    const values = draft?.base === ruleVersion(row) ? draft : {
+    const legacyRule = row.rule && { ...row.rule };
+    if (legacyRule) delete legacyRule.teacher_groups;
+    const matchesRule = draft && (draft.base === ruleVersion(row)
+      || (draft.teacherGroups === undefined && draft.base === JSON.stringify(legacyRule)));
+    const values = matchesRule ? draft : {
       sizes: row.rule?.sizes.map(String) ?? [],
-      sameTeacher: row.rule?.same_teacher ?? false,
+      teacherGroups: row.rule?.teacher_groups ?? [],
       distribution: row.rule?.distribution ?? "same_session",
     };
-    Object.assign(row, values, { sizes: [...values.sizes] });
+    Object.assign(row, values, {
+      sizes: [...values.sizes],
+      teacherGroups: values.teacherGroups ?? (values.sameTeacher ? [values.sizes.map((_, index) => index)] : []),
+    });
   }
 
   const matrix = createBlockMatrix(panel.querySelector(".block-matrix"), {
@@ -159,9 +168,8 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     apply(changes) {
       rememberUndo(changes.map(({ target }) => target));
       for (const { target, values } of changes) {
-        Object.assign(target, values, { cardSizes: [...values.sizes] });
-        target.cardDistribution = target.distribution;
-        target.cardTeacher = target.sameTeacher;
+        Object.assign(target, values);
+        resetCard(target);
       }
       finishEdit();
     },
@@ -189,7 +197,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       }
       state.drafts[key] = {
         base: ruleVersion(row), sizes: [...row.sizes],
-        sameTeacher: row.sameTeacher, distribution: row.distribution,
+        teacherGroups: row.teacherGroups, distribution: row.distribution,
       };
     }
     persistState();
@@ -204,6 +212,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   }
 
   function setView(nextView, selectedId) {
+    for (const row of rows) resetCard(row);
     if (view === "matrix" && !matrix.element.hidden) matrix.rememberScroll();
     view = nextView;
     const byClass = view === "class";
@@ -248,7 +257,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     for (const row of rows) {
       const key = pairKey(row);
       row.selected = selected.has(key);
-      row.cardSizes = [...row.sizes];
+      resetCard(row);
     }
     showMessage("");
     drawOverview();
@@ -299,8 +308,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
                 ${distributions.map(([value, label]) => `<option value="${value}"
                   ${value === row.distribution ? "selected" : ""}>${label}</option>`).join("")}
               </select>
-              <label><input type="checkbox" data-same-teacher ${row.sameTeacher ? "checked" : ""}>
-                Cùng một giáo viên dạy tất cả các cụm</label>
+              <span class="muted">${escapeHtml(teacherSummary(row))}</span>
             </div>` : "-"}</td>
             ${byClass ? "" : `<td><button type="button" class="secondary" data-copy-subject
               ${row.sizes.length && !outdated && data.classes.length > 1 ? "" : "disabled"}>
@@ -315,13 +323,16 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     editor.hidden = !selected.length;
     cards.innerHTML = rows.map((row, index) => {
       if (!row.selected) return "";
-      const canCopy = view === "subject" && selected.some((other) => other !== row && other.periods === row.periods);
+      const canCopy = view === "subject" && selected.some((other) => other !== row && !other.groupDraft && other.periods === row.periods);
+      if (row.groupDraft) return drawGroups(row, index);
       return `<article class="block-card" data-index="${index}">
         <div class="block-card-header">
           <h3>${escapeHtml(row.name)} <small>${row.periods} tiết/tuần</small></h3>
           <div class="block-card-actions">
             <button type="button" class="secondary" data-action="cancel" aria-label="Hủy sửa cách chia của ${escapeHtml(row.name)}" title="Hủy sửa">×</button>
-            <button type="button" data-action="apply" aria-label="Áp dụng cách chia của ${escapeHtml(row.name)}" title="Áp dụng cách chia">✓</button>
+            <button type="button" data-action="apply">Xác nhận cách chia cụm</button>
+            <button type="button" data-action="done" aria-label="Cập nhật bảng và đóng thẻ"
+              title="Cập nhật bảng và đóng thẻ">✓</button>
           </div>
         </div>
         <div class="block-sizes">
@@ -342,25 +353,74 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
               ${distributions.map(([value, label]) => `<option value="${value}" ${value === row.cardDistribution ? "selected" : ""}>${label}</option>`).join("")}
             </select>
           </label>
-          <label><input type="checkbox" data-card-teacher ${row.cardTeacher ? "checked" : ""}>
-            Cùng một giáo viên dạy tất cả các cụm</label>
         </div>
+        ${row.sizes.length > 1 && validSplit(row) ? `<button type="button" class="secondary" data-action="group-start">
+          Nhóm cụm theo giáo viên${row.teacherGroups.length ? ` (${row.teacherGroups.length})` : ""}</button>` : ""}
         <p class="muted block-total" role="status"></p>
       </article>`;
     }).join("");
     updateEditor();
   }
 
+  function drawGroups(row, index) {
+    const groups = row.groupDraft;
+    const ungrouped = row.sizes.map((_, position) => position)
+      .filter((position) => !groups.some((group) => group.includes(position)));
+    const zone = (members, group) => `<div class="block-drop-zone" data-drop-group="${group}">
+      <div class="block-zone-header"><strong>${group < 0 ? "Chưa vào nhóm" : `Nhóm ${group + 1}`}</strong>
+        ${group < 0 ? "" : `<button type="button" class="secondary" data-action="group-add"
+          aria-label="Thêm nhóm giáo viên" title="Thêm nhóm giáo viên"
+          ${groups.length >= row.sizes.length ? "disabled" : ""}>+</button>`}</div>
+      ${members.map((position) => `<div class="block-group-chip" draggable="true" data-group-chip="${position}">
+        <span>Cụm ${position + 1} · ${row.sizes[position]} tiết</span>
+        <select data-move-chip="${position}" aria-label="Chuyển cụm ${position + 1}">
+          <option value="-1" ${group < 0 ? "selected" : ""}>Chưa vào nhóm</option>
+          ${groups.map((_, target) => `<option value="${target}" ${group === target ? "selected" : ""}>Nhóm ${target + 1}</option>`).join("")}
+        </select>
+      </div>`).join("")}
+    </div>`;
+    return `<article class="block-card" data-index="${index}">
+      <div class="block-card-header">
+        <h3>${escapeHtml(row.name)} <small>${row.periods} tiết/tuần</small></h3>
+        <div class="block-card-actions">
+          <button type="button" class="secondary" data-action="group-cancel">Hủy nhóm</button>
+          <button type="button" data-action="group-apply">Xác nhận nhóm giáo viên</button>
+        </div>
+      </div>
+      <p class="muted">Cùng nhóm dùng cùng giáo viên. Mỗi nhóm có cụm dùng một giáo viên khác nhau. Cụm ngoài nhóm có thể dùng bất kỳ giáo viên phù hợp nào.</p>
+      <div class="block-teacher-groups">${zone(ungrouped, -1)}${groups.map(zone).join("")}</div>
+      <div class="block-card-actions">
+        <button type="button" class="secondary" data-action="group-undo" ${row.groupUndo.length ? "" : "disabled"}>Hoàn tác</button>
+        <button type="button" class="secondary" data-action="group-all">Gom tất cả vào một nhóm</button>
+      </div>
+    </article>`;
+  }
+
+  function changeGroups(row, groups) {
+    row.groupUndo.push(row.groupDraft);
+    row.groupDraft = groups;
+    drawEditor();
+  }
+
+  function moveChip(row, position, destination) {
+    const current = row.groupDraft.findIndex((group) => group.includes(position));
+    if (current === destination) return;
+    const groups = row.groupDraft.map((group) => group.filter((member) => member !== position));
+    if (destination >= 0) groups[destination].push(position);
+    changeGroups(row, groups.map((group) => group.sort((a, b) => a - b)));
+  }
+
   function changed(row) {
-    const sizes = row.sizes.map(Number).sort((a, b) => b - a);
+    const sizes = row.sizes.map(Number);
     return sizes.join() !== (row.rule?.sizes ?? []).join()
-      || (sizes.length > 1 && (row.sameTeacher !== (row.rule?.same_teacher ?? false)
+      || (sizes.length > 1 && (JSON.stringify(row.teacherGroups) !== JSON.stringify(row.rule?.teacher_groups ?? [])
         || row.distribution !== (row.rule?.distribution ?? "same_session")));
   }
 
   function updateEditor() {
     for (const card of cards.querySelectorAll(".block-card")) {
       const row = rows[Number(card.dataset.index)];
+      if (row.groupDraft) continue;
       const sizesValid = row.cardSizes.every(validSize);
       const used = total(row.cardSizes);
       const exceeds = sizesValid && used > row.periods;
@@ -378,20 +438,26 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       card.querySelector('[data-action="add"]').disabled = !sizesValid || used >= row.periods;
       const copy = card.querySelector('[data-action="copy"]');
       const canApply = sizesValid && used === row.periods;
+      const groupStart = card.querySelector('[data-action="group-start"]');
+      if (groupStart) groupStart.disabled = row.cardSizes.join() !== row.sizes.join()
+        || JSON.stringify(row.cardGroups) !== JSON.stringify(row.teacherGroups)
+        || (view === "matrix" && row.cardDistribution !== row.distribution);
       if (copy) copy.disabled = !row.cardSizes.length || !canApply;
-      card.querySelector('[data-action="apply"]').disabled = row.cardSizes.length > 0 && !canApply;
+      for (const action of ["apply", "done"]) {
+        card.querySelector(`[data-action="${action}"]`).disabled = row.cardSizes.length > 0 && !canApply;
+      }
     }
     undo.hidden = !undoStack.length && editor.hidden;
     undo.disabled = !undoStack.length;
     updateClearScope();
     const pending = [...pairs.values()].filter(changed);
-    saveSplit.disabled = pending.some((row) => row.sizes.length && !validSplit(row));
+    saveSplit.disabled = rows.some((row) => row.selected && row.groupDraft) || pending.some((row) => row.sizes.length && !validSplit(row));
   }
 
   const indexOf = (element) => Number(element.closest("[data-index]").dataset.index);
   const rowOf = (element) => rows[indexOf(element)];
 
-  async function saveChange(action, successMessage = "") {
+  async function saveChange(action, successMessage) {
     if (saving) return;
     saving = true;
     panel.setAttribute("aria-busy", "true");
@@ -421,7 +487,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   scope.addEventListener("change", startScope);
   function rememberUndo(affected) {
     undoStack.push(affected.map((row) => ({
-      row, values: { sizes: [...row.sizes], sameTeacher: row.sameTeacher, distribution: row.distribution },
+      row, values: { sizes: [...row.sizes], teacherGroups: row.teacherGroups, distribution: row.distribution },
     })));
   }
 
@@ -436,7 +502,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     for (const { row, values } of undoStack.pop()) Object.assign(row, values);
     for (const row of rows) resetCard(row);
     finishEdit();
-    showMessage("Đã hoàn tác thay đổi gần nhất.");
+    showMessage("Đã hoàn tác thay đổi gần nhất.", "ok");
   }
   undo.addEventListener("click", undoLast);
   clearScope.textContent = "Xóa toàn bộ cách chia";
@@ -446,11 +512,11 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     button.blur();
     rememberUndo(affected);
     for (const row of affected) {
-      Object.assign(row, { sizes: [], sameTeacher: false, distribution: "same_session" });
+      Object.assign(row, { sizes: [], teacherGroups: [], distribution: "same_session" });
       resetCard(row);
     }
     finishEdit();
-    showMessage("Đã xóa cách chia trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.");
+    showMessage("Đã xóa cách chia trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.", "ok");
   }
   clearScope.onclick = () => clearRules(clearScope, [...pairs.values()]);
   clearCurrent.onclick = () => clearRules(clearCurrent, rows);
@@ -468,26 +534,60 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     if (input.matches("[data-pick]")) {
       const row = rowOf(input);
       row.selected = input.checked;
-      row.cardSizes = [...row.sizes];
+      resetCard(row);
       drawEditor();
-    } else if (input.matches("[data-distribution], [data-same-teacher]")) {
+    } else if (input.matches("[data-distribution]")) {
       const row = rowOf(input);
       rememberUndo([row]);
-      if (input.matches("[data-distribution]")) row.distribution = input.value;
-      else row.sameTeacher = input.checked;
+      row.distribution = input.value;
       updateEditor();
+      showMessage(`${row.name}: Đã cập nhật phân bố cụm trong bản nháp.`, "ok");
     }
     rememberState();
   });
   cards.addEventListener("input", (event) => {
     const input = event.target;
-    if (input.matches("[data-card-distribution]")) rowOf(input).cardDistribution = input.value;
-    if (input.matches("[data-card-teacher]")) rowOf(input).cardTeacher = input.checked;
-    if (!input.matches("[data-size]")) return;
-    const row = rowOf(input);
-    row.cardSizes[Number(input.dataset.size)] = input.value;
+    if (input.matches("[data-card-distribution]")) {
+      rowOf(input).cardDistribution = input.value;
+    } else if (input.matches("[data-size]")) {
+      rowOf(input).cardSizes[Number(input.dataset.size)] = input.value;
+    } else {
+      return;
+    }
     showMessage("");
     updateEditor();
+  });
+  let draggedChip;
+  cards.addEventListener("dragstart", (event) => {
+    const chip = event.target.closest("[data-group-chip]");
+    if (!chip) return;
+    draggedChip = { row: rowOf(chip), position: Number(chip.dataset.groupChip) };
+    event.dataTransfer.setData("text/plain", chip.textContent.trim());
+    event.dataTransfer.effectAllowed = "move";
+  });
+  cards.addEventListener("dragend", () => { draggedChip = null; });
+  cards.addEventListener("dragover", (event) => {
+    const zone = event.target.closest("[data-drop-group]");
+    if (zone && draggedChip?.row === rowOf(zone)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+    }
+  });
+  cards.addEventListener("drop", (event) => {
+    const zone = event.target.closest("[data-drop-group]");
+    if (!zone || draggedChip?.row !== rowOf(zone)) return;
+    event.preventDefault();
+    const { row, position } = draggedChip;
+    draggedChip = null;
+    moveChip(row, position, Number(zone.dataset.dropGroup));
+  });
+  cards.addEventListener("change", (event) => {
+    const select = event.target.closest("[data-move-chip]");
+    if (!select) return;
+    const index = indexOf(select);
+    const position = select.dataset.moveChip;
+    moveChip(rows[index], Number(position), Number(select.value));
+    cards.querySelector(`[data-index="${index}"] [data-move-chip="${position}"]`)?.focus();
   });
   cards.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
@@ -495,43 +595,101 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     const index = indexOf(button);
     const row = rows[index];
     const action = button.dataset.action;
-    if (action === "apply" || action === "cancel") {
-      if (action === "apply" && (view === "matrix" || row.cardSizes.join() !== row.sizes.join())) {
+    if (action.startsWith("group-")) {
+      if (action === "group-start") {
+        row.groupDraft = row.teacherGroups.length ? row.teacherGroups : [[]];
+        row.groupUndo = [];
+      } else if (action === "group-add") {
+        changeGroups(row, [...row.groupDraft, []]);
+        showMessage(`${row.name}: Đã thêm nhóm ${row.groupDraft.length}.`, "ok");
+        return;
+      } else if (action === "group-all") {
+        changeGroups(row, [row.sizes.map((_, position) => position)]);
+        showMessage(`${row.name}: Đã gom tất cả cụm vào một nhóm.`, "ok");
+        return;
+      } else if (action === "group-undo") {
+        row.groupDraft = row.groupUndo.pop();
+      } else {
+        if (action === "group-apply") {
+          const groups = row.groupDraft.filter((group) => group.length);
+          if (JSON.stringify(groups) !== JSON.stringify(row.teacherGroups)) {
+            rememberUndo([row]);
+            row.teacherGroups = groups;
+          }
+        }
+        resetCard(row);
+      }
+      finishEdit();
+      if (action === "group-start") showMessage("");
+      if (action === "group-undo") showMessage(`${row.name}: Đã hoàn tác thao tác nhóm gần nhất.`, "ok");
+      if (action === "group-cancel") showMessage(`${row.name}: Đã hủy chỉnh sửa nhóm giáo viên.`, "ok");
+      if (action === "group-apply") {
+        showMessage(`${row.name}: Đã xác nhận nhóm giáo viên trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.`, "ok");
+      }
+      return;
+    }
+    if (action === "apply" || action === "done" || action === "cancel") {
+      if (action !== "cancel" && (row.cardSizes.join() !== row.sizes.join()
+          || JSON.stringify(row.cardGroups) !== JSON.stringify(row.teacherGroups)
+          || (view === "matrix" && row.cardDistribution !== row.distribution))) {
         rememberUndo([row]);
         row.sizes = [...row.cardSizes];
-        if (view === "matrix") {
-          row.distribution = row.cardDistribution;
-          row.sameTeacher = row.cardTeacher;
-        }
+        row.teacherGroups = row.cardGroups;
+        if (view === "matrix") row.distribution = row.cardDistribution;
         if (row.sizes.length <= 1) {
-          row.sameTeacher = false;
+          row.teacherGroups = [];
           row.distribution = "same_session";
         }
       }
-      row.selected = false;
+      const scrollTop = window.scrollY;
+      resetCard(row);
+      row.selected = action === "apply" && row.sizes.length > 1;
       drawOverview();
       drawEditor();
       rememberState();
-      overview.querySelector(`[data-index="${index}"] [data-pick]`)?.focus();
-      if (view === "matrix") matrix.focus();
+      if (action === "cancel") showMessage(`${row.name}: Đã hủy chỉnh sửa cách chia cụm.`, "ok");
+      else {
+        const split = row.sizes.length ? `Đã xác nhận cách chia ${row.sizes.join(" + ")} tiết` : "Đã bỏ chia cụm";
+        showMessage(`${row.name}: ${split} trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.`, "ok");
+      }
+      if (row.selected) cards.querySelector(`[data-index="${index}"] [data-action="group-start"]`)?.focus();
+      else if (view === "matrix") matrix.focus();
+      else overview.querySelector(`[data-index="${index}"] [data-pick]`)?.focus({ preventScroll: action === "done" });
+      if (action === "done") window.scrollTo({ top: scrollTop, behavior: "instant" });
       return;
     }
-    if (action === "add") row.cardSizes.push("1");
-    if (action === "remove") row.cardSizes.splice(Number(button.dataset.position), 1);
-    if (action === "reset") row.cardSizes = [];
-    if (action === "copy") {
-      for (const other of rows) {
-        if (other.selected && other.periods === row.periods) other.cardSizes = [...row.cardSizes];
-      }
+    if (action === "add") {
+      row.cardSizes.push("1");
+      showMessage(`${row.name}: Đã thêm cụm ${row.cardSizes.length}.`, "ok");
     }
-    showMessage("");
+    if (action === "remove") {
+      const position = Number(button.dataset.position);
+      row.cardSizes.splice(position, 1);
+      showMessage(`${row.name}: Đã bỏ cụm ${position + 1}.`, "ok");
+      row.cardGroups = row.cardGroups.map((group) => group.filter((member) => member !== position)
+        .map((member) => member > position ? member - 1 : member)).filter((group) => group.length);
+    }
+    if (action === "reset") {
+      row.cardSizes = [];
+      row.cardGroups = [];
+      showMessage(`${row.name}: Đã bỏ cách chia đang sửa. Bấm Xác nhận cách chia cụm hoặc ✓ để cập nhật bảng.`, "ok");
+    }
+    if (action === "copy") {
+      const targets = rows.filter((other) =>
+        other !== row && other.selected && !other.groupDraft && other.periods === row.periods);
+      for (const other of targets) {
+        other.cardSizes = [...row.cardSizes];
+        other.cardGroups = row.cardGroups.map((group) => [...group]);
+      }
+      showMessage(`Đã sao chép cách chia sang ${targets.length} lớp: ${targets.map((other) => other.name).join(", ")}. Xác nhận trên từng thẻ để cập nhật bảng.`, "ok");
+    }
     drawEditor();
     if (action === "add") cards.querySelector(`[data-index="${index}"] [data-size="${row.cardSizes.length - 1}"]`).focus();
   });
   saveSplit.onclick = () => {
     const pending = [...pairs.values()].filter(changed);
     if (!pending.length) {
-      showMessage("");
+      showMessage("Đã kiểm tra. Bản nháp hiện đã đồng bộ với dữ liệu đã lưu.", "ok");
       showSaveSuccess();
       return;
     }
@@ -539,7 +697,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       const { rules } = await request({
         rules: pending.map((row) => ({
           class_id: row.classId, subject_id: row.subjectId,
-          sizes: row.sizes.map(Number), same_teacher: row.sameTeacher, distribution: row.distribution,
+          sizes: row.sizes.map(Number), teacher_groups: row.teacherGroups, distribution: row.distribution,
         })),
       });
       const saved = new Map(rules.map((rule) => [JSON.stringify([rule.class_id, rule.subject_id]), rule]));
@@ -547,12 +705,13 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
         const rule = saved.get(pairKey(row));
         row.rule = rule;
         row.sizes = rule?.sizes.map(String) ?? [];
-        row.sameTeacher = rule?.same_teacher ?? false;
+        row.teacherGroups = rule?.teacher_groups ?? [];
         row.distribution = rule?.distribution ?? "same_session";
+        resetCard(row);
       }
       undoStack.length = 0;
       showSaveSuccess();
-    });
+    }, "Đã lưu cấu hình tiết liền nhau.");
   };
 
   setView(view);

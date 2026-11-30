@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from fastapi import FastAPI
+from sqlalchemy import text
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -46,6 +47,11 @@ def favicon() -> FileResponse:
 @app.on_event("startup")
 def initialize_database() -> None:
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        connection.execute(text("BEGIN IMMEDIATE"))
+        columns = connection.execute(text("PRAGMA table_info(lesson_block_rules)"))
+        if "teacher_groups" not in {column[1] for column in columns}:
+            connection.execute(text("ALTER TABLE lesson_block_rules ADD COLUMN teacher_groups JSON"))
     with SessionLocal.begin() as session:
         if session.get(models.AppSetting, MINIMUM_KEY) is None:
             session.add(models.AppSetting(key=MINIMUM_KEY, value=str(DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK)))
