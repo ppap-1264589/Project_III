@@ -5,12 +5,14 @@ from datetime import timedelta
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 
 from .. import models
 from ..database import SessionLocal
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY,
-    OBJECTIVE_MODE_KEY, get_maximum, get_minimum, get_objective_mode, get_optional_limit, read_all, replace_all,
+    OBJECTIVE_MODE_KEY, apply_table_changes, get_maximum, get_minimum, get_objective_mode,
+    get_optional_limit, read_all, replace_all,
 )
 from ..excel_import import validate_tables
 from ..helpers import teacher_subject_periods
@@ -182,6 +184,82 @@ def save_admin_data(payload: dict) -> dict:
         })
     save_tables(validation["data"])
     return {"saved": True, "message": "Đã lưu các bảng dữ liệu vào cơ sở dữ liệu.", "warnings": validation["warnings"]}
+
+
+def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
+    def key(row, columns):
+        return tuple(str(row.get(column, "")).strip() for column in columns)
+
+    dependencies = [
+        ("Lop", ("lop_id",), ("NhuCau", "Lop_Ban", "PhanCong")),
+        ("Mon", ("mon_id",), ("GV_Mon", "NhuCau", "PhanCong")),
+        ("GiaoVien", ("giao_vien_id",), ("GV_Mon", "GV_Ban", "PhanCong")),
+        ("KhungGio", ("thu", "buoi", "tiet_so"), ("GV_Ban", "Lop_Ban")),
+        ("GV_Mon", ("giao_vien_id", "mon_id"), ("PhanCong",)),
+    ]
+    counts = {}
+    filters = {}
+    for source, columns, dependents in dependencies:
+        def keys(rows):
+            return {key(row, columns) for row in rows
+                    if source != "KhungGio" or row.get("loai_khung") == "Tiết học"}
+
+        removed = keys(before[source]) - keys(tables[source])
+        if not removed:
+            continue
+        for sheet in dependents:
+            filters.setdefault(sheet, []).append({"columns": columns, "keys": sorted(removed)})
+            rows = tables[sheet]
+            tables[sheet] = [row for row in rows if key(row, columns) not in removed]
+            count = len(rows) - len(tables[sheet])
+            if count:
+                counts[sheet] = counts.get(sheet, 0) + count
+    return counts, filters
+
+
+@router.patch("/admin/data")
+def save_admin_changes(payload: dict) -> dict:
+    changes = payload.get("tables")
+    if not isinstance(changes, dict) or not changes or set(changes) - set(SHEETS):
+        raise HTTPException(422, "Cần gửi ít nhất một bảng đầu vào hợp lệ.")
+    for name, rows in changes.items():
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise HTTPException(422, f"Bảng {name} phải là danh sách các dòng dữ liệu.")
+    changes = {
+        name: [row for row in rows if any(str(value).strip() for value in row.values() if value is not None)]
+        for name, rows in changes.items()
+    }
+
+    try:
+        with SessionLocal.begin() as session:
+            session.execute(text("BEGIN IMMEDIATE"))
+            before = read_all(session)
+            tables = before | changes
+            fill_auto_ids(tables)
+            removed, removed_references = prune_removed_references(tables, before)
+            validation = validate_tables(tables, get_minimum(session) or 0)
+            errors = validation["errors"]
+            if "HocKy" not in changes and not before["HocKy"]:
+                errors = [issue for issue in errors if issue["code"] != "SEMESTER_ROW_COUNT"]
+            if errors:
+                raise HTTPException(422, detail={
+                    "message": "Có lỗi dữ liệu. Chưa lưu thay đổi.",
+                    "errors": errors, "warnings": validation["warnings"],
+                })
+            affected = changes.keys() | removed.keys()
+            after = before | {name: validation["data"][name] for name in affected}
+            apply_table_changes(session, before, after)
+            return {
+                "tables": read_all(session, affected),
+                "removed": removed,
+                "removed_references": removed_references,
+                "warnings": validation["warnings"],
+                "has_clearable_data": any(after.values()) or session.get(
+                    models.SavedTimetable, models.SAVED_TIMETABLE_ID
+                ) is not None,
+            }
+    except IntegrityError as exc:
+        raise HTTPException(409, "Không thể lưu do dữ liệu trùng hoặc vi phạm khóa.") from exc
 
 
 @router.delete("/admin/data")

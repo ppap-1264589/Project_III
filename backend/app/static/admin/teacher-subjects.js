@@ -2,14 +2,7 @@ import { escapeHtml } from "./helpers.js";
 import { confirmDelete } from "./table-grid.js?v=delete-layout";
 
 // Bỏ các dòng GV_Mon trỏ tới giáo viên/môn không còn trong bảng cha.
-export function pruneTeacherSubjects(tables) {
-  const teacherIds = new Set((tables.GiaoVien || []).map((t) => String(t.giao_vien_id || "").trim()).filter(Boolean));
-  const subjectIds = new Set((tables.Mon || []).map((s) => String(s.mon_id || "").trim()).filter(Boolean));
-  tables.GV_Mon = (tables.GV_Mon || []).filter((r) => teacherIds.has(r.giao_vien_id) && subjectIds.has(r.mon_id));
-}
-
 export function renderTeacherSubjects(wrap, tables, onChange) {
-  pruneTeacherSubjects(tables);
   const hasId = (value) => String(value || "").trim() !== "";
   const teachers = (tables.GiaoVien || []).filter((t) => hasId(t.giao_vien_id));
   const subjects = (tables.Mon || []).filter((s) => hasId(s.mon_id));
@@ -23,7 +16,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
 
   html += '<table class="edit-grid teacher-subjects-grid"><thead><tr><th>Giáo viên</th><th>Môn có thể dạy</th><th>Thao tác</th></tr></thead><tbody>';
   for (const t of teachers) {
-    const mine = tables.GV_Mon.filter((r) => r.giao_vien_id === t.giao_vien_id).map((r) => r.mon_id);
+    const mine = tables.GV_Mon.filter((r) => r.giao_vien_id === t.giao_vien_id && nameOf.has(r.mon_id)).map((r) => r.mon_id);
     const rest = sortIds(subjects.map((s) => s.mon_id).filter((id) => !mine.includes(id)));
     html += "<tr><td>" + escapeHtml(t.giao_vien_id) + " - " + escapeHtml(t.ten_hien_thi) + "</td><td>";
     html += mine.length ? "" : '<span class="muted">Chưa có môn nào</span>';

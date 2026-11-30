@@ -11,6 +11,11 @@ const endpoint = "/api/lesson-blocks";
 const stateKey = "admin.lesson-blocks.v1";
 
 let cachedState;
+let editorData;
+
+export function invalidateBlockCache() {
+  editorData = undefined;
+}
 
 export function discardBlockDrafts() {
   const state = editorState();
@@ -46,6 +51,17 @@ async function request(payload) {
   return result;
 }
 
+function readEditorData() {
+  if (!editorData) {
+    const pending = request().catch((error) => {
+      if (editorData === pending) invalidateBlockCache();
+      throw error;
+    });
+    editorData = pending;
+  }
+  return editorData;
+}
+
 const validSize = (size) => /^\d+$/.test(size) && Number.isSafeInteger(Number(size)) && Number(size) > 0;
 const total = (sizes) => sizes.reduce((sum, size) => sum + Number(size), 0);
 const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === row.periods;
@@ -64,11 +80,11 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   const panel = document.createElement("div");
   panel.className = "lesson-blocks";
   wrap.replaceChildren(panel);
-  panel.textContent = "Đang tải ràng buộc tiết liền nhau...";
+  if (!editorData) panel.textContent = "Đang tải ràng buộc tiết liền nhau...";
 
   let data;
   try {
-    data = await request();
+    data = await readEditorData();
   } catch (error) {
     panel.textContent = error.message;
     return;
@@ -700,6 +716,8 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
         })),
       });
       const saved = new Map(rules.map((rule) => [JSON.stringify([rule.class_id, rule.subject_id]), rule]));
+      const changedKeys = new Set(pending.map(pairKey));
+      data.rules = data.rules.filter((rule) => !changedKeys.has(keyOf(rule.class_id, rule.subject_id))).concat(rules);
       for (const row of pending) {
         const rule = saved.get(pairKey(row));
         row.rule = rule;

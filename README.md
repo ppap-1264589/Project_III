@@ -17,7 +17,7 @@ Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ 
 ## Nhập và chỉnh sửa dữ liệu
 
 - [Trang chủ](http://localhost:8000/) dùng để kiểm tra và nhập Excel, xem thống kê dữ liệu đã lưu, tổng số tiết dạy và số tiết từng môn của mỗi giáo viên trong tuần mẫu. Xác nhận nhập Excel sẽ thay thế dữ liệu đầu vào đang lưu.
-- [Quản trị dữ liệu](http://localhost:8000/admin) hỗ trợ chỉnh sửa lớp, môn, giáo viên và các ràng buộc. Bấm **Kiểm tra và lưu** để ghi vào SQLite. **Tải lại từ database** bỏ các thay đổi chưa lưu. Nút xóa dòng hoặc bỏ môn yêu cầu bấm lần hai. Nút xóa toàn bộ nằm trong mục thu gọn ở cuối trang.
+- [Quản trị dữ liệu](http://localhost:8000/admin) hỗ trợ chỉnh sửa lớp, môn, giáo viên và các ràng buộc. **Kiểm tra và lưu** ghi bảng hoặc cấu hình đang mở. **Lưu tất cả thay đổi** ở thanh quản trị ghi các bảng dữ liệu và bảng giờ bận đã sửa trong một giao dịch. Các cấu hình chuyên biệt dùng nút lưu tại mục tương ứng. **Tải lại từ database** bỏ các thay đổi chưa lưu. Nút xóa dòng hoặc bỏ môn yêu cầu bấm lần hai. Nút xóa toàn bộ nằm trong mục thu gọn ở cuối trang.
 - **Môn giáo viên có thể dạy** có cột **Thao tác** để thêm môn. Nút bỏ môn nằm cạnh môn tương ứng.
 - **Nhu cầu tiết học** là ma trận lớp × môn, với các cột theo thứ tự của bảng **Môn học**. Kéo để chọn vùng hoặc bấm tên lớp để chọn cả hàng, rồi dùng `Ctrl+C` và `Ctrl+V`. Bấm chuột phải vào tên lớp để sao chép số tiết sang các lớp còn lại cùng khối. Thao tác ghi đè sau lần xác nhận thứ hai.
 - **Khung giờ học** là lưới theo tuần. Có thể thêm, kéo, sửa, xóa và sao chép khung giờ qua các ngày. Khung loại **Tiết học** là vị trí bộ giải có thể dùng. Các hoạt động như **Truy bài** được hiển thị trên lưới.

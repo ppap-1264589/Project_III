@@ -16,6 +16,7 @@ const lesson_options_js_v_all_class_targets_1 = require("./admin/lesson-options.
 const gridWrap = (0, helpers_js_v_refactor_1.byId)("gridWrap");
 const tableSelect = (0, helpers_js_v_refactor_1.byId)("tableSelect");
 const saveButton = (0, helpers_js_v_refactor_1.byId)("saveData");
+const saveAllButton = (0, helpers_js_v_refactor_1.byId)("saveAllData");
 const clearConstraint = (0, helpers_js_v_refactor_1.byId)("clearConstraint");
 const clearTable = (0, helpers_js_v_refactor_1.byId)("clearTable");
 const minimumOption = "minimum_periods_per_teacher";
@@ -42,19 +43,37 @@ const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, block
     ...Object.keys(lesson_options_js_v_all_class_targets_1.lessonOptionTables)];
 const lastTableBySection = { data: null, constraints: null };
 let dataSet = {};
+let savedTables = {};
+let savingTables = false;
+let loadingTables = false;
 let tableColumns = {};
 let activeTable = null;
 let busyTeacher = "";
 let busyClass = "";
 let loadSettingsRequested = false;
 const reloadMessage = "Đã tải lại dữ liệu từ database";
+const noTableChangesMessage = "Không có thay đổi nào trong các bảng cần lưu.";
+const saveAllStatus = (0, helpers_js_v_refactor_1.byId)("saveAllStatus");
 const setStatus = (text, style) => (0, helpers_js_v_refactor_1.showStatus)((0, helpers_js_v_refactor_1.byId)("status"), text, style);
 const showSaveSuccess = () => setStatus(helpers_js_v_refactor_1.saveSuccessMessage, "ok");
+function dismissNoTableChanges() {
+    if (saveAllStatus.textContent === noTableChangesMessage)
+        saveAllStatus.hidden = true;
+}
+document.addEventListener("pointerdown", dismissNoTableChanges, { capture: true });
+document.addEventListener("keydown", dismissNoTableChanges, { capture: true });
+function updateDestructiveActions(hasData) {
+    const actions = (0, helpers_js_v_refactor_1.byId)("destructiveActions");
+    actions.hidden = !hasData;
+    if (actions.hidden)
+        actions.open = false;
+}
 saveButton.addEventListener("click", () => {
     if ((0, helpers_js_v_refactor_1.byId)("status").textContent === helpers_js_v_refactor_1.saveSuccessMessage)
         setStatus("");
 }, { capture: true });
 async function loadData(successMessage = reloadMessage, discardDrafts = false) {
+    loadingTables = saveAllButton.disabled = true;
     setStatus("Đang tải các bảng...");
     try {
         const response = await fetch("/api/admin/data", { cache: "no-store" });
@@ -62,11 +81,10 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
         if (!response.ok)
             throw new Error(result.detail || "Không tải được dữ liệu.");
         dataSet = result.tables;
+        savedTables = structuredClone(dataSet);
+        (0, lesson_blocks_js_v_all_class_targets_1.invalidateBlockCache)();
         (0, lesson_options_js_v_all_class_targets_1.invalidateOptionCache)();
-        const destructiveActions = (0, helpers_js_v_refactor_1.byId)("destructiveActions");
-        destructiveActions.hidden = !result.has_clearable_data;
-        if (destructiveActions.hidden)
-            destructiveActions.open = false;
+        updateDestructiveActions(result.has_clearable_data);
         tableColumns = result.columns;
         if (discardDrafts) {
             (0, lesson_blocks_js_v_all_class_targets_1.discardBlockDrafts)();
@@ -84,9 +102,15 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
         (0, helpers_js_v_refactor_1.byId)("objectivesSection").disabled = false;
         setStatus(successMessage, "ok");
         (0, helpers_js_v_refactor_1.byId)("issues").innerHTML = "";
+        (0, helpers_js_v_refactor_1.byId)("saveAllIssues").innerHTML = "";
+        saveAllStatus.hidden = true;
     }
     catch (error) {
         setStatus(error.message, "bad");
+    }
+    finally {
+        loadingTables = false;
+        saveAllButton.disabled = !Object.keys(tableColumns).length;
     }
 }
 function sectionForTable(table) {
@@ -248,7 +272,7 @@ function renderGrid() {
         updateClearTable();
 }
 function adminWritePending() {
-    return Boolean(objectiveForm.getAttribute("aria-busy") === "true"
+    return Boolean(savingTables || loadingTables || objectiveForm.getAttribute("aria-busy") === "true"
         || gridWrap.querySelector('[aria-busy="true"]')
         || loadSettings.getAttribute("aria-busy") === "true"
         || (saveButton.onclick === saveGridData && saveButton.disabled)
@@ -385,35 +409,58 @@ function withGeneratedIds(rows, column, prefix) {
         return { ...row, [column]: prefix + "-" + crypto.randomUUID() };
     });
 }
+function tableSnapshot(name, rows) {
+    return rows.map((row) => tableColumns[name].map((column) => String(row[column] ?? "").trim()))
+        .filter((row) => row.some(Boolean)).map((row) => JSON.stringify(row)).sort().join("\n");
+}
+function dirtyTable(name) {
+    return tableSnapshot(name, dataSet[name]) !== tableSnapshot(name, savedTables[name]);
+}
 async function saveGridData() {
+    await saveGridTables(false);
+}
+saveAllButton.addEventListener("click", () => saveGridTables(true));
+async function saveGridTables(all) {
+    if (adminWritePending())
+        return;
     (0, table_grid_js_v_delete_layout_1.captureVisibleInputs)(gridWrap, dataSet[activeTable]);
-    (0, teacher_subjects_js_v_delete_layout_1.pruneTeacherSubjects)(dataSet);
-    (0, demand_matrix_js_v_copy_demand_1.pruneDemand)(dataSet);
-    const removedBusy = (0, time_slots_js_1.pruneBusy)(dataSet);
-    (0, class_busy_js_v_all_class_targets_1.pruneClassBusy)(dataSet);
-    if (document.querySelector(".demand-cell.invalid")) {
-        setStatus("Có ô nhu cầu không hợp lệ (cần số nguyên từ 0 đến 40). Hãy sửa các ô viền đỏ.", "bad");
+    const status = all ? saveAllStatus : (0, helpers_js_v_refactor_1.byId)("status");
+    const issues = all ? (0, helpers_js_v_refactor_1.byId)("saveAllIssues") : (0, helpers_js_v_refactor_1.byId)("issues");
+    const report = (message, style) => (0, helpers_js_v_refactor_1.showStatus)(status, message, style);
+    status.hidden = false;
+    issues.innerHTML = "";
+    const names = all ? Object.keys(savedTables).filter(dirtyTable) : [activeTable].filter(dirtyTable);
+    if (!names.length) {
+        report(all ? noTableChangesMessage : "Bảng này chưa có thay đổi.", "ok");
         return;
     }
-    (0, helpers_js_v_refactor_1.byId)("saveData").disabled = true;
-    setStatus("Đang kiểm tra và lưu toàn bộ bảng...");
-    (0, helpers_js_v_refactor_1.byId)("issues").innerHTML = "";
+    if (names.includes("NhuCau") && dataSet.NhuCau.some(({ so_tiet_tuan }) => {
+        const count = Number(so_tiet_tuan);
+        return !Number.isInteger(count) || count < 1 || count > 40;
+    })) {
+        report("Hãy sửa các ô viền đỏ trong bảng Nhu cầu tiết học. Số tiết phải là số nguyên từ 0 đến 40.", "bad");
+        return;
+    }
+    const tables = Object.fromEntries(names.map((name) => [name, dataSet[name]]));
+    if (tables.HocKy)
+        tables.HocKy = withGeneratedIds(tables.HocKy, "hoc_ky_id", "HK");
+    if (tables.NgayNghi)
+        tables.NgayNghi = withGeneratedIds(tables.NgayNghi, "ngay_nghi_id", "NN");
+    savingTables = saveAllButton.disabled = true;
+    (0, helpers_js_v_refactor_1.byId)("adminTables").inert = objectiveForm.inert = (0, helpers_js_v_refactor_1.byId)("destructiveActions").inert = true;
+    report(all ? "Đang kiểm tra và lưu các bảng đã thay đổi..." : "Đang kiểm tra và lưu bảng hiện tại...");
     try {
         const response = await fetch("/api/admin/data", {
-            method: "PUT",
+            method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tables: {
-                    ...dataSet,
-                    HocKy: withGeneratedIds(dataSet.HocKy, "hoc_ky_id", "HK"),
-                    NgayNghi: withGeneratedIds(dataSet.NgayNghi, "ngay_nghi_id", "NN"),
-                } }),
+            body: JSON.stringify({ tables }),
         });
         const result = await (0, helpers_js_v_refactor_1.readResponse)(response);
         if (!response.ok) {
             const detail = result.detail || {};
             if (detail.errors) {
-                setStatus(detail.message || "Có lỗi dữ liệu. Chưa lưu thay đổi.", "bad");
-                (0, helpers_js_v_refactor_1.byId)("issues").innerHTML = detail.errors.concat(detail.warnings || []).map((issue) => {
+                report(detail.message || "Có lỗi dữ liệu. Chưa lưu thay đổi.", "bad");
+                issues.innerHTML = detail.errors.concat(detail.warnings || []).map((issue) => {
                     const where = (labels_js_v_refactor_1.sheetLabels[issue.sheet] || issue.sheet || "Dữ liệu") +
                         (issue.row > 4 ? " · Dòng " + (issue.row - 4) : "") +
                         (issue.column ? " · Cột " + (labels_js_v_refactor_1.columns[issue.column] || issue.column) : "");
@@ -429,18 +476,41 @@ async function saveGridData() {
             }
             return;
         }
-        const warningCount = result.warnings?.length;
-        setStatus(result.message + (warningCount ? " Có " + warningCount + " cảnh báo về tải tiết." : ""), warningCount ? "warn" : "ok");
-        await loadData(helpers_js_v_refactor_1.saveSuccessMessage);
-        if (removedBusy) {
-            setStatus(result.message + " Đã bỏ " + removedBusy + " giờ bận không còn khớp khung giờ mới.", "warn");
+        const blockDataChanged = ["Lop", "Mon", "NhuCau"].some((name) => Object.hasOwn(result.tables, name) &&
+            tableSnapshot(name, result.tables[name]) !== tableSnapshot(name, savedTables[name]));
+        for (const [name, rows] of Object.entries(result.tables)) {
+            if (names.includes(name) || !dirtyTable(name))
+                dataSet[name] = rows;
+            savedTables[name] = structuredClone(rows);
         }
+        for (const [name, filters] of Object.entries(result.removed_references)) {
+            if (names.includes(name) || !dirtyTable(name))
+                continue;
+            for (const { columns: keys, keys: removedKeys } of filters) {
+                const removed = new Set(removedKeys.map((key) => JSON.stringify(key)));
+                dataSet[name] = dataSet[name].filter((row) => !removed.has(JSON.stringify(keys.map((key) => String(row[key] ?? "").trim()))));
+            }
+        }
+        updateDestructiveActions(result.has_clearable_data);
+        (0, lesson_options_js_v_all_class_targets_1.invalidateOptionCache)();
+        if (blockDataChanged)
+            (0, lesson_blocks_js_v_all_class_targets_1.invalidateBlockCache)();
+        if (!(0, helpers_js_v_refactor_1.byId)("adminTables").hidden &&
+            (Object.hasOwn(savedTables, activeTable) || (blockDataChanged && activeTable === blockOption)))
+            renderGrid();
+        const removed = Object.entries(result.removed).map(([name, count]) => count + " dòng trong “" + (labels_js_v_refactor_1.labels[name] || name) + "”");
+        const warningCount = result.warnings.length;
+        const message = all ? "Đã lưu " + names.length + " bảng đã thay đổi." :
+            "Đã lưu bảng “" + (labels_js_v_refactor_1.labels[names[0]] || names[0]) + "”.";
+        report(message + (removed.length ? " Đã bỏ dữ liệu liên quan: " + removed.join(", ") + "." : "") +
+            (warningCount ? " Có " + warningCount + " cảnh báo về tải tiết." : ""), removed.length || warningCount ? "warn" : "ok");
     }
     catch (error) {
-        setStatus(error.message, "bad");
+        report(error.message, "bad");
     }
     finally {
-        (0, helpers_js_v_refactor_1.byId)("saveData").disabled = false;
+        savingTables = saveAllButton.disabled = false;
+        (0, helpers_js_v_refactor_1.byId)("adminTables").inert = objectiveForm.inert = (0, helpers_js_v_refactor_1.byId)("destructiveActions").inert = false;
     }
 }
 let clearTimer = null;
@@ -456,6 +526,8 @@ function disarmClear() {
     }
 });
 (0, helpers_js_v_refactor_1.byId)("clearData").addEventListener("click", async () => {
+    if (adminWritePending())
+        return;
     const button = (0, helpers_js_v_refactor_1.byId)("clearData");
     if (!clearTimer) { // lần bấm 1: chỉ cảnh báo
         button.textContent = "Bấm lần nữa để XÓA TOÀN BỘ";
@@ -714,18 +786,11 @@ function focusCell(wrap, row, column) {
 "./admin/teacher-subjects.js": [{"./helpers.js":"./admin/helpers.js","./table-grid.js?v=delete-layout":"./admin/table-grid.js"}, function (require, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.pruneTeacherSubjects = pruneTeacherSubjects;
 exports.renderTeacherSubjects = renderTeacherSubjects;
 const helpers_js_1 = require("./helpers.js");
 const table_grid_js_v_delete_layout_1 = require("./table-grid.js?v=delete-layout");
 // Bỏ các dòng GV_Mon trỏ tới giáo viên/môn không còn trong bảng cha.
-function pruneTeacherSubjects(tables) {
-    const teacherIds = new Set((tables.GiaoVien || []).map((t) => String(t.giao_vien_id || "").trim()).filter(Boolean));
-    const subjectIds = new Set((tables.Mon || []).map((s) => String(s.mon_id || "").trim()).filter(Boolean));
-    tables.GV_Mon = (tables.GV_Mon || []).filter((r) => teacherIds.has(r.giao_vien_id) && subjectIds.has(r.mon_id));
-}
 function renderTeacherSubjects(wrap, tables, onChange) {
-    pruneTeacherSubjects(tables);
     const hasId = (value) => String(value || "").trim() !== "";
     const teachers = (tables.GiaoVien || []).filter((t) => hasId(t.giao_vien_id));
     const subjects = (tables.Mon || []).filter((s) => hasId(s.mon_id));
@@ -737,7 +802,7 @@ function renderTeacherSubjects(wrap, tables, onChange) {
         : "";
     html += '<table class="edit-grid teacher-subjects-grid"><thead><tr><th>Giáo viên</th><th>Môn có thể dạy</th><th>Thao tác</th></tr></thead><tbody>';
     for (const t of teachers) {
-        const mine = tables.GV_Mon.filter((r) => r.giao_vien_id === t.giao_vien_id).map((r) => r.mon_id);
+        const mine = tables.GV_Mon.filter((r) => r.giao_vien_id === t.giao_vien_id && nameOf.has(r.mon_id)).map((r) => r.mon_id);
         const rest = sortIds(subjects.map((s) => s.mon_id).filter((id) => !mine.includes(id)));
         html += "<tr><td>" + (0, helpers_js_1.escapeHtml)(t.giao_vien_id) + " - " + (0, helpers_js_1.escapeHtml)(t.ten_hien_thi) + "</td><td>";
         html += mine.length ? "" : '<span class="muted">Chưa có môn nào</span>';
@@ -794,7 +859,6 @@ function renderTeacherSubjects(wrap, tables, onChange) {
 "./admin/demand-matrix.js": [{"./helpers.js":"./admin/helpers.js"}, function (require, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.pruneDemand = pruneDemand;
 exports.renderDemandMatrix = renderDemandMatrix;
 const helpers_js_1 = require("./helpers.js");
 function parsePeriods(value) {
@@ -941,21 +1005,15 @@ function bindDemandSelection(wrap, classes) {
     });
 }
 // Bỏ các dòng NhuCau trỏ tới lớp/môn không còn trong bảng cha.
-function pruneDemand(tables) {
-    const ids = (table, col) => new Set((tables[table] || []).map((r) => String(r[col] || "").trim()).filter(Boolean));
-    const classIds = ids("Lop", "lop_id");
-    const subjectIds = ids("Mon", "mon_id");
-    tables.NhuCau = (tables.NhuCau || []).filter((r) => classIds.has(r.lop_id) && subjectIds.has(r.mon_id));
-}
 function renderDemandMatrix(wrap, tables, onChange) {
-    pruneDemand(tables);
     const hasId = (value) => String(value || "").trim() !== "";
     const classes = (tables.Lop || []).filter((c) => hasId(c.lop_id)).sort((a, b) => (Number(a.khoi) - Number(b.khoi)) || String(a.ten_lop).localeCompare(String(b.ten_lop), "vi", { numeric: true }));
     const subjects = (tables.Mon || []).filter((s) => hasId(s.mon_id));
     const unsaved = (tables.Lop || []).length - classes.length + (tables.Mon || []).length - subjects.length;
-    const periods = new Map(tables.NhuCau.map((r) => [r.lop_id + "|" + r.mon_id, Number(r.so_tiet_tuan) || 0]));
-    const classTotal = (classId) => tables.NhuCau.filter((r) => r.lop_id === classId)
-        .reduce((sum, r) => sum + (Number(r.so_tiet_tuan) || 0), 0);
+    const periods = new Map(tables.NhuCau.map((r) => [r.lop_id + "|" + r.mon_id, String(r.so_tiet_tuan)]));
+    const visibleSubjects = new Set(subjects.map((subject) => subject.mon_id));
+    const classTotal = (classId) => tables.NhuCau.filter((r) => r.lop_id === classId && visibleSubjects.has(r.mon_id))
+        .reduce((sum, r) => sum + (parsePeriods(String(r.so_tiet_tuan)) || 0), 0);
     let html = unsaved
         ? '<p class="muted empty-grid">Có ' + unsaved + ' lớp/môn mới chưa có mã nên chưa hiện ở đây. Hãy bấm “Kiểm tra và lưu” trước.</p>'
         : "";
@@ -967,7 +1025,8 @@ function renderDemandMatrix(wrap, tables, onChange) {
             (0, helpers_js_1.escapeHtml)(c.ten_lop) + "</button></th>";
         for (const s of subjects) {
             const value = periods.get(c.lop_id + "|" + s.mon_id) || "";
-            html += '<td><input class="demand-cell" type="number" min="0" max="40" step="1" placeholder="0" value="' + value + '"' +
+            html += '<td><input class="demand-cell' + (parsePeriods(value) === null ? " invalid" : "") +
+                '" type="number" min="0" max="40" step="1" placeholder="0" value="' + (0, helpers_js_1.escapeHtml)(value) + '"' +
                 ' data-class-id="' + (0, helpers_js_1.escapeHtml)(c.lop_id) + '" data-subject-id="' + (0, helpers_js_1.escapeHtml)(s.mon_id) +
                 '" aria-label="' + (0, helpers_js_1.escapeHtml)(c.ten_lop + " - " + s.ten_mon) + '"></td>';
         }
@@ -987,19 +1046,18 @@ function renderDemandMatrix(wrap, tables, onChange) {
         const n = input.validity.badInput ? null : parsePeriods(input.value);
         const valid = n !== null;
         input.classList.toggle("invalid", !valid);
-        if (!valid)
-            return; // giá trị sai: không ghi vào dữ liệu, chặn khi lưu
         const { classId, subjectId } = input.dataset;
         const rows = tables.NhuCau;
         const index = rows.findIndex((r) => r.lop_id === classId && r.mon_id === subjectId);
+        const value = valid ? n : input.value || "invalid";
         if (n === 0) {
             if (index >= 0)
                 rows.splice(index, 1);
         }
         else if (index >= 0)
-            rows[index].so_tiet_tuan = n;
+            rows[index].so_tiet_tuan = value;
         else
-            rows.push({ lop_id: classId, mon_id: subjectId, so_tiet_tuan: n });
+            rows.push({ lop_id: classId, mon_id: subjectId, so_tiet_tuan: value });
         const total = wrap.querySelector('[data-total-for="' + CSS.escape(classId) + '"]');
         if (total)
             total.textContent = classTotal(classId);
@@ -1024,14 +1082,11 @@ function renderDemandMatrix(wrap, tables, onChange) {
 "./admin/time-slots.js": [{"./helpers.js":"./admin/helpers.js","./time-slot-drag.js":"./admin/time-slot-drag.js","./weekly-timeline.js":"./admin/weekly-timeline.js","./time-slot-data.js":"./admin/time-slot-data.js"}, function (require, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.pruneBusy = void 0;
 exports.renderTimeSlots = renderTimeSlots;
 const helpers_js_1 = require("./helpers.js");
 const time_slot_drag_js_1 = require("./time-slot-drag.js");
 const weekly_timeline_js_1 = require("./weekly-timeline.js");
 const time_slot_data_js_1 = require("./time-slot-data.js");
-var time_slot_data_js_2 = require("./time-slot-data.js");
-Object.defineProperty(exports, "pruneBusy", { enumerable: true, get: function () { return time_slot_data_js_2.pruneBusy; } });
 const TYPES = [time_slot_data_js_1.LESSON, time_slot_data_js_1.ACTIVITY];
 const durations = { ...time_slot_data_js_1.DEFAULT_DURATION };
 let tool = time_slot_data_js_1.LESSON;
@@ -1408,7 +1463,6 @@ exports.numbering = numbering;
 exports.blockTitle = blockTitle;
 exports.toRows = toRows;
 exports.placementError = placementError;
-exports.pruneBusy = pruneBusy;
 exports.DAYS = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
 exports.DAY_START = 360, exports.DAY_END = 1080, exports.NOON = 720, exports.STEP = 5, exports.PPM = 1.2;
 exports.LESSON = "Tiết học", exports.ACTIVITY = "Hoạt động";
@@ -1494,13 +1548,6 @@ function placementError(candidates, existing, movingIds = new Set()) {
 }
 const busySlotKey = (row) => [row.thu, row.buoi, Number(row.tiet_so)].join("|");
 exports.busySlotKey = busySlotKey;
-function pruneBusy(tables) {
-    const valid = new Set((tables.KhungGio || []).filter((row) => row.loai_khung === exports.LESSON)
-        .map(exports.busySlotKey));
-    const before = (tables.GV_Ban || []).length;
-    tables.GV_Ban = (tables.GV_Ban || []).filter((row) => valid.has((0, exports.busySlotKey)(row)));
-    return before - tables.GV_Ban.length;
-}
 }],
 "./admin/weekly-timeline.js": [{"./helpers.js":"./admin/helpers.js","./time-slot-data.js":"./admin/time-slot-data.js"}, function (require, exports) {
 "use strict";
@@ -1789,17 +1836,11 @@ function bindConfigurationCopy(wrap, { options, picker, isClass, sourceLabel, de
 "./admin/class-busy.js": [{"./helpers.js":"./admin/helpers.js","./busy-copy.js?v=all-class-targets":"./admin/busy-copy.js","./time-slot-data.js":"./admin/time-slot-data.js","./weekly-timeline.js":"./admin/weekly-timeline.js"}, function (require, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.pruneClassBusy = pruneClassBusy;
 exports.renderClassBusy = renderClassBusy;
 const helpers_js_1 = require("./helpers.js");
 const busy_copy_js_v_all_class_targets_1 = require("./busy-copy.js?v=all-class-targets");
 const time_slot_data_js_1 = require("./time-slot-data.js");
 const weekly_timeline_js_1 = require("./weekly-timeline.js");
-function pruneClassBusy(tables) {
-    const classes = new Set(tables.Lop.map((row) => row.lop_id).filter(Boolean));
-    const lessons = new Set(tables.KhungGio.filter((row) => row.loai_khung === time_slot_data_js_1.LESSON).map(time_slot_data_js_1.busySlotKey));
-    tables.Lop_Ban = tables.Lop_Ban.filter((row) => classes.has(row.lop_id) && lessons.has((0, time_slot_data_js_1.busySlotKey)(row)));
-}
 function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
     const classes = tables.Lop.filter((row) => row.lop_id);
     const slots = tables.KhungGio.filter((row) => row.thu);
@@ -1901,6 +1942,7 @@ function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
 "./admin/lesson-blocks.js": [{"./helpers.js?v=refactor":"./admin/helpers.js","./table-grid.js?v=delete-layout":"./admin/table-grid.js","./lesson-block-matrix.js?v=all-class-targets":"./admin/lesson-block-matrix.js"}, function (require, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.invalidateBlockCache = invalidateBlockCache;
 exports.discardBlockDrafts = discardBlockDrafts;
 exports.renderLessonBlocks = renderLessonBlocks;
 const helpers_js_v_refactor_1 = require("./helpers.js?v=refactor");
@@ -1914,6 +1956,10 @@ const distributions = [
 const endpoint = "/api/lesson-blocks";
 const stateKey = "admin.lesson-blocks.v1";
 let cachedState;
+let editorData;
+function invalidateBlockCache() {
+    editorData = undefined;
+}
 function discardBlockDrafts() {
     const state = editorState();
     state.drafts = {};
@@ -1948,6 +1994,17 @@ async function request(payload) {
     }
     return result;
 }
+function readEditorData() {
+    if (!editorData) {
+        const pending = request().catch((error) => {
+            if (editorData === pending)
+                invalidateBlockCache();
+            throw error;
+        });
+        editorData = pending;
+    }
+    return editorData;
+}
 const validSize = (size) => /^\d+$/.test(size) && Number.isSafeInteger(Number(size)) && Number(size) > 0;
 const total = (sizes) => sizes.reduce((sum, size) => sum + Number(size), 0);
 const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === row.periods;
@@ -1964,10 +2021,11 @@ async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) 
     const panel = document.createElement("div");
     panel.className = "lesson-blocks";
     wrap.replaceChildren(panel);
-    panel.textContent = "Đang tải ràng buộc tiết liền nhau...";
+    if (!editorData)
+        panel.textContent = "Đang tải ràng buộc tiết liền nhau...";
     let data;
     try {
-        data = await request();
+        data = await readEditorData();
     }
     catch (error) {
         panel.textContent = error.message;
@@ -2621,6 +2679,8 @@ async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) 
                 })),
             });
             const saved = new Map(rules.map((rule) => [JSON.stringify([rule.class_id, rule.subject_id]), rule]));
+            const changedKeys = new Set(pending.map(pairKey));
+            data.rules = data.rules.filter((rule) => !changedKeys.has(keyOf(rule.class_id, rule.subject_id))).concat(rules);
             for (const row of pending) {
                 const rule = saved.get(pairKey(row));
                 row.rule = rule;

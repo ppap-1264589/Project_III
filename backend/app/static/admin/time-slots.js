@@ -7,8 +7,6 @@ import {
   toHHMM, toMin, toRows, typeClass, typeLabel,
 } from "./time-slot-data.js";
 
-export { pruneBusy } from "./time-slot-data.js";
-
 const TYPES = [LESSON, ACTIVITY];
 const durations = { ...DEFAULT_DURATION };
 let tool = LESSON;
