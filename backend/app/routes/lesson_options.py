@@ -88,7 +88,9 @@ def editor_data(inputs, scope, entity_id, slot_id, exclude_conflicts=True):
 
 
 @router.get("")
-def read_options(scope: Scope, entity_id: str | None = None, slot_id: str | None = None):
+def read_options(scope: Scope | None = None, entity_id: str | None = None, slot_id: str | None = None):
+    if scope is None and (entity_id is not None or slot_id is not None):
+        raise HTTPException(422, "scope is required for lesson option details.")
     with SessionLocal() as session:
         session.execute(text("BEGIN"))
         inputs = load_solver_input(session)
@@ -102,11 +104,16 @@ def read_options(scope: Scope, entity_id: str | None = None, slot_id: str | None
                           if row[2] == slot_id and row[3 + SCOPES.index(scope)] == entity_id]}
 
     busy_by_kind = {kind: busy_slot_ids(inputs, kind) for kind in ("class", "teacher")}
-    return {
+    overview = {
         "names": {kind: inputs[f"{kind}_names"] for kind in SCOPES},
         "slots": sorted(inputs["slots"], key=slot_sort_key),
-        "busy_slots": busy_by_kind.get(scope, {}),
         "busy_slots_by_kind": busy_by_kind,
+    }
+    if scope is None:
+        return {**overview, "rows_by_scope": {kind: sorted(scope_rows(inputs, kind)) for kind in SCOPES}}
+    return {
+        **overview,
+        "busy_slots": busy_by_kind.get(scope, {}),
         "rows": sorted(scope_rows(inputs, scope)),
         "counts": [
             (mode, slot, (class_id, subject_id, teacher_id)[SCOPES.index(scope)])
