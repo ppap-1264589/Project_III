@@ -117,14 +117,21 @@ let hasSaved = false;
 let unsaved = false;
 
 function renderSchedule(data, message) {
-  const feasible = data.status === "feasible";
-  $("result").className = feasible ? "status warn" : "status ok";
+  const unprovenObjective = data.status === "feasible" && data.objective_mode !== 0;
+  $("result").className = unprovenObjective ? "status warn" : "status ok";
   $("result").innerHTML = `${esc(message)} Học kỳ “${esc(data.semester.name)}”: ${data.semester.weeks} tuần, ` +
     `tổng ${data.lessons.length} tiết.` + listHtml(data.warnings);
 
   $("loads").innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số tiết/tuần</th><th>Tiết trống</th></tr></thead><tbody>' +
     data.teacher_loads.map((t) => `<tr><td>${esc(t.teacher)} (${esc(t.teacher_id)})</td><td>${t.periods}</td><td>${t.gaps ?? "—"}</td></tr>`).join("") +
     "</tbody></table>";
+
+  $("teacherSubjectLoads").innerHTML = teacherSubjectLoadsHtml(data.teacher_loads.map((teacher) => ({
+    id: teacher.teacher_id,
+    name: teacher.teacher,
+    assigned_periods: teacher.periods,
+    subject_periods: teacher.subject_periods,
+  })), esc);
 
   schedule = data;
   $("exportStatus").hidden = true;
@@ -167,14 +174,17 @@ function solve() {
   const limit = $("solveTimeLimit");
   if (!limit.reportValidity()) return;
   return scheduleRequest(`/api/solve?time_limit=${limit.valueAsNumber}`, { method: "POST" },
-    `Đang tìm và tối ưu thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
+    `Đang xếp thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
+    const message = Number.isFinite(data.solve_seconds)
+      ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
+      : data.message;
     if (!data.lessons) {
       $("result").className = "status bad";
-      $("result").innerHTML = esc(data.message) + diagnosticsHtml(data) + listHtml(data.warnings) +
+      $("result").innerHTML = esc(message) + diagnosticsHtml(data) + listHtml(data.warnings) +
         (schedule ? "<p>Bảng bên dưới vẫn là thời khóa biểu từ lần trước.</p>" : "");
       return;
     }
-    renderSchedule(data, data.message + " Lời giải chưa lưu.");
+    renderSchedule(data, message + " Lời giải chưa lưu.");
     unsaved = true;
   });
 }

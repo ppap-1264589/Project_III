@@ -1,4 +1,5 @@
 """Hàm nhỏ dùng chung: xử lý tên thứ/buổi tiếng Việt."""
+from collections import Counter, defaultdict
 import re
 import unicodedata
 
@@ -40,3 +41,21 @@ def slot_sort_key(slot):
     """Sắp theo thứ, buổi (sáng trước chiều), rồi số tiết."""
     day = weekday_index(slot["weekday"])
     return (9 if day is None else day, session_order(slot["session"]), slot["period"])
+
+
+def teacher_subject_periods(result):
+    """Recover weekly subject counts for saved schedules without a breakdown."""
+    loads = result["teacher_loads"]
+    # Lịch cũ chỉ lưu các tiết đã nhân ra học kỳ. Gộp lại theo ô tuần mẫu.
+    subjects = defaultdict(Counter)
+    seen = set()
+    legacy_teachers = {t["teacher_id"] for t in loads if t.get("subject_periods") is None}
+    if legacy_teachers:
+        for row in result["lessons"]:
+            teacher = row["teacher_id"]
+            key = (teacher, row["weekday"], row["session"], row["period"])
+            if teacher in legacy_teachers and key not in seen:
+                seen.add(key)
+                subjects[teacher][row["subject"]] += 1
+    return {t["teacher_id"]: t["subject_periods"] if t.get("subject_periods") is not None
+            else dict(subjects[t["teacher_id"]]) for t in loads}

@@ -1,5 +1,5 @@
 import { escapeHtml } from "./helpers.js";
-import { bindBusyClear, bindBusyCopy } from "./busy-copy.js?v=clear-toolbar";
+import { bindBusyClear, bindBusyCopy } from "./busy-copy.js?v=all-class-targets";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 

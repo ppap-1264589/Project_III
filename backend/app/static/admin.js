@@ -5,9 +5,9 @@ import { pruneTeacherSubjects, renderTeacherSubjects } from "./admin/teacher-sub
 import { pruneDemand, renderDemandMatrix } from "./admin/demand-matrix.js?v=copy-demand";
 import { pruneBusy, renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js?v=clear-toolbar";
-import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=clear-toolbar";
-import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=preserve-scroll";
-import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=search-added-options";
+import { pruneClassBusy, renderClassBusy } from "./admin/class-busy.js?v=all-class-targets";
+import { discardBlockDrafts, renderLessonBlocks } from "./admin/lesson-blocks.js?v=all-class-targets";
+import { discardOptionDrafts, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=all-class-targets";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -18,6 +18,14 @@ const dailyOption = "minimum_periods_per_teacher_per_day";
 const loadSettings = byId("loadSettings");
 const loadControls = loadSettings.querySelectorAll("input");
 const settingMessage = byId("settingMessage");
+const objectiveForm = byId("objectiveSettings");
+const objectiveChoices = byId("objectiveChoices");
+const optimizeGaps = byId("optimizeGaps");
+const balanceSubjects = byId("balanceSubjects");
+const saveObjectives = byId("saveObjectives");
+const reloadObjectives = byId("reloadObjectives");
+const objectiveStatus = byId("objectiveStatus");
+let objectivesLoaded = false;
 const blockOption = "lesson_blocks";
 const settingLabels = {
   ...Object.fromEntries(Object.entries(lessonOptionTables).map(([key, [, , title]]) => [key, title])),
@@ -59,9 +67,14 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
       loadSettingsRequested = false;
     }
     const previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
-    showSection(sectionForTable(previous), previous);
+    const previousSection = sectionForTable(previous);
+    lastTableBySection[previousSection] = previous;
+    const section = sessionStorage.getItem("admin.activeSection") === "objectives"
+      ? "objectives" : previousSection;
+    showSection(section);
     byId("dataSection").disabled = false;
     byId("constraintsSection").disabled = false;
+    byId("objectivesSection").disabled = false;
     setStatus(successMessage, "ok");
     byId("issues").innerHTML = "";
   } catch (error) {
@@ -74,6 +87,18 @@ function sectionForTable(table) {
 }
 
 function showSection(section, preferredTable = lastTableBySection[section]) {
+  sessionStorage.setItem("admin.activeSection", section);
+  byId("adminTables").hidden = section === "objectives";
+  objectiveForm.hidden = section !== "objectives";
+  for (const name of ["data", "constraints", "objectives"]) {
+    const button = byId(name + "Section");
+    button.setAttribute("aria-pressed", String(name === section));
+    button.classList.toggle("secondary", name !== section);
+  }
+  if (section === "objectives") {
+    if (!objectivesLoaded) updateObjectives();
+    return;
+  }
   const tables = [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter(
     (name) => name !== "PhanCong" && sectionForTable(name) === section,
   );
@@ -81,12 +106,6 @@ function showSection(section, preferredTable = lastTableBySection[section]) {
     '<option value="' + escapeHtml(name) + '">' + escapeHtml(settingLabels[name] || labels[name] || name) + "</option>",
   ).join("");
   tableSelect.value = tables.includes(preferredTable) ? preferredTable : tables[0];
-
-  for (const name of ["data", "constraints"]) {
-    const button = byId(name + "Section");
-    button.setAttribute("aria-pressed", String(name === section));
-    button.classList.toggle("secondary", name !== section);
-  }
   byId("tableSelectLabel").textContent = section === "constraints" ? "Loại ràng buộc" : "Bảng";
   renderGrid();
 }
@@ -200,7 +219,8 @@ function renderGrid() {
 }
 
 function adminWritePending() {
-  return Boolean(gridWrap.querySelector('[aria-busy="true"]')
+  return Boolean(objectiveForm.getAttribute("aria-busy") === "true"
+    || gridWrap.querySelector('[aria-busy="true"]')
     || loadSettings.getAttribute("aria-busy") === "true"
     || (saveButton.onclick === saveGridData && saveButton.disabled)
     || byId("clearData").disabled);
@@ -216,15 +236,55 @@ tableSelect.addEventListener("change", () => {
   sessionStorage.setItem("admin.activeTable", activeTable);
 });
 
-for (const section of ["data", "constraints"]) {
+for (const section of ["data", "constraints", "objectives"]) {
   byId(section + "Section").addEventListener("click", () => {
     if (adminWritePending()) return;
-    if (sectionForTable(activeTable) === section) return;
+    if (byId(section + "Section").getAttribute("aria-pressed") === "true") return;
     captureVisibleInputs(gridWrap, dataSet[activeTable]);
     showSection(section);
-    sessionStorage.setItem("admin.activeTable", activeTable);
+    if (section !== "objectives") sessionStorage.setItem("admin.activeTable", activeTable);
   });
 }
+
+objectiveChoices.addEventListener("change", (event) => {
+  if (event.target === balanceSubjects && balanceSubjects.checked) optimizeGaps.checked = true;
+  if (event.target === optimizeGaps && !optimizeGaps.checked) balanceSubjects.checked = false;
+  showStatus(objectiveStatus, "Đã cập nhật lựa chọn. Bấm “Kiểm tra và lưu” để áp dụng.", "");
+});
+
+async function updateObjectives(save = false) {
+  const focused = objectiveForm.contains(document.activeElement) ? document.activeElement : null;
+  const objective_mode = balanceSubjects.checked ? 2 : Number(optimizeGaps.checked);
+  objectiveForm.setAttribute("aria-busy", "true");
+  objectiveChoices.disabled = saveObjectives.disabled = reloadObjectives.disabled = true;
+  showStatus(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "Đang tải hàm mục tiêu...", "");
+  try {
+    const response = await fetch("/api/settings", save ? {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ objective_mode }),
+    } : { cache: "no-store" });
+    const settings = await readResponse(response);
+    if (!response.ok) throw new Error(errorText(settings, "Không cập nhật được hàm mục tiêu."));
+    optimizeGaps.checked = settings.objective_mode >= 1;
+    balanceSubjects.checked = settings.objective_mode === 2;
+    objectivesLoaded = true;
+    showStatus(objectiveStatus, save ? "Đã lưu hàm mục tiêu." : "Đã tải hàm mục tiêu.", "ok");
+  } catch (error) {
+    showStatus(objectiveStatus, error.message, "bad");
+  } finally {
+    objectiveForm.removeAttribute("aria-busy");
+    objectiveChoices.disabled = saveObjectives.disabled = !objectivesLoaded;
+    reloadObjectives.disabled = false;
+    if (document.activeElement === document.body) focused?.focus({ preventScroll: true });
+  }
+}
+
+objectiveForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!saveObjectives.disabled) updateObjectives(true);
+});
+reloadObjectives.addEventListener("click", () => updateObjectives());
 
 gridWrap.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;   // isComposing: không chặn Enter khi đang gõ Telex/VNI

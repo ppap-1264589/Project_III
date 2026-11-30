@@ -1,5 +1,7 @@
 # Project 3 - Xếp thời khóa biểu THCS
 
+**Trạng thái dự án** · Đã hoàn thành Đồ án 3.
+
 Ứng dụng web cục bộ để nhập dữ liệu trường THCS, chỉnh sửa trên lưới và xếp thời khóa biểu bằng OR-Tools CP-SAT. File Excel mẫu dùng dữ liệu giả định để chạy thử đồ án.
 
 ## Chạy thử trên Windows
@@ -14,7 +16,7 @@ Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ 
 
 ## Nhập và chỉnh sửa dữ liệu
 
-- [Trang chủ](http://localhost:8000/) dùng để kiểm tra và nhập Excel, xem thống kê dữ liệu đã lưu và đặt số tiết tối thiểu mỗi giáo viên phải dạy trong tuần mẫu. Xác nhận nhập Excel sẽ thay thế dữ liệu đầu vào đang lưu.
+- [Trang chủ](http://localhost:8000/) dùng để kiểm tra và nhập Excel, xem thống kê dữ liệu đã lưu, tổng số tiết dạy và số tiết từng môn của mỗi giáo viên trong tuần mẫu. Xác nhận nhập Excel sẽ thay thế dữ liệu đầu vào đang lưu.
 - [Quản trị dữ liệu](http://localhost:8000/admin) hỗ trợ chỉnh sửa lớp, môn, giáo viên và các ràng buộc. Bấm **Kiểm tra và lưu** để ghi vào SQLite. **Tải lại từ database** bỏ các thay đổi chưa lưu. Nút xóa dòng hoặc bỏ môn yêu cầu bấm lần hai. Nút xóa toàn bộ nằm trong mục thu gọn ở cuối trang.
 - **Môn giáo viên có thể dạy** có cột **Thao tác** để thêm môn. Nút bỏ môn nằm cạnh môn tương ứng.
 - **Nhu cầu tiết học** là ma trận lớp × môn, với các cột theo thứ tự của bảng **Môn học**. Kéo để chọn vùng hoặc bấm tên lớp để chọn cả hàng, rồi dùng `Ctrl+C` và `Ctrl+V`. Bấm chuột phải vào tên lớp để sao chép số tiết sang các lớp còn lại cùng khối. Thao tác ghi đè sau lần xác nhận thứ hai.
@@ -29,10 +31,14 @@ Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ 
 - Ô giờ bận của lớp hoặc giáo viên không chọn được trong bảng tương ứng. Cả ba bảng loại tổ hợp trùng giờ bận khỏi danh sách thêm mới, kể cả giờ bận vừa đánh dấu trên lưới. Muốn sử dụng lại một giờ bận đã lưu, hãy bỏ chặn rồi lưu bảng giờ bận.
 - Danh sách **Cho phép** giới hạn các tổ hợp có thể xếp vào tiết đó. Tiết vẫn có thể để trống. Danh sách **Ngăn cấm** loại các tổ hợp đã chọn khỏi tiết.
 - **Cụm tiết liền nhau** có ba chế độ **Theo lớp**, **Theo môn** và **Theo bảng** trên một hàng riêng. Theo lớp và theo môn có thể sao chép hoặc xóa cách chia của mục đang chọn. Nút **Xóa toàn bộ cách chia** áp dụng cho toàn bảng.
+- Khi bấm **Xác nhận**, **✓** hoặc áp dụng hàng loạt, giữ nguyên vị trí cuộn của trang và của bảng, tab, bảng và vùng đang thao tác. Ô chỉnh sửa có thể đóng sau khi cập nhật bảng. Hiện phản hồi ngay tại vùng thao tác và ghi rõ thay đổi còn là bản nháp nếu cần bấm **Kiểm tra và lưu** để ghi vào SQLite.
+- Tải lại trang quản trị trong cùng tab sẽ mở lại mục đang dùng. Khi đang ở **Hàm mục tiêu**, cả tải lại trang và nút **Tải lại từ cơ sở dữ liệu** đều giữ mục này mở.
 
 ## Cách xếp thời khóa biểu
 
-Ở [trang xếp lịch](http://localhost:8000/timetable), bấm **Tạo thời khóa biểu**. Bộ giải tạo một tuần mẫu từ nhu cầu tiết học, chuyên môn giáo viên và các khung giờ của trường. Mỗi cặp lớp–môn có một giáo viên đủ chuyên môn. Bộ giải tránh trùng lịch, loại tiết đã chặn theo lớp hoặc giáo viên và buộc mỗi giáo viên đạt số tiết tối thiểu đã cấu hình. Khung giờ học được phép để trống khi lớp đã đủ số tiết hoặc khi cần để thỏa các ràng buộc. Trong các lịch hợp lệ, bộ giải tìm lịch có ít tiết trống của giáo viên nhất. Trạng thái `optimal` nghĩa là đã chứng minh được số tiết trống nhỏ nhất. Trạng thái `feasible` nghĩa là hết thời gian giải trước khi chứng minh được, nên lịch hợp lệ nhưng có thể còn giảm được tiết trống. Tiết trống là tiết giáo viên rảnh nhưng nằm giữa hai tiết có dạy trong cùng một buổi, ví dụ dạy tiết 1 và tiết 4 thì có 2 tiết trống. Tiết giáo viên đã báo bận không tính là tiết trống. Bảng số tiết giáo viên có thêm cột **Tiết trống**.
+Ở **Quản trị dữ liệu → Hàm mục tiêu**, chọn tiêu chí rồi bấm **Kiểm tra và lưu**. Khi bỏ chọn cả hai, bộ giải tìm một lịch thỏa các ràng buộc bắt buộc. Chọn **Tối ưu giảm tiết trống cho giáo viên** để giảm tổng số tiết giáo viên còn rảnh giữa hai tiết dạy trong cùng một buổi. Chọn **Cân bằng chuyên môn cho một giáo viên** sẽ tự bật tiêu chí thứ nhất. Bộ giải ưu tiên giảm tiết trống trước, rồi ưu tiên chia đều số tiết giữa các môn có thể phân công cho từng giáo viên. Cân bằng là tiêu chí mềm.
+
+Ở [trang xếp lịch](http://localhost:8000/timetable), bấm **Tạo thời khóa biểu**. Bộ giải tạo một tuần mẫu từ dữ liệu đã lưu và luôn áp dụng các ràng buộc bắt buộc, gồm giờ bận, chuyên môn và định mức tiết dạy đã cấu hình. Trạng thái `optimal` cho biết đã chứng minh tối ưu theo các tiêu chí đã bật. Trạng thái `feasible` cho biết đã tìm được lịch hợp lệ. Thông báo kết quả cho biết còn tiêu chí nào chưa chứng minh tối ưu.
 
 Ứng dụng áp tuần mẫu cho cả học kỳ và bỏ các tiết rơi vào ngày nghỉ cố định. Hiện chưa tự xếp tiết học bù hoặc giải lại lịch riêng cho tuần có ngày nghỉ.
 
@@ -41,6 +47,10 @@ Sau khi tạo lịch, chọn **Tuần**, **Xem theo** và tên lớp hoặc giá
 Bấm **Tải Excel tuần này** để lưu bảng của tuần và lớp hoặc giáo viên đang chọn thành file `.xlsx`. Có thể mở mục **Tất cả tiết học trong tuần** để xem danh sách của toàn trường.
 
 Bấm **Lưu thời khóa biểu** để lưu lời giải hiện tại vào SQLite và cập nhật số tiết dạy trong tuần mẫu trên trang chủ. Hệ thống giữ một lời giải, nên lần lưu tiếp theo sẽ thay thế lời giải trước. Bấm **Tải lại lời giải đã có** để mở lịch đã lưu. Trình duyệt ghi nhớ bảng đang mở khi tải lại trang quản trị trong cùng tab.
+
+Ô **Thời gian tối đa (giây)** mặc định là 30. Thông báo kết quả hiển thị thời gian chạy thực tế của bộ giải đến hai chữ số thập phân, kể cả khi hết giờ. Nếu hết giờ trước khi tìm được lịch hợp lệ hoặc chứng minh vô nghiệm, bộ giải trả `UNKNOWN` và giao diện báo chưa đủ thông tin để kết luận dữ liệu mâu thuẫn. Có thể thử tăng giới hạn lên 180 giây để bộ giải có thêm thời gian tìm lịch và tối ưu.
+
+Bên dưới bảng thời khóa biểu, **Tải tiết dạy trong tuần của giáo viên** hiển thị tổng số tiết và số tiết trống. **Phân công chuyên môn của giáo viên** liệt kê số tiết từng môn theo cùng cách trình bày với trang chủ. Cả hai bảng thống kê theo tuần mẫu của lịch đang xem, kể cả khi lời giải mới chưa lưu. Trang chủ cập nhật hai thống kê này sau khi bấm **Lưu thời khóa biểu**.
 
 ## Excel và lưu trữ
 

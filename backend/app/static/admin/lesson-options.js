@@ -1,5 +1,5 @@
 import { errorText, escapeHtml as esc, readResponse } from "./helpers.js?v=refactor";
-import { bindConfigurationCopy } from "./busy-copy.js?v=configuration-copy";
+import { bindConfigurationCopy } from "./busy-copy.js?v=all-class-targets";
 import { confirmDelete } from "./table-grid.js?v=delete-layout";
 import { busySlotKey } from "./time-slot-data.js";
 
@@ -552,7 +552,7 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
     }
     entity.disabled = false;
     bindConfigurationCopy(panel, {
-      options, picker: entity, sourceLabel: `${title} nguồn`,
+      options, picker: entity, isClass: scope === "class", sourceLabel: `${title} nguồn`,
       describe: (source) => `Sao chép ${rowsFor(state.rows, source).length} phương án đã xác nhận.
         Cấu hình tại các đích đã chọn sẽ bị ghi đè trong bản nháp.`,
       onCopy: (source, targets) => {

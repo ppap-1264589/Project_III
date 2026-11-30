@@ -70,6 +70,11 @@ async function refreshData() {
   byId("teacherLoadSource").textContent = summary.has_saved_timetable
     ? "Theo thời khóa biểu đã lưu."
     : "Chưa có thời khóa biểu đã lưu.";
+  byId("teacherSubjectSource").textContent = summary.has_saved_timetable
+    ? "Số tiết từng môn trong tuần của thời khóa biểu đã lưu."
+    : "Phân công sẽ xuất hiện sau khi lưu thời khóa biểu.";
+  byId("teacherSubjectLoads").innerHTML = summary.has_saved_timetable
+    ? teacherSubjectLoadsHtml(teachers, escapeHtml) : "";
 }
 
 window.addEventListener("pageshow", (event) => {
