@@ -144,7 +144,7 @@ function renderSchedule(data, message) {
 
 let activeRun = null;
 
-function updateActions(busy = false) {
+function updateActions(busy = activeRun !== null) {
   $("solve").disabled = busy;
   $("solveTimeLimit").disabled = busy;
   $("loadSaved").disabled = busy || !hasSaved;
@@ -180,20 +180,37 @@ async function stopSolve() {
   const box = $("result");
   box.textContent = "Đang dừng bộ giải…";
   try {
-    // The stop request can reach the server before the solve request is registered.
-    for (let attempt = 0; attempt < 20 && activeRun === runId; attempt++) {
-      const response = await fetch(`/api/solve/${runId}`, { method: "DELETE" });
-      if (response.ok || activeRun !== runId) return;
-      if (response.status !== 404) break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    if (activeRun === runId) throw new Error("Chưa dừng được bộ giải. Hãy thử lại.");
+    const response = await fetch(`/api/solve/${runId}`, { method: "DELETE" });
+    if (!response.ok) throw new Error();
   } catch {
     if (activeRun !== runId) return;
     button.disabled = false;
     box.className = "status bad";
     box.textContent = "Chưa dừng được bộ giải. Hãy thử lại.";
   }
+}
+
+const waitForPoll = () => new Promise((resolve) => setTimeout(resolve, 1000));
+
+async function requestSolve(url, method) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    let response;
+    let data;
+    try {
+      response = await fetch(url, { method, cache: "no-store" });
+      if (response.headers.get("content-type")?.includes("application/json")) {
+        data = await response.json();
+      }
+    } catch {
+      // A broken connection or incomplete JSON can be retried with the same run ID.
+    }
+    if (data && response.ok) return { status: response.status, data };
+    if (response && !response.ok && response.status < 502 && response.status !== 408 && response.status !== 429) {
+      throw new Error(typeof data?.detail === "string" ? data.detail : `Máy chủ báo lỗi HTTP ${response.status}.`);
+    }
+    if (attempt < 5) await waitForPoll();
+  }
+  throw new Error("Mất kết nối khi lấy trạng thái xếp lịch. Máy chủ có thể vẫn đang xử lý.");
 }
 
 async function solve() {
@@ -203,30 +220,46 @@ async function solve() {
   activeRun = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
   const stopButton = $("stopSolve");
-  stopButton.disabled = false;
+  stopButton.disabled = true;
   stopButton.hidden = false;
+  const box = $("result");
+  updateActions(true);
+  box.className = "status";
+  box.textContent = "Đang gửi yêu cầu xếp thời khóa biểu…";
   try {
-    await scheduleRequest(`/api/solve?time_limit=${limit.valueAsNumber}&run_id=${activeRun}`, { method: "POST" },
-      `Đang xếp thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
-      const message = Number.isFinite(data.solve_seconds)
-        ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
-        : data.message;
-      if (data.status === "cancelled") {
-        $("result").textContent = message;
-        return;
-      }
-      if (!data.lessons) {
-        $("result").className = "status bad";
-        $("result").innerHTML = esc(message) + diagnosticsHtml(data) + listHtml(data.warnings) +
-          (schedule ? "<p>Bảng bên dưới vẫn là thời khóa biểu từ lần trước.</p>" : "");
-        return;
-      }
-      renderSchedule(data, message + " Lời giải chưa lưu.");
-      unsaved = true;
-    });
+    const url = `/api/solve/${activeRun}`;
+    const accepted = await requestSolve(`/api/solve?time_limit=${limit.valueAsNumber}&run_id=${activeRun}`, "POST");
+    if (accepted.status !== 202) throw new Error("Máy chủ chưa hỗ trợ xếp lịch theo lượt.");
+    stopButton.disabled = false;
+    box.textContent = `Đang xếp thời khóa biểu với giới hạn ${limit.valueAsNumber} giây.`;
+    let result;
+    do {
+      await waitForPoll();
+      result = await requestSolve(url, "GET");
+    } while (result.status === 202);
+    const { data } = result;
+    const message = Number.isFinite(data.solve_seconds)
+      ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
+      : data.message;
+    if (data.status === "cancelled") {
+      box.textContent = message;
+      return;
+    }
+    if (!data.lessons) {
+      box.className = "status bad";
+      box.innerHTML = esc(message) + diagnosticsHtml(data) + listHtml(data.warnings) +
+        (schedule ? "<p>Bảng bên dưới vẫn là thời khóa biểu từ lần trước.</p>" : "");
+      return;
+    }
+    renderSchedule(data, message + " Lời giải chưa lưu.");
+    unsaved = true;
+  } catch (error) {
+    box.className = "status bad";
+    box.textContent = error.message;
   } finally {
     activeRun = null;
     stopButton.hidden = true;
+    updateActions();
   }
 }
 

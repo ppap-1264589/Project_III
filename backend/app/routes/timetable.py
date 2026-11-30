@@ -2,14 +2,15 @@
 import json
 import logging
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from subprocess import PIPE, Popen
-from threading import Event, Lock
+from threading import Lock
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.dialects.sqlite import insert
@@ -25,8 +26,21 @@ from ..timetable_export import WeeklyGrid, export_weekly_grid
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger("uvicorn.error")
-active_solves = {}
-active_solves_lock = Lock()
+SOLVE_RESULT_TTL = 15 * 60
+
+
+@dataclass
+class SolveRun:
+    process: Popen
+    time_limit: int
+    cancelled: bool = False
+    status_code: int = 200
+    result: dict | None = None
+    expires_at: float | None = None
+
+
+solve_runs: dict[UUID, SolveRun] = {}
+solve_runs_lock = Lock()
 
 
 class TeacherLoad(BaseModel):
@@ -135,51 +149,93 @@ def _solve_timetable_request(time_limit: int) -> dict:
     return result
 
 
-@router.post("/solve")
-def solve(time_limit: Annotated[int, Query(ge=1, le=3600)] = 30, run_id: UUID | None = None) -> dict:
-    logger.info("Đã nhận yêu cầu xếp lịch | run_id=%s | giới hạn=%ss", run_id or "-", time_limit)
-    if run_id is None:
-        return _solve_timetable_request(time_limit)
-
-    cancelled = Event()
-    with active_solves_lock:
-        if run_id in active_solves:
-            raise HTTPException(409, "Lượt xếp lịch này đang chạy.")
-        process = Popen(
-            [sys.executable, "-m", "app.routes.timetable", str(time_limit)],
-            cwd=Path(__file__).resolve().parents[2],
-            stdout=PIPE,
-        )
-        active_solves[run_id] = (process, cancelled)
-
+def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
+    process = run.process
     try:
         output, _ = process.communicate()
+        if process.returncode == 0:
+            status_code, result = json.loads(output)
+            if status_code != 200:
+                result = {"detail": result}
+        else:
+            status_code, result = 500, {"detail": "Bộ giải đã kết thúc mà chưa trả kết quả."}
+    except Exception:
+        logger.exception("Lỗi khi đọc kết quả xếp lịch | run_id=%s", run_id.hex)
+        status_code, result = 500, {"detail": "Không đọc được kết quả từ bộ giải."}
     finally:
-        with active_solves_lock:
-            del active_solves[run_id]
         if process.poll() is None:
             process.terminate()
             process.wait()
 
-    if cancelled.is_set():
-        return {"status": "cancelled", "message": "Đã dừng bộ giải."}
-    if process.returncode != 0:
-        raise HTTPException(500, "Bộ giải đã kết thúc mà chưa trả kết quả.")
-    status, result = json.loads(output)
-    if status != 200:
-        raise HTTPException(status, result)
-    return result
+    with solve_runs_lock:
+        if run.cancelled:
+            status_code, result = 200, {"status": "cancelled", "message": "Đã dừng bộ giải."}
+        run.status_code = status_code
+        run.result = result
+        run.expires_at = monotonic() + SOLVE_RESULT_TTL
+    logger.info("Đã kết thúc xếp lịch | run_id=%s | trạng thái=%s",
+                run_id.hex, result.get("status", f"HTTP {status_code}"))
+
+
+@router.post("/solve")
+def solve(
+    response: Response,
+    background_tasks: BackgroundTasks,
+    time_limit: Annotated[int, Query(ge=1, le=3600)] = 30,
+    run_id: UUID | None = None,
+) -> dict:
+    if run_id is None:
+        logger.info("Đã nhận yêu cầu xếp lịch | run_id=- | giới hạn=%ss", time_limit)
+        return _solve_timetable_request(time_limit)
+
+    with solve_runs_lock:
+        now = monotonic()
+        for expired_id in [
+            key for key, run in solve_runs.items()
+            if run.expires_at is not None and run.expires_at <= now
+        ]:
+            del solve_runs[expired_id]
+        run = solve_runs.get(run_id)
+        if run is None:
+            logger.info("Đã nhận yêu cầu xếp lịch | run_id=%s | giới hạn=%ss", run_id.hex, time_limit)
+            process = Popen(
+                [sys.executable, "-m", "app.routes.timetable", str(time_limit)],
+                cwd=Path(__file__).resolve().parents[2],
+                stdout=PIPE,
+            )
+            run = solve_runs[run_id] = SolveRun(process, time_limit)
+            background_tasks.add_task(collect_solve_result, run_id, run)
+        elif run.time_limit != time_limit:
+            raise HTTPException(409, "Mã lượt giải đã được dùng với giới hạn khác.")
+    response.status_code = 202
+    response.headers["Location"] = f"/api/solve/{run_id.hex}"
+    return {"run_id": run_id.hex}
+
+
+@router.get("/solve/{run_id}")
+async def get_solve_result(run_id: UUID, response: Response) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    with solve_runs_lock:
+        run = solve_runs.get(run_id)
+        if run is None or (run.expires_at is not None and run.expires_at <= monotonic()):
+            raise HTTPException(404, "Không tìm thấy lượt giải hoặc kết quả đã hết hạn.",
+                                headers={"Cache-Control": "no-store"})
+        if run.result is None:
+            response.status_code = 202
+            return {"status": "running"}
+        response.status_code = run.status_code
+        return run.result
 
 
 @router.delete("/solve/{run_id}", status_code=204)
 async def stop_solve(run_id: UUID) -> Response:
-    with active_solves_lock:
-        if run_id not in active_solves:
-            raise HTTPException(404, "Lượt xếp lịch chưa bắt đầu hoặc đã kết thúc.")
-        process, cancelled = active_solves[run_id]
-        if not cancelled.is_set():
-            process.terminate()
-            cancelled.set()
+    with solve_runs_lock:
+        run = solve_runs.get(run_id)
+        if run is None or (run.expires_at is not None and run.expires_at <= monotonic()):
+            raise HTTPException(404, "Không tìm thấy lượt giải hoặc kết quả đã hết hạn.")
+        if run.result is None and not run.cancelled and run.process.poll() is None:
+            run.process.terminate()
+            run.cancelled = True
     return Response(status_code=204)
 
 
