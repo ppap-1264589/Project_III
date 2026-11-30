@@ -8,8 +8,8 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 
 | Page | Purpose |
 | --- | --- |
-| `/` | Excel import, saved-data counts, and minimum weekly periods per teacher |
-| `/admin` | Data editing, weekly availability, lesson options, and consecutive-period rules |
+| `/` | Excel import, saved-data counts, weekly teacher loads, and subject assignments |
+| `/admin` | Data editing, scheduling constraints, and objective settings |
 | `/timetable` | Solve and view the timetable by week |
 | `/docs` | API documentation |
 
@@ -24,6 +24,8 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 
 ## Admin behavior
 
+- Keep the current section, table, selection context, and both page and grid scroll positions when a user clicks **Xác nhận**, **✓**, or applies a bulk change. Update the affected rows in place or restore scroll after rendering. Close the editor when appropriate and show feedback beside the work area. Use `focus({ preventScroll: true })` when restoring focus. Confirmations update the draft when **Kiểm tra và lưu** is the database write boundary.
+
 - `admin.js` manages draft state. **Kiểm tra và lưu** validates and writes it. Reload discards unsaved edits. Row and subject removal require two clicks. The same button width is used for both labels, and a pending selection is highlighted. Clearing the current table edits the draft. The separate all-data action is in a collapsed section.
 - `static/admin/demand-matrix.js` uses the same subject order as the Subjects table. The grid supports selecting a range or class row, copying and pasting with the clipboard, and copying a class row to the rest of its grade after a second confirmation.
 - `static/admin/table-grid.js` displays semester and holiday dates as `dd/mm/yy`, with a native date picker. The two IDs are hidden and generated when saving new rows. API dates use ISO format.
@@ -37,7 +39,11 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 - Each option targets a weekday teaching slot and an exact class, subject, and teacher tuple. The solver applies every relevant allow list and excludes matching forbids. These checks apply to single periods and each period of a consecutive block. Availability, teacher qualifications, and positive lesson demand also constrain eligible assignments.
 - The former fixed-lesson editor and route were removed. The current timetable endpoint reads `lesson_options`. The solver and diagnostics still accept legacy fixed lessons in direct calls covered by tests. Existing SQLite files may retain the unused `fixed_lessons` table because startup only creates missing tables.
 
-`routes/timetable.py` reads the database and calls `solver.py`. CP-SAT solves one sample week using `NhuCau`, `GV_Mon`, teaching slots from `KhungGio`, `GV_Ban`, and `Lop_Ban`. Each class–subject pair is assigned to one qualified teacher. Classes and teachers cannot be double-booked. The solver excludes blocked slots and enforces the configured weekly minimum for every teacher. Unused teaching slots are allowed. The minimum applies to the sample week. The objective minimizes teacher gaps: a free, non-blocked teaching slot between two taught slots in the same weekday and session. A `feasible` status means the time limit ended before the minimum was proven, and the message says so. Teacher loads include a `gaps` count per teacher.
+`routes/timetable.py` reads the database and calls `solver.py`. CP-SAT solves one sample week. It enforces the configured teaching limits, qualifications, and availability, and prevents class and teacher clashes.
+
+- `objective_mode` in `AppSetting` stores the three states of **Hàm mục tiêu**. Mode 0 (the default in the app) finds a feasible schedule, mode 1 minimizes teacher gaps, and mode 2 also balances each teacher's subject mix. A gap is an available teaching slot between two taught slots on the same weekday and session.
+- Mode 2 sums absolute deviations `|k * subject_periods - teacher_periods|` over each teacher's `k` subjects with assignment candidates. A gap gets a weight greater than the upper bound of the entire balance penalty, so balance can improve only at equal gap count. Retain the first feasible schedule if optimization times out without a solution.
+- Saved teacher loads carry per-subject totals from the sample week before holiday expansion. For old snapshots the homepage deduplicates the expanded lessons by weekly slot and marks incomplete breakdowns.
 
 `calendar_expand.py` repeats the sample week across the semester and omits lessons on fixed holidays. Holiday weeks may therefore have fewer lessons. Make-up scheduling and date-specific availability remain future work.
 

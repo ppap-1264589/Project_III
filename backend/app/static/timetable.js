@@ -117,8 +117,8 @@ let hasSaved = false;
 let unsaved = false;
 
 function renderSchedule(data, message) {
-  const feasible = data.status === "feasible";
-  $("result").className = feasible ? "status warn" : "status ok";
+  const unprovenObjective = data.status === "feasible" && data.objective_mode !== 0;
+  $("result").className = unprovenObjective ? "status warn" : "status ok";
   $("result").innerHTML = `${esc(message)} Học kỳ “${esc(data.semester.name)}”: ${data.semester.weeks} tuần, ` +
     `tổng ${data.lessons.length} tiết.` + listHtml(data.warnings);
 
@@ -167,7 +167,7 @@ function solve() {
   const limit = $("solveTimeLimit");
   if (!limit.reportValidity()) return;
   return scheduleRequest(`/api/solve?time_limit=${limit.valueAsNumber}`, { method: "POST" },
-    `Đang tìm và tối ưu thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
+    `Đang xếp thời khóa biểu trong tối đa ${limit.valueAsNumber} giây.`, (data) => {
     if (!data.lessons) {
       $("result").className = "status bad";
       $("result").innerHTML = esc(data.message) + diagnosticsHtml(data) + listHtml(data.warnings) +

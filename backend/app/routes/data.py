@@ -1,5 +1,6 @@
 """API quản lý dữ liệu đầu vào: sửa trên lưới, cài đặt, thống kê."""
 import re
+from collections import Counter, defaultdict
 from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
@@ -10,7 +11,7 @@ from .. import models
 from ..database import SessionLocal
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY,
-    get_maximum, get_minimum, get_optional_limit, read_all, replace_all,
+    OBJECTIVE_MODE_KEY, get_maximum, get_minimum, get_objective_mode, get_optional_limit, read_all, replace_all,
 )
 from ..excel_import import validate_tables
 from ..input_schema import SHEETS
@@ -20,6 +21,7 @@ from .excel import clear_previews
 router = APIRouter(prefix="/api")
 
 class SettingsUpdate(BaseModel):
+    objective_mode: int = Field(default=0, ge=0, le=2)
     minimum_periods_per_teacher: int | None = Field(default=None, ge=0, le=40)
     maximum_periods_per_teacher: int | None = Field(default=None, ge=0)
     minimum_periods_per_teacher_per_day: int | None = Field(default=None, ge=0)
@@ -28,8 +30,9 @@ class SettingsUpdate(BaseModel):
 
 # ---------- Cài đặt ----------
 
-def teaching_limits(session) -> dict:
+def read_settings(session) -> dict:
     return {
+        OBJECTIVE_MODE_KEY: get_objective_mode(session),
         MINIMUM_KEY: get_minimum(session),
         MAXIMUM_KEY: get_maximum(session),
         DAILY_MINIMUM_KEY: get_optional_limit(session, DAILY_MINIMUM_KEY),
@@ -41,7 +44,7 @@ def teaching_limits(session) -> dict:
 def get_settings() -> dict:
     with SessionLocal() as session:
         session.execute(text("BEGIN"))
-        return teaching_limits(session)
+        return read_settings(session)
 
 
 @router.put("/settings")
@@ -49,12 +52,12 @@ def update_settings(payload: SettingsUpdate) -> dict:
     changes = payload.model_dump(exclude_unset=True)
     with SessionLocal.begin() as session:
         session.execute(text("BEGIN IMMEDIATE"))
-        limits = teaching_limits(session) | changes
+        settings = read_settings(session) | changes
         for min_key, max_key, unit in [
             (MINIMUM_KEY, MAXIMUM_KEY, "tuần"),
             (DAILY_MINIMUM_KEY, DAILY_MAXIMUM_KEY, "ngày"),
         ]:
-            minimum, maximum = limits[min_key], limits[max_key]
+            minimum, maximum = settings[min_key], settings[max_key]
             if minimum is not None and maximum is not None and minimum > maximum:
                 raise HTTPException(422, f"Mức tối thiểu theo {unit} không được lớn hơn mức tối đa.")
         for key, value in changes.items():
@@ -68,7 +71,7 @@ def update_settings(payload: SettingsUpdate) -> dict:
                 session.add(models.AppSetting(key=key, value=str(value)))
             else:
                 item.value = str(value)
-    return limits
+    return settings
 
 
 # ---------- Thống kê trang chủ ----------
@@ -106,7 +109,23 @@ def list_teachers() -> list[dict]:
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None:
             loads = sorted(saved.result["teacher_loads"], key=lambda item: item["teacher_id"])
-            return [{"id": t["teacher_id"], "name": t["teacher"], "assigned_periods": t["periods"]} for t in loads]
+            # Lịch cũ chỉ lưu các tiết đã nhân ra học kỳ. Gộp lại theo ô tuần mẫu.
+            subjects = defaultdict(Counter)
+            seen = set()
+            legacy_teachers = {t["teacher_id"] for t in loads if t.get("subject_periods") is None}
+            if legacy_teachers:
+                for row in saved.result["lessons"]:
+                    teacher = row["teacher_id"]
+                    key = (teacher, row["weekday"], row["session"], row["period"])
+                    if teacher in legacy_teachers and key not in seen:
+                        seen.add(key)
+                        subjects[teacher][row["subject"]] += 1
+            return [
+                {"id": t["teacher_id"], "name": t["teacher"], "assigned_periods": t["periods"],
+                 "subject_periods": t.get("subject_periods") if t.get("subject_periods") is not None
+                 else dict(subjects[t["teacher_id"]])}
+                for t in loads
+            ]
         teachers = session.scalars(select(models.Teacher).order_by(models.Teacher.id))
         return [{"id": t.id, "name": t.display_name, "assigned_periods": 0} for t in teachers]
 

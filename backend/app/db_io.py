@@ -101,6 +101,13 @@ def get_minimum(session: Session) -> int | None:
         return DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
 
 
+OBJECTIVE_MODE_KEY = "objective_mode"
+
+
+def get_objective_mode(session: Session) -> int:
+    return get_optional_limit(session, OBJECTIVE_MODE_KEY) or 0
+
+
 def get_maximum(session: Session) -> int | None:
     return get_optional_limit(session, MAXIMUM_KEY)
 

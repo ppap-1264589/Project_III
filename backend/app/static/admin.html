@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quản trị dữ liệu</title>
-  <link rel="stylesheet" href="/static/app.css?v=action-feedback">
-  <script type="module" src="/static/admin.js?v=preserve-scroll"></script>
+  <link rel="stylesheet" href="/static/app.css?v=objective-settings">
+  <script type="module" src="/static/admin.js?v=objective-settings"></script>
   <script src="/static/number-wheel.js" defer></script>
 </head>
 <body>
@@ -29,7 +29,22 @@
       <div class="row" id="adminSections" role="group" aria-label="Phần quản trị">
         <button type="button" id="dataSection" aria-pressed="true" aria-controls="tableSelect gridWrap" disabled>Dữ liệu</button>
         <button type="button" id="constraintsSection" class="secondary" aria-pressed="false" aria-controls="tableSelect gridWrap" disabled>Ràng buộc</button>
+        <button type="button" id="objectivesSection" class="secondary" aria-pressed="false" aria-controls="objectiveSettings" disabled>Hàm mục tiêu</button>
       </div>
+      <form id="objectiveSettings" class="section-heading" aria-label="Hàm mục tiêu" hidden>
+        <fieldset id="objectiveChoices" aria-describedby="objectiveExplanation" disabled>
+          <legend>Tiêu chí xếp lịch</legend>
+          <label><input id="optimizeGaps" type="checkbox"> Tối ưu giảm tiết trống cho giáo viên</label>
+          <p class="muted">Giảm tổng số tiết giáo viên còn rảnh giữa hai tiết dạy trong cùng một buổi.</p>
+          <label><input id="balanceSubjects" type="checkbox"> Cân bằng chuyên môn cho một giáo viên</label>
+          <p class="muted">Ưu tiên chia đều số tiết giữa các môn có thể phân công cho mỗi giáo viên. Tiêu chí này tự bật giảm tiết trống và chỉ cân bằng chuyên môn trong các lịch giữ được cùng mức tiết trống.</p>
+        </fieldset>
+        <p id="objectiveExplanation" class="muted">Bỏ chọn cả hai để tìm một lịch đáp ứng các ràng buộc bắt buộc. Cấu hình áp dụng từ lần xếp lịch tiếp theo sau khi lưu.</p>
+        <button id="saveObjectives" type="submit" disabled>Kiểm tra và lưu</button>
+        <button id="reloadObjectives" type="button" class="secondary">Tải lại từ cơ sở dữ liệu</button>
+        <p id="objectiveStatus" class="status" role="status"></p>
+      </form>
+      <div id="adminTables">
       <div class="admin-controls">
         <label id="tableSelectLabel" for="tableSelect">Bảng</label>
         <select id="tableSelect"></select>
@@ -66,6 +81,7 @@
         </div>
         <p class="muted">Để trống một ô rồi bấm nút lưu tương ứng để bỏ giới hạn đó.</p>
         <p id="settingMessage" class="status" role="status"></p>
+      </div>
       </div>
     </section>
     <section>
