@@ -32,7 +32,7 @@ function confirmedRows(state, kind) {
 
 async function request(params, payload) {
   const path = payload ? "/batch" : "";
-  const response = await fetch("/api/lesson-options" + path + "?" + new URLSearchParams(params), {
+  const response = await fetch("/api/timetable/constraints/lesson-options" + path + "?" + new URLSearchParams(params), {
     cache: "no-store",
     method: payload ? "PUT" : "GET",
     headers: payload ? { "Content-Type": "application/json" } : undefined,

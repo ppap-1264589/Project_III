@@ -9,7 +9,7 @@ from sqlalchemy.dialects.sqlite import insert
 from .. import models
 from ..database import SessionLocal
 
-router = APIRouter(prefix="/api/lesson-blocks")
+router = APIRouter(prefix="/api/timetable/constraints/lesson-blocks")
 PositiveSize = Annotated[int, Field(strict=True, ge=1)]
 Distribution = Literal["same_session", "different_sessions", "different_days"]
 

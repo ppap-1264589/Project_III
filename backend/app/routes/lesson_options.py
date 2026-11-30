@@ -11,7 +11,7 @@ from ..helpers import slot_sort_key
 from ..models import LessonOption
 from .timetable import load_solver_input
 
-router = APIRouter(prefix="/api/lesson-options")
+router = APIRouter(prefix="/api/timetable/constraints/lesson-options")
 Scope = Literal["class", "subject", "teacher"]
 Mode = Literal["allow", "forbid"]
 Assignment = tuple[str, str, str]

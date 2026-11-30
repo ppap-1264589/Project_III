@@ -32,6 +32,15 @@ const saveObjectives = (0, helpers_js_v_refactor_1.byId)("saveObjectives");
 const reloadObjectives = (0, helpers_js_v_refactor_1.byId)("reloadObjectives");
 const objectiveStatus = (0, helpers_js_v_refactor_1.byId)("objectiveStatus");
 let objectivesLoaded = false;
+let savedObjectiveMode;
+let savedTeachingLimits = {};
+const inputDataUrl = "/api/timetable/input-data";
+const adminDataUrl = "/api/timetable/admin-data";
+const teachingLoadUrl = "/api/timetable/constraints/teaching-load";
+const availabilityUrls = {
+    GV_Ban: "/api/timetable/constraints/teacher-unavailability",
+    Lop_Ban: "/api/timetable/constraints/class-unavailability",
+};
 const blockOption = "lesson_blocks";
 const settingLabels = {
     ...Object.fromEntries(Object.entries(lesson_options_js_v_all_class_targets_1.lessonOptionTables).map(([key, [, , title]]) => [key, title])),
@@ -52,16 +61,20 @@ let busyTeacher = "";
 let busyClass = "";
 let loadSettingsRequested = false;
 const reloadMessage = "Đã tải lại dữ liệu từ database";
-const noTableChangesMessage = "Không có thay đổi nào trong các bảng cần lưu.";
+const objectiveSavedMessage = "Đã lưu hàm mục tiêu hiện tại.";
 const saveAllStatus = (0, helpers_js_v_refactor_1.byId)("saveAllStatus");
 const setStatus = (text, style) => (0, helpers_js_v_refactor_1.showStatus)((0, helpers_js_v_refactor_1.byId)("status"), text, style);
 const showSaveSuccess = () => setStatus(helpers_js_v_refactor_1.saveSuccessMessage, "ok");
-function dismissNoTableChanges() {
-    if (saveAllStatus.textContent === noTableChangesMessage)
+function dismissSaveConfirmation() {
+    if ((0, helpers_js_v_refactor_1.byId)("status").textContent.startsWith(helpers_js_v_refactor_1.saveSuccessMessage))
+        setStatus("");
+    if (saveAllStatus.textContent.startsWith(helpers_js_v_refactor_1.saveSuccessMessage))
         saveAllStatus.hidden = true;
+    if (objectiveStatus.textContent === objectiveSavedMessage)
+        (0, helpers_js_v_refactor_1.showStatus)(objectiveStatus, "");
 }
-document.addEventListener("pointerdown", dismissNoTableChanges, { capture: true });
-document.addEventListener("keydown", dismissNoTableChanges, { capture: true });
+document.addEventListener("pointerdown", dismissSaveConfirmation, { capture: true });
+document.addEventListener("keydown", dismissSaveConfirmation, { capture: true });
 function updateDestructiveActions(hasData) {
     const actions = (0, helpers_js_v_refactor_1.byId)("destructiveActions");
     actions.hidden = !hasData;
@@ -76,16 +89,19 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     loadingTables = saveAllButton.disabled = true;
     setStatus("Đang tải các bảng...");
     try {
-        const response = await fetch("/api/admin/data", { cache: "no-store" });
-        const result = await (0, helpers_js_v_refactor_1.readResponse)(response);
-        if (!response.ok)
-            throw new Error(result.detail || "Không tải được dữ liệu.");
-        dataSet = result.tables;
+        const [input, ...availability] = await Promise.all([inputDataUrl, ...Object.values(availabilityUrls)].map(async (url) => {
+            const response = await fetch(url, { cache: "no-store" });
+            const result = await (0, helpers_js_v_refactor_1.readResponse)(response);
+            if (!response.ok)
+                throw new Error(result.detail || "Không tải được dữ liệu.");
+            return result;
+        }));
+        dataSet = Object.assign({}, input.tables, ...availability.map((entry) => entry.tables));
         savedTables = structuredClone(dataSet);
         (0, lesson_blocks_js_v_all_class_targets_1.invalidateBlockCache)();
         (0, lesson_options_js_v_all_class_targets_1.invalidateOptionCache)();
-        updateDestructiveActions(result.has_clearable_data);
-        tableColumns = result.columns;
+        updateDestructiveActions(input.has_clearable_data);
+        tableColumns = Object.assign({}, input.columns, ...availability.map((entry) => entry.columns));
         if (discardDrafts) {
             (0, lesson_blocks_js_v_all_class_targets_1.discardBlockDrafts)();
             (0, lesson_options_js_v_all_class_targets_1.discardOptionDrafts)();
@@ -144,11 +160,12 @@ async function loadTeachingLimits() {
     settingMessage.classList.remove("bad");
     settingMessage.textContent = "Đang tải mức tiết dạy...";
     try {
-        const response = await fetch("/api/settings");
+        const response = await fetch(teachingLoadUrl, { cache: "no-store" });
         const settings = await (0, helpers_js_v_refactor_1.readResponse)(response);
         if (!response.ok)
             throw new Error("Không tải được mức tiết dạy.");
-        for (const input of loadSettings.querySelectorAll("input"))
+        savedTeachingLimits = settings;
+        for (const input of loadControls)
             input.value = settings[input.id] ?? "";
         loadControls.forEach((control) => { control.disabled = false; });
         if (!loadSettings.hidden)
@@ -169,14 +186,18 @@ async function saveTeachingLimits() {
     const changes = Object.fromEntries(inputs.map((input) => [
         input.id, input.value === "" ? null : input.valueAsNumber,
     ]));
+    if (Object.entries(changes).every(([key, value]) => savedTeachingLimits[key] === value)) {
+        showSaveSuccess();
+        return;
+    }
     loadSettings.setAttribute("aria-busy", "true");
     settingMessage.classList.remove("bad");
     settingMessage.textContent = "Đang lưu mức tiết dạy...";
     saveButton.disabled = true;
     loadControls.forEach((control) => { control.disabled = true; });
     try {
-        const response = await fetch("/api/settings", {
-            method: "PUT",
+        const response = await fetch(teachingLoadUrl, {
+            method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(changes),
         });
@@ -184,6 +205,7 @@ async function saveTeachingLimits() {
         if (!response.ok) {
             throw new Error((0, helpers_js_v_refactor_1.errorText)(settings, "Không lưu được mức tiết dạy."));
         }
+        savedTeachingLimits = settings;
         for (const input of inputs)
             input.value = settings[input.id] ?? "";
         settingMessage.textContent = "";
@@ -309,11 +331,15 @@ objectiveChoices.addEventListener("change", (event) => {
 async function updateObjectives(save = false) {
     const focused = objectiveForm.contains(document.activeElement) ? document.activeElement : null;
     const objective_mode = balanceSubjects.checked ? 2 : Number(optimizeGaps.checked);
+    if (save && objective_mode === savedObjectiveMode) {
+        (0, helpers_js_v_refactor_1.showStatus)(objectiveStatus, objectiveSavedMessage, "ok");
+        return;
+    }
     objectiveForm.setAttribute("aria-busy", "true");
     objectiveChoices.disabled = saveObjectives.disabled = reloadObjectives.disabled = true;
     (0, helpers_js_v_refactor_1.showStatus)(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "", "");
     try {
-        const response = await fetch("/api/settings", save ? {
+        const response = await fetch("/api/timetable/objective", save ? {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ objective_mode }),
@@ -323,8 +349,9 @@ async function updateObjectives(save = false) {
             throw new Error((0, helpers_js_v_refactor_1.errorText)(settings, "Không cập nhật được hàm mục tiêu."));
         optimizeGaps.checked = settings.objective_mode >= 1;
         balanceSubjects.checked = settings.objective_mode === 2;
+        savedObjectiveMode = settings.objective_mode;
         objectivesLoaded = true;
-        (0, helpers_js_v_refactor_1.showStatus)(objectiveStatus, save ? "Đã lưu hàm mục tiêu hiện tại." : "", save ? "ok" : "");
+        (0, helpers_js_v_refactor_1.showStatus)(objectiveStatus, save ? objectiveSavedMessage : "", save ? "ok" : "");
     }
     catch (error) {
         (0, helpers_js_v_refactor_1.showStatus)(objectiveStatus, error.message, "bad");
@@ -414,6 +441,8 @@ function tableSnapshot(name, rows) {
         .filter((row) => row.some(Boolean)).map((row) => JSON.stringify(row)).sort().join("\n");
 }
 function dirtyTable(name) {
+    if (!Object.hasOwn(tableColumns, name))
+        return false;
     return tableSnapshot(name, dataSet[name]) !== tableSnapshot(name, savedTables[name]);
 }
 async function saveGridData() {
@@ -431,7 +460,7 @@ async function saveGridTables(all) {
     issues.innerHTML = "";
     const names = all ? Object.keys(savedTables).filter(dirtyTable) : [activeTable].filter(dirtyTable);
     if (!names.length) {
-        report(all ? noTableChangesMessage : "Bảng này chưa có thay đổi.", "ok");
+        report(helpers_js_v_refactor_1.saveSuccessMessage, "ok");
         return;
     }
     if (names.includes("NhuCau") && dataSet.NhuCau.some(({ so_tiet_tuan }) => {
@@ -450,8 +479,10 @@ async function saveGridTables(all) {
     (0, helpers_js_v_refactor_1.byId)("adminTables").inert = objectiveForm.inert = (0, helpers_js_v_refactor_1.byId)("destructiveActions").inert = true;
     report(all ? "Đang kiểm tra và lưu các bảng đã thay đổi..." : "Đang kiểm tra và lưu bảng hiện tại...");
     try {
-        const response = await fetch("/api/admin/data", {
-            method: "PATCH",
+        const availabilityUrl = names.length === 1 ? availabilityUrls[names[0]] : null;
+        const mixedScopes = names.length > 1 && names.some((name) => Object.hasOwn(availabilityUrls, name));
+        const response = await fetch(availabilityUrl || (mixedScopes ? adminDataUrl : inputDataUrl), {
+            method: availabilityUrl ? "PUT" : "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ tables }),
         });
@@ -476,9 +507,12 @@ async function saveGridTables(all) {
             }
             return;
         }
-        const blockDataChanged = ["Lop", "Mon", "NhuCau"].some((name) => Object.hasOwn(result.tables, name) &&
-            tableSnapshot(name, result.tables[name]) !== tableSnapshot(name, savedTables[name]));
+        const changedTables = Object.keys(result.tables).filter((name) => Object.hasOwn(tableColumns, name) && tableSnapshot(name, result.tables[name]) !== tableSnapshot(name, savedTables[name]));
+        const blockDataChanged = changedTables.some((name) => ["Lop", "Mon", "NhuCau"].includes(name));
+        const optionDataChanged = changedTables.some((name) => name !== "HocKy" && name !== "NgayNghi");
         for (const [name, rows] of Object.entries(result.tables)) {
+            if (!Object.hasOwn(tableColumns, name))
+                continue;
             if (names.includes(name) || !dirtyTable(name))
                 dataSet[name] = rows;
             savedTables[name] = structuredClone(rows);
@@ -492,7 +526,8 @@ async function saveGridTables(all) {
             }
         }
         updateDestructiveActions(result.has_clearable_data);
-        (0, lesson_options_js_v_all_class_targets_1.invalidateOptionCache)();
+        if (optionDataChanged)
+            (0, lesson_options_js_v_all_class_targets_1.invalidateOptionCache)();
         if (blockDataChanged)
             (0, lesson_blocks_js_v_all_class_targets_1.invalidateBlockCache)();
         if (!(0, helpers_js_v_refactor_1.byId)("adminTables").hidden &&
@@ -500,9 +535,7 @@ async function saveGridTables(all) {
             renderGrid();
         const removed = Object.entries(result.removed).map(([name, count]) => count + " dòng trong “" + (labels_js_v_refactor_1.labels[name] || name) + "”");
         const warningCount = result.warnings.length;
-        const message = all ? "Đã lưu " + names.length + " bảng đã thay đổi." :
-            "Đã lưu bảng “" + (labels_js_v_refactor_1.labels[names[0]] || names[0]) + "”.";
-        report(message + (removed.length ? " Đã bỏ dữ liệu liên quan: " + removed.join(", ") + "." : "") +
+        report(helpers_js_v_refactor_1.saveSuccessMessage + (removed.length ? " Đã bỏ dữ liệu liên quan: " + removed.join(", ") + "." : "") +
             (warningCount ? " Có " + warningCount + " cảnh báo về tải tiết." : ""), removed.length || warningCount ? "warn" : "ok");
     }
     catch (error) {
@@ -542,7 +575,7 @@ function disarmClear() {
     button.disabled = true;
     (0, helpers_js_v_refactor_1.byId)("issues").innerHTML = "";
     try {
-        const response = await fetch("/api/admin/data", { method: "DELETE" });
+        const response = await fetch(adminDataUrl, { method: "DELETE" });
         const result = await (0, helpers_js_v_refactor_1.readResponse)(response);
         if (!response.ok)
             throw new Error((0, helpers_js_v_refactor_1.errorText)(result, "Không thể xóa dữ liệu."));
@@ -1953,7 +1986,7 @@ const distributions = [
     ["different_sessions", "Cho phép cùng ngày, khác buổi"],
     ["different_days", "Mỗi cụm một ngày khác nhau"],
 ];
-const endpoint = "/api/lesson-blocks";
+const endpoint = "/api/timetable/constraints/lesson-blocks";
 const stateKey = "admin.lesson-blocks.v1";
 let cachedState;
 let editorData;
@@ -3077,7 +3110,7 @@ function confirmedRows(state, kind) {
 }
 async function request(params, payload) {
     const path = payload ? "/batch" : "";
-    const response = await fetch("/api/lesson-options" + path + "?" + new URLSearchParams(params), {
+    const response = await fetch("/api/timetable/constraints/lesson-options" + path + "?" + new URLSearchParams(params), {
         cache: "no-store",
         method: payload ? "PUT" : "GET",
         headers: payload ? { "Content-Type": "application/json" } : undefined,

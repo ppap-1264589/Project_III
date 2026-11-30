@@ -28,6 +28,15 @@ const saveObjectives = byId("saveObjectives");
 const reloadObjectives = byId("reloadObjectives");
 const objectiveStatus = byId("objectiveStatus");
 let objectivesLoaded = false;
+let savedObjectiveMode;
+let savedTeachingLimits = {};
+const inputDataUrl = "/api/timetable/input-data";
+const adminDataUrl = "/api/timetable/admin-data";
+const teachingLoadUrl = "/api/timetable/constraints/teaching-load";
+const availabilityUrls = {
+  GV_Ban: "/api/timetable/constraints/teacher-unavailability",
+  Lop_Ban: "/api/timetable/constraints/class-unavailability",
+};
 const blockOption = "lesson_blocks";
 const settingLabels = {
   ...Object.fromEntries(Object.entries(lessonOptionTables).map(([key, [, , title]]) => [key, title])),
@@ -50,18 +59,20 @@ let busyClass = "";
 let loadSettingsRequested = false;
 
 const reloadMessage = "Đã tải lại dữ liệu từ database";
-const noTableChangesMessage = "Không có thay đổi nào trong các bảng cần lưu.";
+const objectiveSavedMessage = "Đã lưu hàm mục tiêu hiện tại.";
 const saveAllStatus = byId("saveAllStatus");
 
 const setStatus = (text, style) => showStatus(byId("status"), text, style);
 const showSaveSuccess = () => setStatus(saveSuccessMessage, "ok");
 
-function dismissNoTableChanges() {
-  if (saveAllStatus.textContent === noTableChangesMessage) saveAllStatus.hidden = true;
+function dismissSaveConfirmation() {
+  if (byId("status").textContent.startsWith(saveSuccessMessage)) setStatus("");
+  if (saveAllStatus.textContent.startsWith(saveSuccessMessage)) saveAllStatus.hidden = true;
+  if (objectiveStatus.textContent === objectiveSavedMessage) showStatus(objectiveStatus, "");
 }
 
-document.addEventListener("pointerdown", dismissNoTableChanges, { capture: true });
-document.addEventListener("keydown", dismissNoTableChanges, { capture: true });
+document.addEventListener("pointerdown", dismissSaveConfirmation, { capture: true });
+document.addEventListener("keydown", dismissSaveConfirmation, { capture: true });
 
 function updateDestructiveActions(hasData) {
   const actions = byId("destructiveActions");
@@ -77,15 +88,20 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
   loadingTables = saveAllButton.disabled = true;
   setStatus("Đang tải các bảng...");
   try {
-    const response = await fetch("/api/admin/data", { cache: "no-store" });
-    const result = await readResponse(response);
-    if (!response.ok) throw new Error(result.detail || "Không tải được dữ liệu.");
-    dataSet = result.tables;
+    const [input, ...availability] = await Promise.all(
+      [inputDataUrl, ...Object.values(availabilityUrls)].map(async (url) => {
+        const response = await fetch(url, { cache: "no-store" });
+        const result = await readResponse(response);
+        if (!response.ok) throw new Error(result.detail || "Không tải được dữ liệu.");
+        return result;
+      }),
+    );
+    dataSet = Object.assign({}, input.tables, ...availability.map((entry) => entry.tables));
     savedTables = structuredClone(dataSet);
     invalidateBlockCache();
     invalidateOptionCache();
-    updateDestructiveActions(result.has_clearable_data);
-    tableColumns = result.columns;
+    updateDestructiveActions(input.has_clearable_data);
+    tableColumns = Object.assign({}, input.columns, ...availability.map((entry) => entry.columns));
     if (discardDrafts) {
       discardBlockDrafts();
       discardOptionDrafts();
@@ -147,10 +163,11 @@ async function loadTeachingLimits() {
   settingMessage.classList.remove("bad");
   settingMessage.textContent = "Đang tải mức tiết dạy...";
   try {
-    const response = await fetch("/api/settings");
+    const response = await fetch(teachingLoadUrl, { cache: "no-store" });
     const settings = await readResponse(response);
     if (!response.ok) throw new Error("Không tải được mức tiết dạy.");
-    for (const input of loadSettings.querySelectorAll("input")) input.value = settings[input.id] ?? "";
+    savedTeachingLimits = settings;
+    for (const input of loadControls) input.value = settings[input.id] ?? "";
     loadControls.forEach((control) => { control.disabled = false; });
     if (!loadSettings.hidden) saveButton.disabled = false;
     settingMessage.textContent = "";
@@ -168,14 +185,18 @@ async function saveTeachingLimits() {
   const changes = Object.fromEntries(inputs.map((input) => [
     input.id, input.value === "" ? null : input.valueAsNumber,
   ]));
+  if (Object.entries(changes).every(([key, value]) => savedTeachingLimits[key] === value)) {
+    showSaveSuccess();
+    return;
+  }
   loadSettings.setAttribute("aria-busy", "true");
   settingMessage.classList.remove("bad");
   settingMessage.textContent = "Đang lưu mức tiết dạy...";
   saveButton.disabled = true;
   loadControls.forEach((control) => { control.disabled = true; });
   try {
-    const response = await fetch("/api/settings", {
-      method: "PUT",
+    const response = await fetch(teachingLoadUrl, {
+      method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(changes),
     });
@@ -183,6 +204,7 @@ async function saveTeachingLimits() {
     if (!response.ok) {
       throw new Error(errorText(settings, "Không lưu được mức tiết dạy."));
     }
+    savedTeachingLimits = settings;
     for (const input of inputs) input.value = settings[input.id] ?? "";
     settingMessage.textContent = "";
     showSaveSuccess();
@@ -296,11 +318,15 @@ objectiveChoices.addEventListener("change", (event) => {
 async function updateObjectives(save = false) {
   const focused = objectiveForm.contains(document.activeElement) ? document.activeElement : null;
   const objective_mode = balanceSubjects.checked ? 2 : Number(optimizeGaps.checked);
+  if (save && objective_mode === savedObjectiveMode) {
+    showStatus(objectiveStatus, objectiveSavedMessage, "ok");
+    return;
+  }
   objectiveForm.setAttribute("aria-busy", "true");
   objectiveChoices.disabled = saveObjectives.disabled = reloadObjectives.disabled = true;
   showStatus(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "", "");
   try {
-    const response = await fetch("/api/settings", save ? {
+    const response = await fetch("/api/timetable/objective", save ? {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ objective_mode }),
@@ -309,8 +335,9 @@ async function updateObjectives(save = false) {
     if (!response.ok) throw new Error(errorText(settings, "Không cập nhật được hàm mục tiêu."));
     optimizeGaps.checked = settings.objective_mode >= 1;
     balanceSubjects.checked = settings.objective_mode === 2;
+    savedObjectiveMode = settings.objective_mode;
     objectivesLoaded = true;
-    showStatus(objectiveStatus, save ? "Đã lưu hàm mục tiêu hiện tại." : "", save ? "ok" : "");
+    showStatus(objectiveStatus, save ? objectiveSavedMessage : "", save ? "ok" : "");
   } catch (error) {
     showStatus(objectiveStatus, error.message, "bad");
   } finally {
@@ -399,6 +426,7 @@ function tableSnapshot(name, rows) {
 }
 
 function dirtyTable(name) {
+  if (!Object.hasOwn(tableColumns, name)) return false;
   return tableSnapshot(name, dataSet[name]) !== tableSnapshot(name, savedTables[name]);
 }
 
@@ -418,7 +446,7 @@ async function saveGridTables(all) {
   issues.innerHTML = "";
   const names = all ? Object.keys(savedTables).filter(dirtyTable) : [activeTable].filter(dirtyTable);
   if (!names.length) {
-    report(all ? noTableChangesMessage : "Bảng này chưa có thay đổi.", "ok");
+    report(saveSuccessMessage, "ok");
     return;
   }
   if (names.includes("NhuCau") && dataSet.NhuCau.some(({ so_tiet_tuan }) => {
@@ -435,8 +463,10 @@ async function saveGridTables(all) {
   byId("adminTables").inert = objectiveForm.inert = byId("destructiveActions").inert = true;
   report(all ? "Đang kiểm tra và lưu các bảng đã thay đổi..." : "Đang kiểm tra và lưu bảng hiện tại...");
   try {
-    const response = await fetch("/api/admin/data", {
-      method: "PATCH",
+    const availabilityUrl = names.length === 1 ? availabilityUrls[names[0]] : null;
+    const mixedScopes = names.length > 1 && names.some((name) => Object.hasOwn(availabilityUrls, name));
+    const response = await fetch(availabilityUrl || (mixedScopes ? adminDataUrl : inputDataUrl), {
+      method: availabilityUrl ? "PUT" : "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tables }),
     });
@@ -460,10 +490,12 @@ async function saveGridTables(all) {
       }
       return;
     }
-    const blockDataChanged = ["Lop", "Mon", "NhuCau"].some((name) =>
-      Object.hasOwn(result.tables, name) &&
-      tableSnapshot(name, result.tables[name]) !== tableSnapshot(name, savedTables[name]));
+    const changedTables = Object.keys(result.tables).filter((name) =>
+      Object.hasOwn(tableColumns, name) && tableSnapshot(name, result.tables[name]) !== tableSnapshot(name, savedTables[name]));
+    const blockDataChanged = changedTables.some((name) => ["Lop", "Mon", "NhuCau"].includes(name));
+    const optionDataChanged = changedTables.some((name) => name !== "HocKy" && name !== "NgayNghi");
     for (const [name, rows] of Object.entries(result.tables)) {
+      if (!Object.hasOwn(tableColumns, name)) continue;
       if (names.includes(name) || !dirtyTable(name)) dataSet[name] = rows;
       savedTables[name] = structuredClone(rows);
     }
@@ -476,16 +508,14 @@ async function saveGridTables(all) {
       }
     }
     updateDestructiveActions(result.has_clearable_data);
-    invalidateOptionCache();
+    if (optionDataChanged) invalidateOptionCache();
     if (blockDataChanged) invalidateBlockCache();
     if (!byId("adminTables").hidden &&
         (Object.hasOwn(savedTables, activeTable) || (blockDataChanged && activeTable === blockOption))) renderGrid();
     const removed = Object.entries(result.removed).map(([name, count]) =>
       count + " dòng trong “" + (labels[name] || name) + "”");
     const warningCount = result.warnings.length;
-    const message = all ? "Đã lưu " + names.length + " bảng đã thay đổi." :
-      "Đã lưu bảng “" + (labels[names[0]] || names[0]) + "”.";
-    report(message + (removed.length ? " Đã bỏ dữ liệu liên quan: " + removed.join(", ") + "." : "") +
+    report(saveSuccessMessage + (removed.length ? " Đã bỏ dữ liệu liên quan: " + removed.join(", ") + "." : "") +
       (warningCount ? " Có " + warningCount + " cảnh báo về tải tiết." : ""),
     removed.length || warningCount ? "warn" : "ok");
   } catch (error) {
@@ -527,7 +557,7 @@ byId("clearData").addEventListener("click", async () => {
   button.disabled = true;
   byId("issues").innerHTML = "";
   try {
-    const response = await fetch("/api/admin/data", { method: "DELETE" });
+    const response = await fetch(adminDataUrl, { method: "DELETE" });
     const result = await readResponse(response);
     if (!response.ok) throw new Error(errorText(result, "Không thể xóa dữ liệu."));
     await loadData(undefined, true);

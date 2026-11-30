@@ -3,7 +3,7 @@ import re
 from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
@@ -16,14 +16,23 @@ from ..db_io import (
 )
 from ..excel_import import validate_tables
 from ..helpers import teacher_subject_periods
-from ..input_schema import SHEETS
-from .data_storage import save_tables
+from ..input_schema import INPUT_SHEETS, SHEETS
+from .data_storage import prune_removed_references
 from .excel import clear_previews
 
 router = APIRouter(prefix="/api")
+INPUT_PATH = "/timetable/input-data"
+TEACHER_BUSY_PATH = "/timetable/constraints/teacher-unavailability"
+CLASS_BUSY_PATH = "/timetable/constraints/class-unavailability"
+TEACHING_LOAD_PATH = "/timetable/constraints/teaching-load"
+OBJECTIVE_PATH = "/timetable/objective"
+ADMIN_DATA_PATH = "/timetable/admin-data"
+BUSY_SHEETS = {"GV_Ban", "Lop_Ban"}
 
-class SettingsUpdate(BaseModel):
-    objective_mode: int = Field(default=0, ge=0, le=2)
+
+class TeachingLoadUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
     minimum_periods_per_teacher: int | None = Field(default=None, ge=0, le=40)
     maximum_periods_per_teacher: int | None = Field(default=None, ge=0)
     minimum_periods_per_teacher_per_day: int | None = Field(default=None, ge=0)
@@ -32,9 +41,8 @@ class SettingsUpdate(BaseModel):
 
 # ---------- Cài đặt ----------
 
-def read_settings(session) -> dict:
+def read_teaching_load(session) -> dict:
     return {
-        OBJECTIVE_MODE_KEY: get_objective_mode(session),
         MINIMUM_KEY: get_minimum(session),
         MAXIMUM_KEY: get_maximum(session),
         DAILY_MINIMUM_KEY: get_optional_limit(session, DAILY_MINIMUM_KEY),
@@ -42,19 +50,19 @@ def read_settings(session) -> dict:
     }
 
 
-@router.get("/settings")
-def get_settings() -> dict:
+@router.get(TEACHING_LOAD_PATH)
+def get_teaching_load() -> dict:
     with SessionLocal() as session:
         session.execute(text("BEGIN"))
-        return read_settings(session)
+        return read_teaching_load(session)
 
 
-@router.put("/settings")
-def update_settings(payload: SettingsUpdate) -> dict:
+@router.patch(TEACHING_LOAD_PATH)
+def update_teaching_load(payload: TeachingLoadUpdate) -> dict:
     changes = payload.model_dump(exclude_unset=True)
     with SessionLocal.begin() as session:
         session.execute(text("BEGIN IMMEDIATE"))
-        settings = read_settings(session) | changes
+        settings = read_teaching_load(session) | changes
         for min_key, max_key, unit in [
             (MINIMUM_KEY, MAXIMUM_KEY, "tuần"),
             (DAILY_MINIMUM_KEY, DAILY_MAXIMUM_KEY, "ngày"),
@@ -74,6 +82,25 @@ def update_settings(payload: SettingsUpdate) -> dict:
             else:
                 item.value = str(value)
     return settings
+
+
+class ObjectiveUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    objective_mode: int = Field(ge=0, le=2)
+
+
+@router.get(OBJECTIVE_PATH)
+def get_objective() -> dict:
+    with SessionLocal() as session:
+        return {OBJECTIVE_MODE_KEY: get_objective_mode(session)}
+
+
+@router.put(OBJECTIVE_PATH)
+def update_objective(payload: ObjectiveUpdate) -> dict:
+    with SessionLocal.begin() as session:
+        session.execute(text("BEGIN IMMEDIATE"))
+        session.merge(models.AppSetting(key=OBJECTIVE_MODE_KEY, value=str(payload.objective_mode)))
+    return payload.model_dump()
 
 
 # ---------- Thống kê trang chủ ----------
@@ -123,18 +150,17 @@ def list_teachers() -> list[dict]:
 
 # ---------- Sửa dữ liệu trên lưới (/admin) ----------
 
-@router.get("/admin/data")
-def get_admin_data() -> dict:
+@router.get(INPUT_PATH)
+def get_input_data() -> dict:
     with SessionLocal() as session:
         tables = read_all(session)
         has_clearable_data = any(tables.values()) or session.get(
             models.SavedTimetable, models.SAVED_TIMETABLE_ID
         ) is not None
         return {
-            "tables": tables,
+            "tables": {name: tables[name] for name in INPUT_SHEETS},
             "has_clearable_data": has_clearable_data,
-            "columns": {name: list(columns) for name, columns in SHEETS.items()},
-            "minimum_periods_per_teacher": get_minimum(session),
+            "columns": {name: list(columns) for name, columns in INPUT_SHEETS.items()},
         }
 
 
@@ -164,63 +190,45 @@ def fill_auto_ids(tables: dict) -> None:
             next_number += 1
 
 
-@router.put("/admin/data")
-def save_admin_data(payload: dict) -> dict:
-    tables = payload.get("tables")
-    if not isinstance(tables, dict) or set(tables) != set(SHEETS):
-        raise HTTPException(status_code=422, detail="Dữ liệu phải có đủ và đúng các bảng đầu vào.")
-    for name, rows in tables.items():
-        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-            raise HTTPException(status_code=422, detail=f"Bảng {name} phải là danh sách các dòng dữ liệu.")
-
-    fill_auto_ids(tables)
+def read_availability(sheet: str) -> dict:
     with SessionLocal() as session:
-        minimum = get_minimum(session) or 0
-    validation = validate_tables(tables, minimum)
-    if not validation["valid"]:
-        raise HTTPException(status_code=422, detail={
-            "message": "Có lỗi dữ liệu. Chưa lưu thay đổi.",
-            "errors": validation["errors"], "warnings": validation["warnings"],
-        })
-    save_tables(validation["data"])
-    return {"saved": True, "message": "Đã lưu các bảng dữ liệu vào cơ sở dữ liệu.", "warnings": validation["warnings"]}
+        return {"tables": read_all(session, {sheet}), "columns": {sheet: list(SHEETS[sheet])}}
 
 
-def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
-    def key(row, columns):
-        return tuple(str(row.get(column, "")).strip() for column in columns)
-
-    dependencies = [
-        ("Lop", ("lop_id",), ("NhuCau", "Lop_Ban", "PhanCong")),
-        ("Mon", ("mon_id",), ("GV_Mon", "NhuCau", "PhanCong")),
-        ("GiaoVien", ("giao_vien_id",), ("GV_Mon", "GV_Ban", "PhanCong")),
-        ("KhungGio", ("thu", "buoi", "tiet_so"), ("GV_Ban", "Lop_Ban")),
-        ("GV_Mon", ("giao_vien_id", "mon_id"), ("PhanCong",)),
-    ]
-    counts = {}
-    filters = {}
-    for source, columns, dependents in dependencies:
-        def keys(rows):
-            return {key(row, columns) for row in rows
-                    if source != "KhungGio" or row.get("loai_khung") == "Tiết học"}
-
-        removed = keys(before[source]) - keys(tables[source])
-        if not removed:
-            continue
-        for sheet in dependents:
-            filters.setdefault(sheet, []).append({"columns": columns, "keys": sorted(removed)})
-            rows = tables[sheet]
-            tables[sheet] = [row for row in rows if key(row, columns) not in removed]
-            count = len(rows) - len(tables[sheet])
-            if count:
-                counts[sheet] = counts.get(sheet, 0) + count
-    return counts, filters
+@router.get(TEACHER_BUSY_PATH)
+def get_teacher_unavailability() -> dict:
+    return read_availability("GV_Ban")
 
 
-@router.patch("/admin/data")
+@router.put(TEACHER_BUSY_PATH)
+def put_teacher_unavailability(payload: dict) -> dict:
+    return save_grid_changes(payload, {"GV_Ban"})
+
+
+@router.get(CLASS_BUSY_PATH)
+def get_class_unavailability() -> dict:
+    return read_availability("Lop_Ban")
+
+
+@router.put(CLASS_BUSY_PATH)
+def put_class_unavailability(payload: dict) -> dict:
+    return save_grid_changes(payload, {"Lop_Ban"})
+
+
+@router.patch(INPUT_PATH)
+def save_input_changes(payload: dict) -> dict:
+    return save_grid_changes(payload, INPUT_SHEETS.keys())
+
+
+@router.patch(ADMIN_DATA_PATH)
 def save_admin_changes(payload: dict) -> dict:
+    """Luu du lieu va gio ban cung luc khi cac ban nhap phu thuoc nhau."""
+    return save_grid_changes(payload, INPUT_SHEETS.keys() | BUSY_SHEETS)
+
+
+def save_grid_changes(payload: dict, allowed_sheets) -> dict:
     changes = payload.get("tables")
-    if not isinstance(changes, dict) or not changes or set(changes) - set(SHEETS):
+    if not isinstance(changes, dict) or not changes or set(changes) - allowed_sheets:
         raise HTTPException(422, "Cần gửi ít nhất một bảng đầu vào hợp lệ.")
     for name, rows in changes.items():
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
@@ -262,7 +270,7 @@ def save_admin_changes(payload: dict) -> dict:
         raise HTTPException(409, "Không thể lưu do dữ liệu trùng hoặc vi phạm khóa.") from exc
 
 
-@router.delete("/admin/data")
+@router.delete(ADMIN_DATA_PATH)
 def clear_all_data() -> dict:
     """Xóa sạch dữ liệu đầu vào và các ràng buộc cụm theo lớp–môn."""
     with SessionLocal.begin() as session:

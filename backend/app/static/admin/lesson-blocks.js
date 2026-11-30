@@ -7,7 +7,7 @@ const distributions = [
   ["different_sessions", "Cho phép cùng ngày, khác buổi"],
   ["different_days", "Mỗi cụm một ngày khác nhau"],
 ];
-const endpoint = "/api/lesson-blocks";
+const endpoint = "/api/timetable/constraints/lesson-blocks";
 const stateKey = "admin.lesson-blocks.v1";
 
 let cachedState;

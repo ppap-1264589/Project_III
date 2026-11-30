@@ -21,7 +21,10 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 - `routes/data.py` serves admin load, save, clear, settings, and summary. The admin save path writes the normalized result from validation, which skips completely blank rows. Validation errors identify the affected table and field.
 - `input_schema.py`, `excel_import.py`, and `input_validation.py` define and validate workbook data. Headers are on row 4 and data starts on row 5. `Lop_Ban` is optional in Excel, so older workbooks can still be imported.
 - `db_io.py` maps sheets to SQLAlchemy models and replaces input tables in a single transaction. Class blocks are stored in `class_unavailable_slots`, keyed by class, weekday, session, and period number. Teacher blocks use `GV_Ban` and the same time coordinates.
-- `PhanCong` remains a legacy reference sheet. It is hidden in the admin selector and on the homepage. Reference comparisons are skipped when its rows are empty. Solver output comes from `/api/solve`.
+- `INPUT_SHEETS` defines the eight workbook tables. Legacy `PhanCong`, `GV_Ban` and `Lop_Ban` sheets are ignored by Excel imports. Existing reference assignments are cleared on import; solver output comes from `/api/solve`.
+- Use `/api/timetable/input-data` for the eight input tables, `/api/timetable/constraints/*` for application-managed rules, and `/api/timetable/objective` for optimization preferences. Mixed grid saves use `PATCH /api/timetable/admin-data` for atomic writes.
+- Excel preview and apply use the same incremental SQLite write, with a rollback for preview. Keep stable IDs to preserve valid constraints. Apply rechecks the preview baseline and the exact set of pruned references.
+- Keep availability tables in the same in-memory grid state as input data. Fetch them at initial load or explicit reload, keep drafts across tab switches, and refresh only affected rule caches after successful saves.
 - `normalize_workbook.mjs` generates the synthetic workbook. The sample XLSX is available for demonstrations, and the DOCX contains the original project plan.
 
 ## Admin behavior
@@ -37,7 +40,7 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 
 ## Solver semantics
 
-- `routes/lesson_options.py` exposes `GET /api/lesson-options` for weekly slot metadata and eligible assignments and `PUT /api/lesson-options/batch` for atomic scope updates. The batch request carries the original rows to detect concurrent changes. Copy and bulk apply use `preview=true` before changing the draft.
+- `routes/lesson_options.py` exposes `GET /api/timetable/constraints/lesson-options` for weekly slot metadata and eligible assignments and `PUT /api/timetable/constraints/lesson-options/batch` for atomic scope updates. The batch request carries the original rows to detect concurrent changes. Copy and bulk apply use `preview=true` before changing the draft.
 - Each option targets a weekday teaching slot and an exact class, subject, and teacher tuple. The solver applies every relevant allow list and excludes matching forbids. These checks apply to single periods and each period of a consecutive block. Availability, teacher qualifications, and positive lesson demand also constrain eligible assignments.
 - The former fixed-lesson editor and route were removed. The current timetable endpoint reads `lesson_options`. The solver and diagnostics still accept legacy fixed lessons in direct calls covered by tests. Existing SQLite files may retain the unused `fixed_lessons` table because startup only creates missing tables.
 
