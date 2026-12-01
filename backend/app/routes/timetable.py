@@ -1,6 +1,7 @@
 """API xếp thời khóa biểu: giải 1 tuần mẫu rồi nhân ra cả học kỳ."""
 import json
 import logging
+from logging.config import dictConfig
 import sys
 from asyncio import sleep
 from dataclasses import dataclass
@@ -302,7 +303,8 @@ def export_timetable(grid: WeeklyGrid):
 
 if __name__ == "__main__":
     # stdout chứa JSON trả về cho tiến trình cha, log đi qua stderr.
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    log_config_path = Path(__file__).resolve().parents[2] / "uvicorn-log.json"
+    dictConfig(json.loads(log_config_path.read_text(encoding="utf-8")))
     try:
         response = (200, _solve_timetable_request(int(sys.argv[1])))
     except HTTPException as error:
