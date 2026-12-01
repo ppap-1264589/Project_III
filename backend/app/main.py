@@ -39,9 +39,16 @@ async def lifespan(app: FastAPI):
         engine.dispose()
 
 
+class RevalidatedStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 app = FastAPI(title="Project 3 Timetable", description="Nhập dữ liệu và xếp thời khóa biểu THCS.", version="0.3.0", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
 app.include_router(data.router)
 app.include_router(excel.router)
 app.include_router(lesson_blocks.router)
@@ -58,7 +65,7 @@ PAGES = {
 
 def make_page(filename: str):
     def page():
-        return FileResponse(STATIC_DIR / filename)
+        return FileResponse(STATIC_DIR / filename, headers={"Cache-Control": "no-cache"})
     return page
 
 

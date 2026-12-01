@@ -6,7 +6,7 @@ Project 3 is complete. This file records the delivered app's behavior for mainte
 
 Local Vietnamese web app for importing school data, editing it, and generating a lower-secondary school timetable. Treat the sample workbook as synthetic demonstration data. Reply in Vietnamese and preserve existing workbook and API field names where possible.
 
-Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQLAlchemy, SQLite, OpenPyXL, and OR-Tools CP-SAT. The runtime serves the checked-in admin bundle. Rebuild it with `node backend/build_admin.cjs` after changing an admin source module, and update the bundle URL version in `admin.html` when shipping the change.
+Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQLAlchemy, SQLite, OpenPyXL, and OR-Tools CP-SAT. The runtime serves the checked-in admin bundle. Rebuild it with `node backend/build_admin.cjs` after changing an admin source module. Static assets and HTML pages send `Cache-Control: no-cache` with ETag revalidation, so no `?v=` query strings are needed.
 
 | Page | Purpose |
 | --- | --- |
