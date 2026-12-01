@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quản trị dữ liệu · Quản lý thời khóa biểu THCS</title>
   <link rel="stylesheet" href="/static/app.css?v=20261201">
-  <script type="module" src="/static/admin.bundle.js?v=20261201-2"></script>
+  <script type="module" src="/static/admin.bundle.js?v=20261201-3"></script>
   <script src="/static/number-wheel.js" defer></script>
 </head>
 <body>
@@ -37,10 +37,8 @@
           <legend>Tiêu chí xếp lịch</legend>
           <label><input id="optimizeGaps" type="checkbox"> Tối ưu giảm tiết trống cho giáo viên</label>
           <p class="muted">Giảm tổng số tiết giáo viên còn rảnh giữa hai tiết dạy trong cùng một buổi.</p>
-          <label><input id="balanceSubjects" type="checkbox"> Cân bằng chuyên môn cho một giáo viên</label>
-          <p class="muted">Ưu tiên chia đều số tiết giữa các môn có thể phân công cho mỗi giáo viên. Tiêu chí này tự bật giảm tiết trống và chỉ cân bằng chuyên môn trong các lịch giữ được cùng mức tiết trống.</p>
         </fieldset>
-        <p id="objectiveExplanation" class="muted">Bỏ chọn cả hai để tìm một lịch đáp ứng các ràng buộc bắt buộc. Cấu hình áp dụng từ lần xếp lịch tiếp theo sau khi lưu.</p>
+        <p id="objectiveExplanation" class="muted">Bỏ chọn để tìm một lịch đáp ứng các ràng buộc bắt buộc. Cấu hình áp dụng từ lần xếp lịch tiếp theo sau khi lưu.</p>
         <button id="saveObjectives" type="submit" disabled>Kiểm tra và lưu</button>
         <button id="reloadObjectives" type="button" class="secondary">Tải lại từ cơ sở dữ liệu</button>
         <p id="objectiveStatus" class="status" role="status"></p>

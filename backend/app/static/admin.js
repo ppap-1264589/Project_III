@@ -23,7 +23,6 @@ const settingMessage = byId("settingMessage");
 const objectiveForm = byId("objectiveSettings");
 const objectiveChoices = byId("objectiveChoices");
 const optimizeGaps = byId("optimizeGaps");
-const balanceSubjects = byId("balanceSubjects");
 const saveObjectives = byId("saveObjectives");
 const reloadObjectives = byId("reloadObjectives");
 const objectiveStatus = byId("objectiveStatus");
@@ -331,15 +330,13 @@ for (const section of ["data", "constraints", "objectives"]) {
   });
 }
 
-objectiveChoices.addEventListener("change", (event) => {
-  if (event.target === balanceSubjects && balanceSubjects.checked) optimizeGaps.checked = true;
-  if (event.target === optimizeGaps && !optimizeGaps.checked) balanceSubjects.checked = false;
+objectiveChoices.addEventListener("change", () => {
   showStatus(objectiveStatus, "Đã cập nhật lựa chọn. Bấm “Kiểm tra và lưu” để áp dụng.", "");
 });
 
 async function updateObjectives(save = false) {
   const focused = objectiveForm.contains(document.activeElement) ? document.activeElement : null;
-  const objective_mode = balanceSubjects.checked ? 2 : Number(optimizeGaps.checked);
+  const objective_mode = Number(optimizeGaps.checked);
   if (save && objective_mode === savedObjectiveMode) {
     showStatus(objectiveStatus, objectiveSavedMessage, "ok");
     return;
@@ -366,8 +363,7 @@ async function updateObjectives(save = false) {
       }));
     }
     if (!response.ok) throw new Error(errorText(settings, "Không cập nhật được hàm mục tiêu."));
-    optimizeGaps.checked = settings.objective_mode >= 1;
-    balanceSubjects.checked = settings.objective_mode === 2;
+    optimizeGaps.checked = Boolean(settings.objective_mode);
     savedObjectiveMode = settings.objective_mode;
     objectivesLoaded = true;
     showStatus(objectiveStatus, save ? objectiveSavedMessage : "", save ? "ok" : "");

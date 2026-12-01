@@ -47,8 +47,7 @@ Run `backend\run.bat` from the repository root. The stack uses Python 3.10+, Fas
 
 `routes/timetable.py` reads the database and calls `solver.py`. CP-SAT solves one sample week. It enforces the configured teaching limits, qualifications, and availability, and prevents class and teacher clashes.
 
-- `objective_mode` in `AppSetting` stores the three states of **Hàm mục tiêu**. Mode 0 (the default in the app) finds a feasible schedule, mode 1 minimizes teacher gaps, and mode 2 also balances each teacher's subject mix. A gap is an available teaching slot between two taught slots on the same weekday and session.
-- Mode 2 sums absolute deviations `|k * subject_periods - teacher_periods|` over each teacher's `k` subjects with assignment candidates. A gap gets a weight greater than the upper bound of the entire balance penalty, so balance can improve only at equal gap count. Retain the first feasible schedule if optimization times out without a solution.
+- `objective_mode` in `AppSetting` stores the two states of **Hàm mục tiêu**. Mode 0 (the default in the app) finds a feasible schedule and mode 1 minimizes teacher gaps. A gap is an available teaching slot between two taught slots on the same weekday and session. Retain the first feasible schedule if optimization times out without a solution.
 - Model building, the initial feasibility search, and optional optimization share one time limit. If the initial CP-SAT search returns `UNKNOWN`, the API reports `timeout`. Once a feasible schedule exists, an optimization timeout can still return a feasible schedule.
 
 `calendar_expand.py` repeats the sample week across the semester and omits lessons on fixed holidays. Holiday weeks may therefore have fewer lessons. Make-up scheduling and date-specific availability remain future work.

@@ -386,8 +386,8 @@ class _ModelBuilder:
 
     # ---- (6) và hàm mục tiêu ----
 
-    def add_teacher_gaps(self):
-        """Thêm biến gap và ràng buộc (6)."""
+    def minimize_teacher_gaps(self):
+        """Thêm biến gap, ràng buộc (6) và hàm mục tiêu Minimize Σ gap."""
         model = self.model
         gap_vars = {}
         for teacher_id in sorted(self.data.free_slots_of_teacher):
@@ -412,27 +412,8 @@ class _ModelBuilder:
                         model.Add(gap >= busy[j] + busy[l] - busy[k] - 1)  # (6)
                     gap_vars[teacher_id, slot["id"]] = gap
 
+        model.Minimize(sum(gap_vars.values()))
         return gap_vars
-
-    def add_subject_balance(self):
-        """Đo độ lệch so với chia đều tiết giữa các môn có thể phân công cho từng giáo viên."""
-        by_teacher = defaultdict(lambda: defaultdict(list))
-        for lesson in self.lessons:
-            by_teacher[lesson.teacher_id][lesson.subject_id].append(lesson.var)
-        deviations = []
-        upper_bound = 0
-        for teacher_id, subjects in by_teacher.items():
-            count = len(subjects)
-            if count < 2:
-                continue
-            total = sum(var for variables in subjects.values() for var in variables)
-            limit = (count - 1) * len(self.data.free_slots_of_teacher[teacher_id])
-            for subject_id, variables in subjects.items():
-                deviation = self.model.NewIntVar(0, limit, f"balance_{teacher_id}_{subject_id}")
-                self.model.AddAbsEquality(deviation, count * sum(variables) - total)
-                deviations.append(deviation)
-                upper_bound += limit
-        return sum(deviations), upper_bound
 
 
 def _find_conflict(data, limits, block_rules, time_limit, lesson_options=()):
@@ -516,36 +497,30 @@ def _count_teacher_loads(schedule, data, names, gaps):
     ]
 
 
-def _improve_schedule(builder, solver, gaps, gap_count, deadline, workers, balance_subjects):
-    """Tối ưu từ lịch hợp lệ đã tìm được, trong phần thời gian còn lại."""
+def _improve_schedule(builder, solver, gaps, gap_count, deadline, workers):
+    """Tối ưu giảm tiết trống từ lịch hợp lệ đã tìm được, trong phần thời gian còn lại."""
     model = builder.model
     original_variables = len(model.Proto().variables)
-    gap_vars = builder.add_teacher_gaps()
+    gap_vars = builder.minimize_teacher_gaps()
     known_gaps = {(teacher_id, slot["id"]) for teacher_id, slots in gaps.items() for slot in slots}
-    gap_values = {var.Index(): int(key in known_gaps) for key, var in gap_vars.items()}
     for index in range(original_variables):
         var = model.GetBoolVarFromProtoIndex(index)
         model.AddHint(var, solver.Value(var))
-    for var in gap_vars.values():
-        model.AddHint(var, gap_values[var.Index()])
-    gap_total = sum(gap_vars.values())
-    model.Add(gap_total <= gap_count)
-    balance, balance_bound = builder.add_subject_balance() if balance_subjects else (0, 0)
-    # Một tiết trống có trọng số lớn hơn toàn bộ mức phạt cân bằng có thể có.
-    gap_weight = balance_bound + 1
-    model.Minimize(gap_weight * gap_total + balance)
+    for key, var in gap_vars.items():
+        model.AddHint(var, int(key in known_gaps))
+    model.Add(sum(gap_vars.values()) <= gap_count)
 
     remaining = deadline - monotonic()
     if remaining <= 0:
-        return None, 0, False
+        return None, 0
     optimizer = cp_model.CpSolver()
     optimizer.parameters.max_time_in_seconds = remaining
     optimizer.parameters.num_workers = int(workers)
     status = optimizer.Solve(model)
     if status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
-        return None, 0, False
-    bound = max(0, ceil((optimizer.BestObjectiveBound() - balance_bound) / gap_weight - 1e-6))
-    return optimizer, bound, status == cp_model.OPTIMAL or not balance_bound
+        return None, 0
+    bound = max(0, ceil(optimizer.BestObjectiveBound() - 1e-6))
+    return optimizer, bound
 
 
 # ---------------------------------------------------------------------------
@@ -568,8 +543,9 @@ def solve_timetable(
     min_daily_periods=0,
     max_daily_periods=None,
     lesson_options=(),
-    objective_mode=1,  # 0: tìm lịch hợp lệ, 1: giảm tiết trống, 2: thêm cân bằng môn
+    objective_mode=1,  # 0: tìm lịch hợp lệ, 1: giảm tiết trống
 ):
+    objective_mode = 1 if objective_mode else 0
     deadline = monotonic() + time_limit
     block_rules = {pair: BlockRule(*rule) for pair, rule in (block_rules or {}).items()}
     demands = {key: periods for key, periods in demands.items() if periods > 0}
@@ -612,28 +588,23 @@ def solve_timetable(
     gaps = _find_teacher_gaps(schedule, data)
     gap_count = sum(map(len, gaps.values()))
     lower_bound = 0
-    balance_proven = objective_mode != 2
-    if objective_mode and (gap_count or objective_mode == 2) and monotonic() < deadline:
-        optimizer, lower_bound, balance_proven = _improve_schedule(
-            builder, solver, gaps, gap_count, deadline, workers, objective_mode == 2
+    if objective_mode and gap_count and monotonic() < deadline:
+        optimizer, lower_bound = _improve_schedule(
+            builder, solver, gaps, gap_count, deadline, workers
         )
         if optimizer is not None:
             schedule = _read_schedule(optimizer, lessons, names)
             gaps = _find_teacher_gaps(schedule, data)
             gap_count = sum(map(len, gaps.values()))
     teacher_loads = _count_teacher_loads(schedule, data, names, gaps)
-    gap_proven = gap_count == lower_bound
-    optimal = bool(objective_mode and gap_proven and balance_proven)
+    optimal = bool(objective_mode and gap_count == lower_bound)
     message, warnings = diagnostics.describe_schedule(
-        len(schedule), teacher_loads, gaps, lower_bound if objective_mode and not gap_proven else None
+        len(schedule), teacher_loads, gaps, lower_bound if objective_mode and not optimal else None
     )
     if not objective_mode:
         message += " Lịch đáp ứng các ràng buộc bắt buộc."
     elif not optimal:
         message += " Đây là lịch tốt nhất bộ giải tìm được trong thời gian đã cấp."
-    if objective_mode == 2 and gap_proven:
-        message += (" Đã tối ưu cân bằng chuyên môn ở mức tiết trống này." if balance_proven
-                    else " Chưa chứng minh được mức cân bằng chuyên môn tốt nhất.")
     return {
         "status": "optimal" if optimal else "feasible",
         "objective_mode": objective_mode,

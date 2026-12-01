@@ -89,34 +89,25 @@ class SolverTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "infeasible")
 
-    def test_subject_balance_only_breaks_ties_in_teacher_gaps(self):
-        slots = [{"id": f"P{i}", "weekday": "Thứ Hai", "session": "Sáng", "period": i}
-                 for i in range(1, 5)]
-        for last_slot, expected in [
-            ("P2", [{"S1": 1, "S2": 1}, {"S1": 1, "S2": 1}]),
-            ("P4", [{"S1": 2}, {"S2": 2}]),
-        ]:
-            with self.subTest(last_slot=last_slot):
-                result = self.solve(
-                    demands={("C1", "S1"): 1, ("C2", "S2"): 1, ("C3", "S1"): 1, ("C4", "S2"): 1},
-                    qualified={(teacher, subject) for teacher in ("T1", "T2") for subject in ("S1", "S2")},
-                    slots=slots,
-                    class_busy={
-                        (class_id, slot["weekday"], slot["session"], slot["period"])
-                        for class_id, assigned_slot in zip(("C1", "C2", "C3", "C4"),
-                                                           ("P1", "P3", "P2", last_slot))
-                        for slot in slots if slot["id"] != assigned_slot
-                    },
-                    lesson_options=[
-                        ("class", "allow", "P1", "C1", "S1", "T1"),
-                        ("class", "allow", "P3", "C2", "S2", "T2"),
-                    ],
-                    objective_mode=2,
-                    max_periods=2,
-                )
-                self.assertEqual(result["status"], "optimal")
-                self.assertEqual([row["gaps"] for row in result["teacher_loads"]], [0, 0])
-                self.assertEqual([row["subject_periods"] for row in result["teacher_loads"]], expected)
+    def test_objective_mode_zero_skips_gap_optimization(self):
+        slots = [{"id": str(i), "weekday": "Thứ Hai", "session": "Sáng", "period": i} for i in (1, 2, 3)]
+        solve_model = cp_model.CpSolver.Solve
+        calls = []
+
+        def record_solve(solver, model):
+            calls.append(model.HasObjective())
+            return solve_model(solver, model)
+
+        with patch.object(cp_model.CpSolver, "Solve", record_solve):
+            result = self.solve(
+                demands={("C1", "S1"): 2}, qualified={("T1", "S1")}, slots=slots,
+                class_busy={("C1", "Thứ Hai", "Sáng", 2)},
+                objective_mode=0,
+            )
+        self.assertEqual(result["status"], "feasible")
+        self.assertEqual(result["objective_mode"], 0)
+        self.assertEqual(calls, [False])
+        self.assertEqual(result["warnings"], [])
 
     def test_teacher_cannot_be_double_booked(self):
         result = self.solve(

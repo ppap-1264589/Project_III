@@ -157,7 +157,7 @@ OBJECTIVE_MODE_KEY = "objective_mode"
 
 
 def get_objective_mode(session: Session) -> int:
-    return get_optional_limit(session, OBJECTIVE_MODE_KEY) or 0
+    return 1 if (get_optional_limit(session, OBJECTIVE_MODE_KEY) or 0) >= 1 else 0
 
 
 def get_maximum(session: Session) -> int | None:
