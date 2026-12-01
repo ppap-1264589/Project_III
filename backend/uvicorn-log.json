@@ -4,13 +4,13 @@
   "formatters": {
     "default": {
       "()": "uvicorn.logging.DefaultFormatter",
-      "fmt": "%(asctime)s.%(msecs)03d  %(levelprefix)s %(message)s",
+      "fmt": "%(asctime)s %(levelprefix)s %(message)s",
       "datefmt": "%Y-%m-%d %H:%M:%S",
       "use_colors": true
     },
     "access": {
       "()": "uvicorn.logging.AccessFormatter",
-      "fmt": "%(asctime)s.%(msecs)03d  %(levelprefix)s %(client_addr)s - \"%(request_line)s\" %(status_code)s",
+      "fmt": "%(asctime)s %(levelprefix)s %(client_addr)s - \"%(request_line)s\" %(status_code)s",
       "datefmt": "%Y-%m-%d %H:%M:%S",
       "use_colors": true
     }
