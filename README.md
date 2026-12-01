@@ -40,9 +40,9 @@ Khi khởi động lần đầu, SQLite tự tạo các bảng trống. Nếu nh
 
 Để chạy workbook mẫu, xem trước và xác nhận nhập ở trang chủ. Trong **Quản trị dữ liệu → Ràng buộc**, để trống mức tối thiểu theo tuần rồi bấm **Kiểm tra và lưu**. Dữ liệu mẫu có giáo viên không thể đạt mức mặc định 19 tiết/tuần.
 
-Ở **Quản trị dữ liệu → Hàm mục tiêu**, chọn tiêu chí rồi bấm **Kiểm tra và lưu**. Khi bỏ chọn cả hai, bộ giải tìm một lịch thỏa các ràng buộc bắt buộc. Chọn **Tối ưu giảm tiết trống cho giáo viên** để giảm tổng số tiết giáo viên còn rảnh giữa hai tiết dạy trong cùng một buổi. Chọn **Cân bằng chuyên môn cho một giáo viên** sẽ tự bật tiêu chí thứ nhất. Bộ giải ưu tiên giảm tiết trống trước, rồi ưu tiên chia đều số tiết giữa các môn có thể phân công cho từng giáo viên. Cân bằng là tiêu chí mềm.
+Ở **Quản trị dữ liệu → Hàm mục tiêu**, chọn tiêu chí rồi bấm **Kiểm tra và lưu**. Khi bỏ chọn, bộ giải tìm một lịch thỏa các ràng buộc bắt buộc. Chọn **Tối ưu giảm tiết trống cho giáo viên** để giảm tổng số tiết giáo viên còn rảnh giữa hai tiết dạy trong cùng một buổi.
 
-Ở [trang xếp lịch](http://localhost:8000/timetable), bấm **Tạo thời khóa biểu**. Bộ giải tạo một tuần mẫu từ dữ liệu đã lưu và luôn áp dụng các ràng buộc bắt buộc, gồm giờ bận, chuyên môn và định mức tiết dạy đã cấu hình. Trạng thái `optimal` cho biết đã chứng minh tối ưu theo các tiêu chí đã bật. Trạng thái `feasible` cho biết đã tìm được lịch hợp lệ. Thông báo kết quả cho biết còn tiêu chí nào chưa chứng minh tối ưu.
+Ở [trang xếp lịch](http://localhost:8000/timetable), bấm **Tạo thời khóa biểu**. Bộ giải tạo một tuần mẫu từ dữ liệu đã lưu và luôn áp dụng các ràng buộc bắt buộc, gồm giờ bận, chuyên môn và định mức tiết dạy đã cấu hình. Trạng thái `optimal` cho biết đã chứng minh tối ưu giảm tiết trống. Trạng thái `feasible` cho biết đã tìm được lịch hợp lệ. Khi bật tối ưu mà hết thời gian, thông báo kết quả cho biết bộ giải chưa chứng minh tối ưu và hiển thị cận dưới số tiết trống.
 
 Ứng dụng áp tuần mẫu cho cả học kỳ và bỏ các tiết rơi vào ngày nghỉ cố định. Hiện chưa tự xếp tiết học bù hoặc giải lại lịch riêng cho tuần có ngày nghỉ.
 

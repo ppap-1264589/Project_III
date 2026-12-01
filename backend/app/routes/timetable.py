@@ -65,7 +65,7 @@ class SavedResult(BaseModel):
     teacher_loads: list[TeacherLoad]
     classes: dict[str, str]
     slots: list[dict] = Field(min_length=1)
-    objective_mode: int | None = Field(default=None, ge=0, le=2)
+    objective_mode: int | None = Field(default=None, ge=0, le=1)
 
 
 @router.head("/timetable/saved")

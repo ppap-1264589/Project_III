@@ -86,7 +86,7 @@ def update_teaching_load(payload: TeachingLoadUpdate) -> dict:
 
 class ObjectiveUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    objective_mode: int = Field(ge=0, le=2)
+    objective_mode: int = Field(ge=0, le=1)
 
 
 @router.get(OBJECTIVE_PATH)

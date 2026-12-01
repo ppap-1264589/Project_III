@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -67,6 +68,21 @@ class AdminDataTests(unittest.TestCase):
             self.assertTrue(data.get_admin_data()["has_clearable_data"])
             self.assertTrue(data.get_input_data()["has_clearable_data"])
             self.assertTrue(data.data_summary()["has_saved_timetable"])
+
+    def test_objective_setting_only_allows_feasible_or_gap_minimization(self):
+        sessions = self._make_sessions()
+        with patch.object(data, "SessionLocal", sessions):
+            self.assertEqual(data.get_objective(), {"objective_mode": 0})
+            self.assertEqual(data.update_objective(data.ObjectiveUpdate(objective_mode=1)), {"objective_mode": 1})
+            self.assertEqual(data.get_objective(), {"objective_mode": 1})
+            self.assertEqual(data.update_objective(data.ObjectiveUpdate(objective_mode=0)), {"objective_mode": 0})
+            with self.assertRaises(ValidationError):
+                data.ObjectiveUpdate(objective_mode=2)
+
+        with sessions.begin() as session:
+            session.merge(models.AppSetting(key="objective_mode", value="2"))
+        with patch.object(data, "SessionLocal", sessions):
+            self.assertEqual(data.get_objective(), {"objective_mode": 1})
 
 
 if __name__ == "__main__":
