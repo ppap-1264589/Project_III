@@ -301,6 +301,8 @@ def export_timetable(grid: WeeklyGrid):
 
 
 if __name__ == "__main__":
+    # stdout chứa JSON trả về cho tiến trình cha, log đi qua stderr.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     try:
         response = (200, _solve_timetable_request(int(sys.argv[1])))
     except HTTPException as error:

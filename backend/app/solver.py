@@ -55,6 +55,8 @@ Chế độ chẩn đoán
   giới hạn của một giáo viên...) được gắn với một literal giả định (assumption).
   CP-SAT trả về tập giả định đủ gây vô nghiệm, dùng để giải thích cho người dùng.
 """
+import logging
+import os
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from math import ceil
@@ -561,7 +563,7 @@ def solve_timetable(
     min_periods=0,    # số tiết tối thiểu mỗi giáo viên trong tuần mẫu
     max_periods=None, # số tiết tối đa mỗi giáo viên trong tuần mẫu
     time_limit=30.0,
-    workers=8,
+    workers=None,
     block_rules=None,  # {(class_id, subject_id): (sizes, distribution, same_teacher)}
     min_daily_periods=0,
     max_daily_periods=None,
@@ -586,7 +588,14 @@ def solve_timetable(
         return diagnostics.timeout_result(time_limit)
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = remaining
-    solver.parameters.num_workers = int(workers)
+    cpu_count = os.cpu_count()
+    workers = (cpu_count or 1) if workers is None else int(workers)
+    solver.parameters.num_workers = workers
+    logging.getLogger("uvicorn.error").info(
+        "CP-SAT | CPU logic=%s | workers=%s",
+        cpu_count if cpu_count is not None else "không xác định",
+        "tự động" if workers == 0 else workers,
+    )
     status = solver.Solve(model)
 
     if status == cp_model.INFEASIBLE:
