@@ -1,4 +1,4 @@
-import { byId, errorText, escapeHtml, readResponse, saveSuccessMessage, showStatus } from "./admin/helpers.js";
+import { byId, errorText, escapeHtml, fetchJsonWithRetry, readResponse, saveSuccessMessage, showStatus } from "./admin/helpers.js";
 import { columns, issueTitles, labels, sheetLabels } from "./admin/labels.js";
 import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js";
 import { renderTeacherSubjects } from "./admin/teacher-subjects.js";
@@ -97,21 +97,19 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
   loadingTables = saveAllButton.disabled = true;
   setStatus("Đang tải các bảng...");
   try {
-    const [input, ...availability] = await Promise.all(
-      [inputDataUrl, ...Object.values(availabilityUrls)].map(async (url) => {
-        const response = await fetch(url, { cache: "no-store" });
-        const result = await readResponse(response);
-        if (!response.ok) throw new Error(result.detail || "Không tải được dữ liệu.");
-        return result;
-      }),
-    );
-    dataSet = Object.assign({}, input.tables, ...availability.map((entry) => entry.tables));
+    const { response, result: data } = await fetchJsonWithRetry(adminDataUrl, {
+      onRetry: (attempt, total) => setStatus(
+        `Kết nối máy chủ đang chậm hoặc gián đoạn, đang thử tải lại (lần ${attempt}/${total})...`, "warn",
+      ),
+    });
+    if (!response.ok) throw new Error(data.detail || "Không tải được dữ liệu.");
+    dataSet = data.tables;
     savedTables = structuredClone(dataSet);
     invalidateBlockCache();
     invalidateOptionCache();
-    updateDestructiveActions(input.has_clearable_data);
+    updateDestructiveActions(data.has_clearable_data);
     updateSaveAllBadge();
-    tableColumns = Object.assign({}, input.columns, ...availability.map((entry) => entry.columns));
+    tableColumns = data.columns;
     if (discardDrafts) {
       discardBlockDrafts();
       discardOptionDrafts();
@@ -173,8 +171,11 @@ async function loadTeachingLimits() {
   settingMessage.classList.remove("bad");
   settingMessage.textContent = "Đang tải mức tiết dạy...";
   try {
-    const response = await fetch(teachingLoadUrl, { cache: "no-store" });
-    const settings = await readResponse(response);
+    const { response, result: settings } = await fetchJsonWithRetry(teachingLoadUrl, {
+      onRetry: (attempt, total) => {
+        settingMessage.textContent = `Kết nối máy chủ đang chậm, đang thử tải lại mức tiết dạy (lần ${attempt}/${total})...`;
+      },
+    });
     if (!response.ok) throw new Error("Không tải được mức tiết dạy.");
     savedTeachingLimits = settings;
     for (const input of loadControls) input.value = settings[input.id] ?? "";
@@ -347,12 +348,23 @@ async function updateObjectives(save = false) {
   objectiveChoices.disabled = saveObjectives.disabled = reloadObjectives.disabled = true;
   showStatus(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "", "");
   try {
-    const response = await fetch("/api/timetable/objective", save ? {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ objective_mode }),
-    } : { cache: "no-store" });
-    const settings = await readResponse(response);
+    let response, settings;
+    if (save) {
+      response = await fetch("/api/timetable/objective", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objective_mode }),
+      });
+      settings = await readResponse(response);
+    } else {
+      ({ response, result: settings } = await fetchJsonWithRetry("/api/timetable/objective", {
+        onRetry: (attempt, total) => showStatus(
+          objectiveStatus,
+          `Kết nối máy chủ đang chậm, đang thử tải lại hàm mục tiêu (lần ${attempt}/${total})...`,
+          "warn",
+        ),
+      }));
+    }
     if (!response.ok) throw new Error(errorText(settings, "Không cập nhật được hàm mục tiêu."));
     optimizeGaps.checked = settings.objective_mode >= 1;
     balanceSubjects.checked = settings.objective_mode === 2;
@@ -413,7 +425,7 @@ byId("addRow").addEventListener("click", () => {
 byId("reloadData").addEventListener("click", async (event) => {
   if (adminWritePending()
       || (loadSettingsRequested && loadSettings.querySelector("input:disabled"))) return;
-  if (!window.confirm("Tải lại từ cơ sở dữ liệu và bỏ mọi thay đổi chưa lưu?")) return;
+  if (Object.keys(tableColumns).length && !window.confirm("Tải lại từ cơ sở dữ liệu và bỏ mọi thay đổi chưa lưu?")) return;
   const button = event.currentTarget;
   const toolbar = button.closest(".admin-controls");
   button.disabled = toolbar.inert = gridWrap.inert = loadSettings.inert = true;

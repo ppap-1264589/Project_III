@@ -15,6 +15,11 @@ async function readResponse(response) {
   try {
     return JSON.parse(body);
   } catch {
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      throw new Error(
+        `Máy chủ hoặc đường truyền tạm thời không phản hồi (HTTP ${response.status}). Hãy thử tải lại sau vài giây.`,
+      );
+    }
     const detail = body.trim().replace(/\s+/g, " ").slice(0, 180);
     throw new Error(`Máy chủ trả phản hồi không phải JSON (HTTP ${response.status}). ${detail}`);
   }

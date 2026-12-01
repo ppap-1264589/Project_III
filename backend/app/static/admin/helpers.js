@@ -6,14 +6,57 @@ export const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch
   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
 }[char]));
 
+const gatewayStatuses = new Set([502, 503, 504]);
+const retryableStatuses = new Set([408, 429, 502, 503, 504]);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export async function readResponse(response) {
   const body = await response.text();
   try {
     return JSON.parse(body);
   } catch {
+    if (gatewayStatuses.has(response.status)) {
+      throw new Error(
+        `Máy chủ hoặc đường truyền tạm thời không phản hồi (HTTP ${response.status}). Hãy thử tải lại sau vài giây.`,
+      );
+    }
     const detail = body.trim().replace(/\s+/g, " ").slice(0, 180);
     throw new Error("Máy chủ trả phản hồi không phải JSON (HTTP " + response.status + "). " + detail);
   }
+}
+
+export async function fetchJsonWithRetry(url, { retries = 3, timeoutMs = 20_000, onRetry, ...init } = {}) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const response = await fetch(url, {
+        cache: "no-store",
+        ...init,
+        signal: controller?.signal,
+      });
+      if (retryableStatuses.has(response.status)) {
+        lastError = new Error(
+          `Máy chủ hoặc đường truyền tạm thời không phản hồi (HTTP ${response.status}). Hãy thử tải lại sau vài giây.`,
+        );
+      } else {
+        const result = await readResponse(response);
+        return { response, result };
+      }
+    } catch (error) {
+      lastError = error?.name === "AbortError"
+        ? new Error("Quá thời gian chờ phản hồi từ máy chủ. Hãy kiểm tra kết nối rồi thử lại.")
+        : error;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+    if (attempt < retries) {
+      onRetry?.(attempt + 2, retries + 1);
+      await wait(1000 * (attempt + 1));
+    }
+  }
+  throw lastError;
 }
 
 export function errorText(result, fallback) {

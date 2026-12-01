@@ -1,4 +1,4 @@
-import { errorText, escapeHtml, readResponse } from "./helpers.js";
+import { errorText, escapeHtml, fetchJsonWithRetry, readResponse } from "./helpers.js";
 import { confirmDelete } from "./table-grid.js";
 import { createBlockMatrix, teacherSummary } from "./lesson-block-matrix.js";
 
@@ -39,12 +39,17 @@ function editorState() {
 }
 
 async function request(payload) {
-  const response = await fetch(endpoint, payload === undefined ? { cache: "no-store" } : {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const result = await readResponse(response);
+  let response, result;
+  if (payload === undefined) {
+    ({ response, result } = await fetchJsonWithRetry(endpoint));
+  } else {
+    response = await fetch(endpoint, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    result = await readResponse(response);
+  }
   if (!response.ok) {
     throw new Error(errorText(result, "Không thể tải hoặc lưu ràng buộc tiết liền nhau."));
   }

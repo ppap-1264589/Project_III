@@ -103,6 +103,12 @@ def update_objective(payload: ObjectiveUpdate) -> dict:
     return payload.model_dump()
 
 
+def has_saved_timetable(session) -> bool:
+    return session.scalar(
+        select(models.SavedTimetable.id).where(models.SavedTimetable.id == models.SAVED_TIMETABLE_ID)
+    ) is not None
+
+
 # ---------- Thống kê trang chủ ----------
 
 @router.get("/data/summary")
@@ -112,7 +118,7 @@ def data_summary() -> dict:
             return session.scalar(select(func.count()).select_from(model)) or 0
 
         semester = session.scalars(select(models.SemesterConfig)).first()
-        saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
+        saved_exists = has_saved_timetable(session)
         holiday_count = count(models.SchoolHoliday)
         return {
             "counts": {
@@ -130,7 +136,7 @@ def data_summary() -> dict:
                 "end_date": (semester.start_date + timedelta(days=semester.duration_weeks * 7 - 1)).isoformat(),
             },
             "holiday_count": holiday_count,
-            "has_saved_timetable": saved is not None,
+            "has_saved_timetable": saved_exists,
         }
 
 
@@ -153,17 +159,33 @@ def list_teachers() -> list[dict]:
 
 # ---------- Sửa dữ liệu trên lưới (/admin) ----------
 
+ADMIN_SHEETS = (*INPUT_SHEETS.keys(), "GV_Ban", "Lop_Ban")
+
+
 @router.get(INPUT_PATH)
 def get_input_data() -> dict:
     with SessionLocal() as session:
+        session.execute(text("BEGIN"))
         tables = read_all(session)
-        has_clearable_data = any(tables.values()) or session.get(
-            models.SavedTimetable, models.SAVED_TIMETABLE_ID
-        ) is not None
+        has_clearable_data = any(tables.values()) or has_saved_timetable(session)
         return {
             "tables": {name: tables[name] for name in INPUT_SHEETS},
             "has_clearable_data": has_clearable_data,
             "columns": {name: list(columns) for name, columns in INPUT_SHEETS.items()},
+        }
+
+
+@router.get(ADMIN_DATA_PATH)
+def get_admin_data() -> dict:
+    """Trả toàn bộ bảng đầu vào và giờ bận trong một request cho trang /admin."""
+    with SessionLocal() as session:
+        session.execute(text("BEGIN"))
+        tables = read_all(session)
+        has_clearable_data = any(tables.values()) or has_saved_timetable(session)
+        return {
+            "tables": {name: tables[name] for name in ADMIN_SHEETS},
+            "has_clearable_data": has_clearable_data,
+            "columns": {name: list(SHEETS[name]) for name in ADMIN_SHEETS},
         }
 
 
@@ -265,9 +287,7 @@ def save_grid_changes(payload: dict, allowed_sheets) -> dict:
                 "removed": removed,
                 "removed_references": removed_references,
                 "warnings": validation["warnings"],
-                "has_clearable_data": any(after.values()) or session.get(
-                    models.SavedTimetable, models.SAVED_TIMETABLE_ID
-                ) is not None,
+                "has_clearable_data": any(after.values()) or has_saved_timetable(session),
             }
     except IntegrityError as exc:
         raise HTTPException(409, "Không thể lưu do dữ liệu trùng hoặc vi phạm khóa.") from exc

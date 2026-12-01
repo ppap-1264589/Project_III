@@ -98,20 +98,18 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     loadingTables = saveAllButton.disabled = true;
     setStatus("Đang tải các bảng...");
     try {
-        const [input, ...availability] = await Promise.all([inputDataUrl, ...Object.values(availabilityUrls)].map(async (url) => {
-            const response = await fetch(url, { cache: "no-store" });
-            const result = await (0, helpers_js_1.readResponse)(response);
-            if (!response.ok)
-                throw new Error(result.detail || "Không tải được dữ liệu.");
-            return result;
-        }));
-        dataSet = Object.assign({}, input.tables, ...availability.map((entry) => entry.tables));
+        const { response, result: data } = await (0, helpers_js_1.fetchJsonWithRetry)(adminDataUrl, {
+            onRetry: (attempt, total) => setStatus(`Kết nối máy chủ đang chậm hoặc gián đoạn, đang thử tải lại (lần ${attempt}/${total})...`, "warn"),
+        });
+        if (!response.ok)
+            throw new Error(data.detail || "Không tải được dữ liệu.");
+        dataSet = data.tables;
         savedTables = structuredClone(dataSet);
         (0, lesson_blocks_js_1.invalidateBlockCache)();
         (0, lesson_options_js_1.invalidateOptionCache)();
-        updateDestructiveActions(input.has_clearable_data);
+        updateDestructiveActions(data.has_clearable_data);
         updateSaveAllBadge();
-        tableColumns = Object.assign({}, input.columns, ...availability.map((entry) => entry.columns));
+        tableColumns = data.columns;
         if (discardDrafts) {
             (0, lesson_blocks_js_1.discardBlockDrafts)();
             (0, lesson_options_js_1.discardOptionDrafts)();
@@ -170,8 +168,11 @@ async function loadTeachingLimits() {
     settingMessage.classList.remove("bad");
     settingMessage.textContent = "Đang tải mức tiết dạy...";
     try {
-        const response = await fetch(teachingLoadUrl, { cache: "no-store" });
-        const settings = await (0, helpers_js_1.readResponse)(response);
+        const { response, result: settings } = await (0, helpers_js_1.fetchJsonWithRetry)(teachingLoadUrl, {
+            onRetry: (attempt, total) => {
+                settingMessage.textContent = `Kết nối máy chủ đang chậm, đang thử tải lại mức tiết dạy (lần ${attempt}/${total})...`;
+            },
+        });
         if (!response.ok)
             throw new Error("Không tải được mức tiết dạy.");
         savedTeachingLimits = settings;
@@ -361,12 +362,20 @@ async function updateObjectives(save = false) {
     objectiveChoices.disabled = saveObjectives.disabled = reloadObjectives.disabled = true;
     (0, helpers_js_1.showStatus)(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "", "");
     try {
-        const response = await fetch("/api/timetable/objective", save ? {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ objective_mode }),
-        } : { cache: "no-store" });
-        const settings = await (0, helpers_js_1.readResponse)(response);
+        let response, settings;
+        if (save) {
+            response = await fetch("/api/timetable/objective", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ objective_mode }),
+            });
+            settings = await (0, helpers_js_1.readResponse)(response);
+        }
+        else {
+            ({ response, result: settings } = await (0, helpers_js_1.fetchJsonWithRetry)("/api/timetable/objective", {
+                onRetry: (attempt, total) => (0, helpers_js_1.showStatus)(objectiveStatus, `Kết nối máy chủ đang chậm, đang thử tải lại hàm mục tiêu (lần ${attempt}/${total})...`, "warn"),
+            }));
+        }
         if (!response.ok)
             throw new Error((0, helpers_js_1.errorText)(settings, "Không cập nhật được hàm mục tiêu."));
         optimizeGaps.checked = settings.objective_mode >= 1;
@@ -429,7 +438,7 @@ function addBlankRow() {
     if (adminWritePending()
         || (loadSettingsRequested && loadSettings.querySelector("input:disabled")))
         return;
-    if (!window.confirm("Tải lại từ cơ sở dữ liệu và bỏ mọi thay đổi chưa lưu?"))
+    if (Object.keys(tableColumns).length && !window.confirm("Tải lại từ cơ sở dữ liệu và bỏ mọi thay đổi chưa lưu?"))
         return;
     const button = event.currentTarget;
     const toolbar = button.closest(".admin-controls");
@@ -624,6 +633,7 @@ loadData();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.escapeHtml = exports.formatTeacherLabel = exports.saveSuccessMessage = exports.byId = void 0;
 exports.readResponse = readResponse;
+exports.fetchJsonWithRetry = fetchJsonWithRetry;
 exports.errorText = errorText;
 exports.showStatus = showStatus;
 const byId = (id) => document.getElementById(id);
@@ -635,15 +645,56 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => 
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[char]));
 exports.escapeHtml = escapeHtml;
+const gatewayStatuses = new Set([502, 503, 504]);
+const retryableStatuses = new Set([408, 429, 502, 503, 504]);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function readResponse(response) {
     const body = await response.text();
     try {
         return JSON.parse(body);
     }
     catch {
+        if (gatewayStatuses.has(response.status)) {
+            throw new Error(`Máy chủ hoặc đường truyền tạm thời không phản hồi (HTTP ${response.status}). Hãy thử tải lại sau vài giây.`);
+        }
         const detail = body.trim().replace(/\s+/g, " ").slice(0, 180);
         throw new Error("Máy chủ trả phản hồi không phải JSON (HTTP " + response.status + "). " + detail);
     }
+}
+async function fetchJsonWithRetry(url, { retries = 3, timeoutMs = 20000, onRetry, ...init } = {}) {
+    let lastError;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        try {
+            const response = await fetch(url, {
+                cache: "no-store",
+                ...init,
+                signal: controller?.signal,
+            });
+            if (retryableStatuses.has(response.status)) {
+                lastError = new Error(`Máy chủ hoặc đường truyền tạm thời không phản hồi (HTTP ${response.status}). Hãy thử tải lại sau vài giây.`);
+            }
+            else {
+                const result = await readResponse(response);
+                return { response, result };
+            }
+        }
+        catch (error) {
+            lastError = error?.name === "AbortError"
+                ? new Error("Quá thời gian chờ phản hồi từ máy chủ. Hãy kiểm tra kết nối rồi thử lại.")
+                : error;
+        }
+        finally {
+            if (timer !== null)
+                clearTimeout(timer);
+        }
+        if (attempt < retries) {
+            onRetry?.(attempt + 2, retries + 1);
+            await wait(1000 * (attempt + 1));
+        }
+    }
+    throw lastError;
 }
 function errorText(result, fallback) {
     return typeof result?.detail === "string" ? result.detail : fallback;
@@ -2056,12 +2107,18 @@ function editorState() {
     return cachedState ??= { view: "class", scope: {}, selections: {}, drafts: {} };
 }
 async function request(payload) {
-    const response = await fetch(endpoint, payload === undefined ? { cache: "no-store" } : {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-    });
-    const result = await (0, helpers_js_1.readResponse)(response);
+    let response, result;
+    if (payload === undefined) {
+        ({ response, result } = await (0, helpers_js_1.fetchJsonWithRetry)(endpoint));
+    }
+    else {
+        response = await fetch(endpoint, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        });
+        result = await (0, helpers_js_1.readResponse)(response);
+    }
     if (!response.ok) {
         throw new Error((0, helpers_js_1.errorText)(result, "Không thể tải hoặc lưu ràng buộc tiết liền nhau."));
     }
@@ -3150,13 +3207,20 @@ function confirmedRows(state, kind) {
 }
 async function request(params, payload) {
     const path = payload ? "/batch" : "";
-    const response = await fetch("/api/timetable/constraints/lesson-options" + path + "?" + new URLSearchParams(params), {
-        cache: "no-store",
-        method: payload ? "PUT" : "GET",
-        headers: payload ? { "Content-Type": "application/json" } : undefined,
-        body: payload ? JSON.stringify(payload) : undefined,
-    });
-    const result = await (0, helpers_js_1.readResponse)(response);
+    const url = "/api/timetable/constraints/lesson-options" + path + "?" + new URLSearchParams(params);
+    let response, result;
+    if (payload) {
+        response = await fetch(url, {
+            cache: "no-store",
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        });
+        result = await (0, helpers_js_1.readResponse)(response);
+    }
+    else {
+        ({ response, result } = await (0, helpers_js_1.fetchJsonWithRetry)(url));
+    }
     if (!response.ok)
         throw new Error((0, helpers_js_1.errorText)(result, "Không thể tải hoặc lưu phương án."));
     return result;

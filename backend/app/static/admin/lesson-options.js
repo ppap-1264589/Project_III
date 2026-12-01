@@ -1,4 +1,4 @@
-import { errorText, escapeHtml as esc, formatTeacherLabel, readResponse } from "./helpers.js";
+import { errorText, escapeHtml as esc, fetchJsonWithRetry, formatTeacherLabel, readResponse } from "./helpers.js";
 import { bindConfigurationCopy } from "./busy-copy.js";
 import { confirmDelete } from "./table-grid.js";
 import { busySlotKey } from "./time-slot-data.js";
@@ -32,13 +32,19 @@ function confirmedRows(state, kind) {
 
 async function request(params, payload) {
   const path = payload ? "/batch" : "";
-  const response = await fetch("/api/timetable/constraints/lesson-options" + path + "?" + new URLSearchParams(params), {
-    cache: "no-store",
-    method: payload ? "PUT" : "GET",
-    headers: payload ? { "Content-Type": "application/json" } : undefined,
-    body: payload ? JSON.stringify(payload) : undefined,
-  });
-  const result = await readResponse(response);
+  const url = "/api/timetable/constraints/lesson-options" + path + "?" + new URLSearchParams(params);
+  let response, result;
+  if (payload) {
+    response = await fetch(url, {
+      cache: "no-store",
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    result = await readResponse(response);
+  } else {
+    ({ response, result } = await fetchJsonWithRetry(url));
+  }
   if (!response.ok) throw new Error(errorText(result, "Không thể tải hoặc lưu phương án."));
   return result;
 }
