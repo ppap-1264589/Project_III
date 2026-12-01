@@ -334,7 +334,7 @@ objectiveChoices.addEventListener("change", () => {
   showStatus(objectiveStatus, "Đã cập nhật lựa chọn. Bấm “Kiểm tra và lưu” để áp dụng.", "");
 });
 
-async function updateObjectives(save = false) {
+async function updateObjectives(save = false, explicitReload = false) {
   const focused = objectiveForm.contains(document.activeElement) ? document.activeElement : null;
   const objective_mode = Number(optimizeGaps.checked);
   if (save && objective_mode === savedObjectiveMode) {
@@ -343,7 +343,7 @@ async function updateObjectives(save = false) {
   }
   objectiveForm.setAttribute("aria-busy", "true");
   objectiveChoices.disabled = saveObjectives.disabled = reloadObjectives.disabled = true;
-  showStatus(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "", "");
+  showStatus(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "Đang tải hàm mục tiêu...", "");
   try {
     let response, settings;
     if (save) {
@@ -366,7 +366,8 @@ async function updateObjectives(save = false) {
     optimizeGaps.checked = Boolean(settings.objective_mode);
     savedObjectiveMode = settings.objective_mode;
     objectivesLoaded = true;
-    showStatus(objectiveStatus, save ? objectiveSavedMessage : "", save ? "ok" : "");
+    const message = save ? objectiveSavedMessage : explicitReload ? reloadMessage : "";
+    showStatus(objectiveStatus, message, message ? "ok" : "");
   } catch (error) {
     showStatus(objectiveStatus, error.message, "bad");
   } finally {
@@ -381,7 +382,11 @@ objectiveForm.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!saveObjectives.disabled) updateObjectives(true);
 });
-reloadObjectives.addEventListener("click", () => updateObjectives());
+reloadObjectives.addEventListener("click", () => {
+  if (adminWritePending()) return;
+  if (objectivesLoaded && !window.confirm("Tải lại từ cơ sở dữ liệu và bỏ mọi thay đổi chưa lưu?")) return;
+  updateObjectives(false, true);
+});
 
 gridWrap.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;   // isComposing: không chặn Enter khi đang gõ Telex/VNI
