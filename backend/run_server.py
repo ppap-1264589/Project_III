@@ -1,4 +1,5 @@
 """Start Uvicorn with color support in the Windows console."""
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -34,7 +35,11 @@ def enable_console_colors():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-reload", action="store_true", help="Disable automatic reload.")
+    args = parser.parse_args()
+
     # Console mode is shared with the reload worker.
     config = json.loads(Path(__file__).with_name("uvicorn-log.json").read_text(encoding="utf-8"))
-    uvicorn.run("app.main:app", reload=True, log_config=config,
+    uvicorn.run("app.main:app", reload=not args.no_reload, log_config=config,
                 use_colors=enable_console_colors())

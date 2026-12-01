@@ -19,4 +19,4 @@ call ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 exit /b 1
 
 echo Starting the API. Open http://127.0.0.1:8000/docs to try the Excel upload.
-call ".venv\Scripts\python.exe" run_server.py
+call ".venv\Scripts\python.exe" run_server.py %*
