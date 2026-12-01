@@ -82,7 +82,7 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clea
   const updateClear = bindBusyClear(wrap, {
     tables, table: "GV_Ban", idField: "giao_vien_id", picker,
     onClear: () => { updateBoard(); onChange(teacherId, true); },
-    all: clearAll, allLabel: "Xóa tất cả các ràng buộc của giáo viên",
+    all: clearAll, allLabel: "Xóa ràng buộc của tất cả giáo viên",
   });
   const board = wrap.querySelector(".ts-board");
   picker.onchange = () => {

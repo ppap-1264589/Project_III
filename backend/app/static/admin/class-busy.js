@@ -71,7 +71,7 @@ export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
   const updateClear = bindBusyClear(wrap, {
     tables, table: "Lop_Ban", idField: "lop_id", picker,
     onClear: () => { update(); onChange(classId); },
-    all: clearAll, allLabel: "Xóa tất cả các ràng buộc của lớp",
+    all: clearAll, allLabel: "Xóa ràng buộc của tất cả các lớp",
   });
 
   function blockedKeys() {

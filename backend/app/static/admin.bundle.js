@@ -1720,7 +1720,7 @@ function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clearAll) {
     const updateClear = (0, busy_copy_js_1.bindBusyClear)(wrap, {
         tables, table: "GV_Ban", idField: "giao_vien_id", picker,
         onClear: () => { updateBoard(); onChange(teacherId, true); },
-        all: clearAll, allLabel: "Xóa tất cả các ràng buộc của giáo viên",
+        all: clearAll, allLabel: "Xóa ràng buộc của tất cả giáo viên",
     });
     const board = wrap.querySelector(".ts-board");
     picker.onchange = () => {
@@ -1971,7 +1971,7 @@ function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
     const updateClear = (0, busy_copy_js_1.bindBusyClear)(wrap, {
         tables, table: "Lop_Ban", idField: "lop_id", picker,
         onClear: () => { update(); onChange(classId); },
-        all: clearAll, allLabel: "Xóa tất cả các ràng buộc của lớp",
+        all: clearAll, allLabel: "Xóa ràng buộc của tất cả các lớp",
     });
     function blockedKeys() {
         return new Set(tables.Lop_Ban.filter((row) => row.lop_id === classId).map(time_slot_data_js_1.busySlotKey));
