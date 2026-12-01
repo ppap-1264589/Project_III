@@ -10,6 +10,23 @@ function diagnosticsHtml(data) {
 }
 const vnDate = (iso) => iso.split("-").reverse().join("/");
 
+async function readResponse(response) {
+  const body = await response.text();
+  try {
+    return JSON.parse(body);
+  } catch {
+    const detail = body.trim().replace(/\s+/g, " ").slice(0, 180);
+    throw new Error(`Máy chủ trả phản hồi không phải JSON (HTTP ${response.status}). ${detail}`);
+  }
+}
+
+function semesterEndDate(semester) {
+  if (semester.end_date) return semester.end_date;
+  const end = new Date(`${semester.start_date}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + semester.weeks * 7 - 1);
+  return end.toISOString().slice(0, 10);
+}
+
 const dayNames = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"];
 const periodKey = ({ session, period }) => JSON.stringify([session, period]);
 let schedule;
@@ -19,10 +36,11 @@ function populateEntities() {
   const byClass = $("viewSelect").value === "class";
   const entries = byClass ? Object.entries(schedule.classes) :
     schedule.teacher_loads.map(({ teacher_id, teacher }) => [teacher_id, teacher]);
-  entries.sort((a, b) => a[1].localeCompare(b[1], "vi", { numeric: true }));
+  entries.sort((a, b) => (byClass ? a[1].localeCompare(b[1], "vi", { numeric: true })
+    : a[0].localeCompare(b[0], "vi", { numeric: true })));
   $("entityLabel").textContent = byClass ? "Lớp" : "Giáo viên";
   $("entitySelect").replaceChildren(...entries.map(([id, name]) => new Option(
-    byClass && id === name ? name : `${name} · ${id}`, id,
+    byClass ? (id === name ? name : `${name} (${id})`) : formatTeacherLabel(id, name), id,
   )));
   showWeek();
 }
@@ -43,6 +61,7 @@ function showGrid(week, lessons) {
     date.setUTCDate(date.getUTCDate() + day);
     return date.toISOString().slice(0, 10);
   });
+  const endDate = semesterEndDate(schedule.semester);
   const holidays = dates.map((date) => week.holidays.find((holiday) => holiday.startsWith(date)));
   const headings = ["Buổi / Tiết", ...days.map((day, i) =>
     `${dayNames[day]}\n${vnDate(dates[i])}${holidays[i] ? "\nNghỉ " + holidays[i].slice(12, -1) : ""}`)];
@@ -50,7 +69,7 @@ function showGrid(week, lessons) {
     `${slot.session} · Tiết ${slot.period}`,
     ...days.map((day, i) => {
       const id = slotIds.get(`${day}:${periodKey(slot)}`);
-      if (id === undefined || holidays[i] || dates[i] < schedule.semester.start_date) return "—";
+      if (id === undefined || holidays[i] || dates[i] < schedule.semester.start_date || dates[i] > endDate) return "—";
       const lesson = assigned.get(id);
       return lesson ? `${lesson.subject}\n${view === "class" ? lesson.teacher : lesson.class}` : "";
     }),
@@ -123,7 +142,7 @@ function renderSchedule(data, message) {
     `tổng ${data.lessons.length} tiết.` + listHtml(data.warnings);
 
   $("loads").innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số tiết/tuần</th><th>Tiết trống</th></tr></thead><tbody>' +
-    data.teacher_loads.map((t) => `<tr><td>${esc(t.teacher)} (${esc(t.teacher_id)})</td><td>${t.periods}</td><td>${t.gaps ?? "—"}</td></tr>`).join("") +
+    data.teacher_loads.map((t) => `<tr><td>${esc(formatTeacherLabel(t.teacher_id, t.teacher))}</td><td>${t.periods}</td><td>${t.gaps ?? "—"}</td></tr>`).join("") +
     "</tbody></table>";
 
   $("teacherSubjectLoads").innerHTML = teacherSubjectLoadsHtml(data.teacher_loads.map((teacher) => ({
@@ -158,7 +177,7 @@ async function scheduleRequest(url, options, pending, onSuccess) {
   box.textContent = pending;
   try {
     const response = await fetch(url, options);
-    const data = await response.json();
+    const data = await readResponse(response);
     if (!response.ok) {
       if (url === savedUrl && response.status === 404) hasSaved = false;
       throw new Error(typeof data.detail === "string" ? data.detail : "Có lỗi xảy ra.");
@@ -253,18 +272,29 @@ async function solve() {
   updateActions(true);
   box.className = "status";
   box.textContent = "Đang gửi yêu cầu xếp thời khóa biểu…";
+  let elapsedTimer = null;
   try {
     const url = `/api/solve/${activeRun}`;
-    const accepted = await requestSolve(`/api/solve?time_limit=${limit.valueAsNumber}&run_id=${activeRun}`, "POST");
+    const limitSeconds = limit.valueAsNumber;
+    const accepted = await requestSolve(`/api/solve?time_limit=${limitSeconds}&run_id=${activeRun}`, "POST");
     if (accepted.status !== 202) throw new Error("Máy chủ chưa hỗ trợ xếp lịch theo lượt.");
     stopButton.disabled = false;
-    box.textContent = `Đang xếp thời khóa biểu với giới hạn ${limit.valueAsNumber} giây.`;
+    const startedAt = Date.now();
+    const renderProgress = () => {
+      if (stopButton.disabled) return;
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      box.textContent = `Đang xếp thời khóa biểu… (${elapsed} / ${limitSeconds} giây)`;
+    };
+    renderProgress();
+    elapsedTimer = setInterval(renderProgress, 1000);
     await waitForSolveEvent(url);
     let result = await requestSolve(url, "GET");
     while (result.status === 202) {
       await wait(10_000);
       result = await requestSolve(url, "GET");
     }
+    clearInterval(elapsedTimer);
+    elapsedTimer = null;
     const { data } = result;
     const message = Number.isFinite(data.solve_seconds)
       ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
@@ -285,6 +315,7 @@ async function solve() {
     box.className = "status bad";
     box.textContent = error.message;
   } finally {
+    if (elapsedTimer) clearInterval(elapsedTimer);
     activeRun = null;
     stopButton.hidden = true;
     updateActions();

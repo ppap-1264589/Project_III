@@ -1,13 +1,13 @@
-import { byId, errorText, escapeHtml, readResponse, saveSuccessMessage, showStatus } from "./admin/helpers.js?v=refactor";
-import { columns, issueTitles, labels, sheetLabels } from "./admin/labels.js?v=refactor";
-import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js?v=delete-layout";
-import { renderTeacherSubjects } from "./admin/teacher-subjects.js?v=delete-layout";
-import { renderDemandMatrix } from "./admin/demand-matrix.js?v=copy-demand";
+import { byId, errorText, escapeHtml, readResponse, saveSuccessMessage, showStatus } from "./admin/helpers.js";
+import { columns, issueTitles, labels, sheetLabels } from "./admin/labels.js";
+import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js";
+import { renderTeacherSubjects } from "./admin/teacher-subjects.js";
+import { renderDemandMatrix } from "./admin/demand-matrix.js";
 import { renderTimeSlots } from "./admin/time-slots.js";
-import { renderTeacherBusy } from "./admin/teacher-busy.js?v=clear-toolbar";
-import { renderClassBusy } from "./admin/class-busy.js?v=all-class-targets";
-import { discardBlockDrafts, invalidateBlockCache, renderLessonBlocks } from "./admin/lesson-blocks.js?v=all-class-targets";
-import { discardOptionDrafts, invalidateOptionCache, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js?v=all-class-targets";
+import { renderTeacherBusy } from "./admin/teacher-busy.js";
+import { renderClassBusy } from "./admin/class-busy.js";
+import { discardBlockDrafts, invalidateBlockCache, renderLessonBlocks } from "./admin/lesson-blocks.js";
+import { discardOptionDrafts, invalidateOptionCache, lessonOptionTables, renderLessonOptions } from "./admin/lesson-options.js";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -58,7 +58,7 @@ let busyTeacher = "";
 let busyClass = "";
 let loadSettingsRequested = false;
 
-const reloadMessage = "Đã tải lại dữ liệu từ database";
+const reloadMessage = "Đã tải lại dữ liệu từ cơ sở dữ liệu.";
 const objectiveSavedMessage = "Đã lưu hàm mục tiêu hiện tại.";
 const saveAllStatus = byId("saveAllStatus");
 
@@ -110,6 +110,7 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     invalidateBlockCache();
     invalidateOptionCache();
     updateDestructiveActions(input.has_clearable_data);
+    updateSaveAllBadge();
     tableColumns = Object.assign({}, input.columns, ...availability.map((entry) => entry.columns));
     if (discardDrafts) {
       discardBlockDrafts();
@@ -227,12 +228,20 @@ async function saveTeachingLimits() {
   }
 }
 
+function updateSaveAllBadge() {
+  const dirtyCount = Object.keys(savedTables).filter(dirtyTable).length;
+  saveAllButton.textContent = dirtyCount > 0 ? `Lưu tất cả thay đổi (${dirtyCount})` : "Lưu tất cả thay đổi";
+  saveAllButton.classList.toggle("has-unsaved", dirtyCount > 0);
+  saveAllButton.classList.toggle("secondary", dirtyCount === 0);
+}
+
 function updateClearTable() {
   const hasData = dataSet[activeTable]?.some((row) =>
     Object.values(row).some((value) => String(value ?? "").trim() !== ""))
     || [...gridWrap.querySelectorAll("[data-semester-date]")].some((input) => input.value.trim());
   if (!hasData) clearTable.blur();
   clearTable.hidden = !hasData;
+  updateSaveAllBadge();
 }
 
 function renderGrid() {
@@ -277,13 +286,20 @@ function renderGrid() {
   } else if (activeTable === "KhungGio") {
     renderTimeSlots(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "GV_Ban") {
-    renderTeacherBusy(gridWrap, dataSet, busyTeacher, (teacherId) => { busyTeacher = teacherId; }, clearConstraint);
+    renderTeacherBusy(gridWrap, dataSet, busyTeacher, (teacherId) => {
+      busyTeacher = teacherId;
+      updateSaveAllBadge();
+    }, clearConstraint);
   } else if (activeTable === "Lop_Ban") {
-    renderClassBusy(gridWrap, dataSet, busyClass, (classId) => { busyClass = classId; }, clearConstraint);
+    renderClassBusy(gridWrap, dataSet, busyClass, (classId) => {
+      busyClass = classId;
+      updateSaveAllBadge();
+    }, clearConstraint);
   } else {
     renderTableGrid(gridWrap, activeTable, tableColumns, dataSet[activeTable] || [], updateClearTable);
   }
   if (!isCustomSetting && !["GV_Ban", "Lop_Ban"].includes(activeTable)) updateClearTable();
+  else updateSaveAllBadge();
 }
 
 function adminWritePending() {
@@ -397,7 +413,7 @@ byId("addRow").addEventListener("click", () => {
 byId("reloadData").addEventListener("click", async (event) => {
   if (adminWritePending()
       || (loadSettingsRequested && loadSettings.querySelector("input:disabled"))) return;
-  if (!window.confirm("Tải lại từ database và bỏ mọi thay đổi chưa lưu?")) return;
+  if (!window.confirm("Tải lại từ cơ sở dữ liệu và bỏ mọi thay đổi chưa lưu?")) return;
   const button = event.currentTarget;
   const toolbar = button.closest(".admin-controls");
   button.disabled = toolbar.inert = gridWrap.inert = loadSettings.inert = true;
@@ -513,6 +529,7 @@ async function saveGridTables(all) {
       }
     }
     updateDestructiveActions(result.has_clearable_data);
+    updateSaveAllBadge();
     if (optionDataChanged) invalidateOptionCache();
     if (blockDataChanged) invalidateBlockCache();
     if (!byId("adminTables").hidden &&
@@ -571,6 +588,12 @@ byId("clearData").addEventListener("click", async () => {
     setStatus(error.message, "bad");
   } finally {
     button.disabled = false;
+  }
+});
+
+window.addEventListener("beforeunload", (event) => {
+  if (Object.keys(savedTables).some(dirtyTable)) {
+    event.preventDefault();
   }
 });
 

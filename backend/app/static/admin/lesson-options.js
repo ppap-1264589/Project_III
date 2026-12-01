@@ -1,6 +1,6 @@
-import { errorText, escapeHtml as esc, readResponse } from "./helpers.js?v=refactor";
-import { bindConfigurationCopy } from "./busy-copy.js?v=all-class-targets";
-import { confirmDelete } from "./table-grid.js?v=delete-layout";
+import { errorText, escapeHtml as esc, formatTeacherLabel, readResponse } from "./helpers.js";
+import { bindConfigurationCopy } from "./busy-copy.js";
+import { confirmDelete } from "./table-grid.js";
 import { busySlotKey } from "./time-slot-data.js";
 
 export const lessonOptionTables = {
@@ -559,11 +559,11 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
           const order = (subjectOrder.get(idA) ?? subjects.length) - (subjectOrder.get(idB) ?? subjects.length);
           if (order) return order;
         }
-        return nameA.localeCompare(nameB, "vi");
+        return nameA.localeCompare(nameB, "vi", { numeric: true });
       })
       .map(([id, name]) => ({
         id,
-        name: scope === "teacher" ? `${name || id} (${id})` : name,
+        name: scope === "teacher" ? formatTeacherLabel(id, name) : name,
         grade: scope === "class" ? tables.Lop?.find((row) => row.lop_id === id)?.khoi : null,
       }));
     entity.innerHTML = options.map(({ id, name }) => `<option value="${esc(id)}">${esc(name)}</option>`).join("");

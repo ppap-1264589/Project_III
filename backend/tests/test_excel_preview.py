@@ -60,6 +60,24 @@ class ExcelPreviewTests(unittest.TestCase):
         self.assertTrue(result["valid"], result["errors"])
         self.assertIsNotNone(result["preview_id"])
 
+    def test_teacher_subjects_and_slot_time_bounds_are_validated(self):
+        first = HEADER_ROW + 1
+        gv_mon = self.workbook["GV_Mon"]
+        gv_mon.cell(first, 1, "UNKNOWN-TCH")
+        gv_mon.cell(first, 2, "UNKNOWN-SUB")
+        slots = self.workbook["KhungGio"]
+        slots.cell(first, 5, "25:99")
+        slots.cell(first + 1, 6, -15)
+        with patch.object(excel, "SessionLocal") as sessions:
+            result = self.preview()
+            sessions.assert_not_called()
+        self.assertFalse(result["valid"])
+        codes = {(e["code"], e["sheet"], e["row"], e["column"]) for e in result["errors"]}
+        self.assertIn(("UNKNOWN_TEACHER", "GV_Mon", first, "giao_vien_id"), codes)
+        self.assertIn(("UNKNOWN_SUBJECT", "GV_Mon", first, "mon_id"), codes)
+        self.assertIn(("INVALID_SLOT_TIME", "KhungGio", first, "gio_bat_dau"), codes)
+        self.assertIn(("INVALID_SLOT_TIME", "KhungGio", first + 1, "gio_bat_dau"), codes)
+
 
 if __name__ == "__main__":
     unittest.main()

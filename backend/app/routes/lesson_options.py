@@ -153,7 +153,7 @@ def save_batch(scope: Scope, payload: BatchOptionUpdate, preview: bool = False):
         inputs = load_solver_input(session)
         current = scope_rows(inputs, scope)
         if payload.previous != current:
-            raise HTTPException(409, "Cấu hình đã thay đổi trong database. Hãy tải lại trước khi lưu.")
+            raise HTTPException(409, "Cấu hình đã thay đổi trong cơ sở dữ liệu. Hãy tải lại trước khi lưu.")
         additions = payload.rows - current
         removals = current - payload.rows
         inputs["lesson_options"] = [row for row in inputs["lesson_options"] if row[0] != scope]

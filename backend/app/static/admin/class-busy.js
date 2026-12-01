@@ -1,10 +1,11 @@
 import { escapeHtml } from "./helpers.js";
-import { bindBusyClear, bindBusyCopy } from "./busy-copy.js?v=all-class-targets";
+import { bindBusyClear, bindBusyCopy } from "./busy-copy.js";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
 export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
-  const classes = tables.Lop.filter((row) => row.lop_id);
+  const classes = (tables.Lop || []).filter((row) => row.lop_id).sort((a, b) =>
+    (Number(a.khoi) - Number(b.khoi)) || String(a.ten_lop || a.lop_id).localeCompare(String(b.ten_lop || b.lop_id), "vi", { numeric: true }));
   const slots = tables.KhungGio.filter((row) => row.thu);
   const lessons = slots.filter((row) => row.loai_khung === LESSON);
   if (!classes.length || !lessons.length) {
@@ -68,7 +69,8 @@ export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
     onCopy: () => { onChange(classId); update(); },
   });
   const updateClear = bindBusyClear(wrap, {
-    tables, table: "Lop_Ban", idField: "lop_id", picker, onClear: update,
+    tables, table: "Lop_Ban", idField: "lop_id", picker,
+    onClear: () => { update(); onChange(classId); },
     all: clearAll, allLabel: "Xóa tất cả các ràng buộc của lớp",
   });
 
@@ -99,6 +101,7 @@ export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
       }
     }
     update();
+    onChange(classId);
   }
 
   picker.onchange = () => {

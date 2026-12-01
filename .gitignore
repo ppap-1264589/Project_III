@@ -10,3 +10,7 @@ backend/.venv/
 .vscode/
 Thumbs.db
 Desktop.ini
+
+# Temp files
+*.db-wal
+*.db-shm

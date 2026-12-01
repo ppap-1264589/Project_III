@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Phần mềm quản lý TKB</title>
-  <link rel="stylesheet" href="/static/app.css?v=teacher-subject-loads">
-  <script src="/static/teacher-subject-loads.js" defer></script>
-  <script src="/static/app.js?v=excel-preview-validation" defer></script>
+  <title>Trang chủ · Quản lý thời khóa biểu THCS</title>
+  <link rel="stylesheet" href="/static/app.css?v=20261201">
+  <script src="/static/teacher-subject-loads.js?v=20261201" defer></script>
+  <script src="/static/app.js?v=20261201" defer></script>
 </head>
 <body>
   <header>
-    <h1>Trang chủ - Phần mềm quản lý thời khóa biểu</h1>
+    <h1>Phần mềm quản lý thời khóa biểu THCS</h1>
     <nav class="main-nav" aria-label="Điều hướng chính">
       <a href="/" aria-current="page">Trang chủ</a>
       <a href="/admin">Quản trị dữ liệu</a>
@@ -28,7 +28,9 @@
       <div id="result" class="status">Chưa có file được kiểm tra.</div><div id="issues"></div>
     </section>
     <section>
-      <h2>Dữ liệu đã lưu</h2><div id="counts" class="counts"></div>
+      <h2>Dữ liệu đã lưu</h2>
+      <p id="semesterSummary" class="muted"></p>
+      <div id="counts" class="counts"></div>
     </section>
     <section>
       <h2>Tải tiết dạy trong tuần của giáo viên</h2>

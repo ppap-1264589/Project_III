@@ -39,7 +39,7 @@ def clear_previews() -> None:
 
 def constraint_keys(session):
     return {
-        name: set(session.execute(select(*inspect(model).primary_key)).tuples())
+        name: {tuple(row) for row in session.execute(select(*inspect(model).primary_key))}
         for name, model in CONSTRAINT_MODELS.items()
     }
 

@@ -161,7 +161,15 @@ def _validate_demands_and_assignments(parsed, issues):
     class_ids = _ids(parsed["Lop"], "lop_id")
     subject_ids = _ids(parsed["Mon"], "mon_id")
     teacher_ids = _ids(parsed["GiaoVien"], "giao_vien_id")
-    teacher_subjects = {(cell_text(r["giao_vien_id"]), cell_text(r["mon_id"])) for r in parsed["GV_Mon"]}
+    teacher_subjects: set[tuple[str, str]] = set()
+    for row_index, row in _numbered(parsed["GV_Mon"]):
+        teacher_id, subject_id = cell_text(row["giao_vien_id"]), cell_text(row["mon_id"])
+        valid_teacher = _check_reference(issues, teacher_id, teacher_ids, "UNKNOWN_TEACHER", "giáo viên",
+                                         "GV_Mon", row_index, "giao_vien_id")
+        valid_subject = _check_reference(issues, subject_id, subject_ids, "UNKNOWN_SUBJECT", "môn",
+                                         "GV_Mon", row_index, "mon_id")
+        if valid_teacher and valid_subject:
+            teacher_subjects.add((teacher_id, subject_id))
 
     demand_totals: dict[tuple[str, str], int] = {}
     for row_index, row in _numbered(parsed["NhuCau"]):
@@ -219,8 +227,26 @@ def _valid_slot_number(kind: str, period: int | None) -> bool:
 
 def _parse_start_and_length(row) -> tuple[int, int]:
     """(phút bắt đầu tính từ 0:00, thời lượng phút). Ném ValueError/TypeError nếu sai định dạng."""
-    hour, minute = (int(part) for part in cell_text(row["gio_bat_dau"]).split(":")[:2])
-    return hour * 60 + minute, int(row["thoi_luong_phut"])
+    raw_start = row["gio_bat_dau"]
+    if isinstance(raw_start, dt.time):
+        hour, minute = raw_start.hour, raw_start.minute
+    elif isinstance(raw_start, dt.timedelta):
+        total = int(raw_start.total_seconds() // 60)
+        hour, minute = divmod(total, 60)
+    else:
+        parts = cell_text(raw_start).split(":")
+        if len(parts) not in (2, 3):
+            raise ValueError("Invalid time format")
+        hour, minute = int(parts[0]), int(parts[1])
+        if len(parts) == 3 and int(parts[2]) < 0:
+            raise ValueError("Invalid seconds")
+    length = _integer(row["thoi_luong_phut"])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59) or length is None or length <= 0:
+        raise ValueError("Time out of range")
+    begin = hour * 60 + minute
+    if begin + length > 24 * 60:
+        raise ValueError("Slot exceeds end of day")
+    return begin, length
 
 
 def _validate_integer_cell(issues, sheet, row_index, row, column, minimum, code, message):
@@ -278,11 +304,12 @@ def _validate_time_slots(parsed, teacher_ids, issues):
 
 
 def _validate_class_blocks(parsed, class_ids, issues):
-    lesson_slots = _lesson_slot_keys(parsed)
+    lesson_slots = {key for key in _lesson_slot_keys(parsed) if key[2] is not None}
     for row_index, row in _numbered(parsed["Lop_Ban"]):
-        if row["lop_id"] not in class_ids:
-            issues.append(make_issue("UNKNOWN_CLASS", "Không tìm thấy lớp.", "Lop_Ban", row_index, "lop_id"))
-        if (row["thu"], row["buoi"], _integer(row["tiet_so"])) not in lesson_slots:
+        class_id = cell_text(row["lop_id"])
+        key = (cell_text(row["thu"]), cell_text(row["buoi"]), _integer(row["tiet_so"]))
+        _check_reference(issues, class_id, class_ids, "UNKNOWN_CLASS", "lớp", "Lop_Ban", row_index, "lop_id")
+        if key not in lesson_slots:
             issues.append(make_issue("UNKNOWN_TIME_SLOT", "Khung bị chặn phải khớp với một tiết học.",
                                      "Lop_Ban", row_index, "tiet_so"))
 
