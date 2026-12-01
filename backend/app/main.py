@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from . import models
-from .database import Base, SessionLocal, engine
+from .database import Base, SessionLocal, checkpoint_database, engine
 from .db_io import MINIMUM_KEY
 from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
 from .routes import data, excel, lesson_blocks, lesson_options, timetable
@@ -35,6 +35,8 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         timetable.shutdown_solve_runs()
+        checkpoint_database()
+        engine.dispose()
 
 
 app = FastAPI(title="Project 3 Timetable", description="Nhập dữ liệu và xếp thời khóa biểu THCS.", version="0.3.0", lifespan=lifespan)

@@ -1,7 +1,11 @@
+import logging
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+logger = logging.getLogger("uvicorn.error")
 
 
 class Base(DeclarativeBase):
@@ -23,4 +27,20 @@ def _configure_sqlite(connection, _record):
     cursor.close()
 
 
+def checkpoint_database(target_engine=engine, mode: str = "TRUNCATE") -> None:
+    """Gộp dữ liệu từ file WAL về file .db chính và thu gọn file -wal."""
+    if target_engine is None or target_engine.url.database in (None, "", ":memory:"):
+        return
+    try:
+        with target_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+            connection.exec_driver_sql(f"PRAGMA wal_checkpoint({mode})")
+    except SQLAlchemyError:
+        logger.warning("Không thể checkpoint WAL vào cơ sở dữ liệu SQLite.", exc_info=True)
+
+
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+@event.listens_for(SessionLocal, "after_commit")
+def _checkpoint_after_commit(session) -> None:
+    checkpoint_database(session.get_bind())

@@ -1,12 +1,14 @@
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from pydantic import ValidationError
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from app import models
-from app.database import Base
+from app.database import Base, _checkpoint_after_commit, _configure_sqlite, checkpoint_database
 from app.input_schema import INPUT_SHEETS
 from app.routes import data
 
@@ -83,6 +85,31 @@ class AdminDataTests(unittest.TestCase):
             session.merge(models.AppSetting(key="objective_mode", value="2"))
         with patch.object(data, "SessionLocal", sessions):
             self.assertEqual(data.get_objective(), {"objective_mode": 1})
+
+    def test_wal_checkpoint_flushes_writes_into_main_db_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "sample.db"
+            file_engine = create_engine(f"sqlite:///{db_path.as_posix()}", connect_args={"check_same_thread": False})
+            event.listen(file_engine, "connect", _configure_sqlite)
+            Base.metadata.create_all(file_engine)
+            sessions = sessionmaker(bind=file_engine, autoflush=False, expire_on_commit=False)
+            event.listen(sessions, "after_commit", _checkpoint_after_commit)
+            try:
+                with sessions.begin() as session:
+                    session.add(models.SavedTimetable(
+                        id=models.SAVED_TIMETABLE_ID,
+                        result={"status": "optimal", "payload": "x" * 20000},
+                    ))
+                wal_path = Path(f"{db_path}-wal")
+                self.assertTrue(db_path.exists())
+                self.assertGreater(db_path.stat().st_size, 20000)
+                if wal_path.exists():
+                    self.assertEqual(wal_path.stat().st_size, 0)
+            finally:
+                checkpoint_database(file_engine)
+                file_engine.dispose()
+            self.assertFalse(Path(f"{db_path}-wal").exists())
+            self.assertFalse(Path(f"{db_path}-shm").exists())
 
 
 if __name__ == "__main__":
