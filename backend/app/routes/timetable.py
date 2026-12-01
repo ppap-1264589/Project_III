@@ -4,8 +4,9 @@ import logging
 import sys
 from asyncio import sleep
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
-from subprocess import PIPE, Popen
+from subprocess import PIPE, Popen, TimeoutExpired
 from threading import Lock
 from time import monotonic
 from typing import Annotated, Literal
@@ -142,7 +143,12 @@ def _solve_timetable_request(time_limit: int) -> dict:
     schedule = result.pop("schedule", None)
     if schedule is not None:
         result["weeks"], result["lessons"] = expand_to_semester(schedule, start_date, weeks, holidays)
-        result["semester"] = {"name": semester_name, "start_date": start_date.isoformat(), "weeks": weeks}
+        result["semester"] = {
+            "name": semester_name,
+            "start_date": start_date.isoformat(),
+            "end_date": (start_date + timedelta(days=weeks * 7 - 1)).isoformat(),
+            "weeks": weeks,
+        }
         result["classes"] = inputs["class_names"]
         result["slots"] = [
             {**slot, "day": weekday_index(slot["weekday"]), "session_order": session_order(slot["session"])}
@@ -167,7 +173,11 @@ def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
     finally:
         if process.poll() is None:
             process.terminate()
-            process.wait()
+            try:
+                process.wait(timeout=5)
+            except TimeoutExpired:
+                process.kill()
+                process.wait()
 
     with solve_runs_lock:
         if run.cancelled:
@@ -177,6 +187,21 @@ def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
         run.expires_at = monotonic() + SOLVE_RESULT_TTL
     logger.info("Đã kết thúc xếp lịch | run_id=%s | trạng thái=%s",
                 run_id.hex, result.get("status", f"HTTP {status_code}"))
+
+
+def shutdown_solve_runs() -> None:
+    """Dừng các tiến trình bộ giải đang chạy khi máy chủ tắt."""
+    with solve_runs_lock:
+        active = [run for run in solve_runs.values() if run.result is None and run.process.poll() is None]
+        for run in active:
+            run.cancelled = True
+            run.process.terminate()
+    for run in active:
+        try:
+            run.process.wait(timeout=3)
+        except TimeoutExpired:
+            run.process.kill()
+            run.process.wait()
 
 
 @router.post("/solve")

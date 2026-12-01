@@ -1,10 +1,11 @@
-import { escapeHtml } from "./helpers.js";
-import { confirmDelete } from "./table-grid.js?v=delete-layout";
+import { escapeHtml, formatTeacherLabel } from "./helpers.js";
+import { confirmDelete } from "./table-grid.js";
 
 // Bỏ các dòng GV_Mon trỏ tới giáo viên/môn không còn trong bảng cha.
 export function renderTeacherSubjects(wrap, tables, onChange) {
   const hasId = (value) => String(value || "").trim() !== "";
-  const teachers = (tables.GiaoVien || []).filter((t) => hasId(t.giao_vien_id));
+  const teachers = (tables.GiaoVien || []).filter((t) => hasId(t.giao_vien_id))
+    .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }));
   const subjects = (tables.Mon || []).filter((s) => hasId(s.mon_id));
   const nameOf = new Map(subjects.map((s) => [s.mon_id, s.ten_mon || s.mon_id]));
   const sortIds = (ids) => [...ids].sort((a, b) => String(nameOf.get(a)).localeCompare(String(nameOf.get(b)), "vi"));
@@ -18,7 +19,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
   for (const t of teachers) {
     const mine = tables.GV_Mon.filter((r) => r.giao_vien_id === t.giao_vien_id && nameOf.has(r.mon_id)).map((r) => r.mon_id);
     const rest = sortIds(subjects.map((s) => s.mon_id).filter((id) => !mine.includes(id)));
-    html += "<tr><td>" + escapeHtml(t.giao_vien_id) + " - " + escapeHtml(t.ten_hien_thi) + "</td><td>";
+    html += "<tr><td>" + escapeHtml(formatTeacherLabel(t.giao_vien_id, t.ten_hien_thi)) + "</td><td>";
     html += mine.length ? "" : '<span class="muted">Chưa có môn nào</span>';
     for (const id of sortIds(mine)) {
       html += '<div class="subject-line"><span>' + escapeHtml(nameOf.get(id)) + '</span>' +

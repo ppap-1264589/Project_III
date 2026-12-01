@@ -1,5 +1,5 @@
 import { escapeHtml } from "./helpers.js";
-import { bindClassTargetSelection } from "./busy-copy.js?v=all-class-targets";
+import { bindClassTargetSelection } from "./busy-copy.js";
 
 const clipboardType = "application/x-timetable-lesson-blocks";
 const distributionNames = {

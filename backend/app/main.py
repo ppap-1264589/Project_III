@@ -3,9 +3,9 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.gzip import GZipMiddleware
-from sqlalchemy import text
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from . import models
 from .database import Base, SessionLocal, engine
@@ -14,6 +14,7 @@ from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
 from .routes import data, excel, lesson_blocks, lesson_options, timetable
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
 
 def initialize_database() -> None:
     Base.metadata.create_all(bind=engine)
@@ -30,7 +31,10 @@ def initialize_database() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
-    yield
+    try:
+        yield
+    finally:
+        timetable.shutdown_solve_runs()
 
 
 app = FastAPI(title="Project 3 Timetable", description="Nhập dữ liệu và xếp thời khóa biểu THCS.", version="0.3.0", lifespan=lifespan)
@@ -44,8 +48,8 @@ app.include_router(timetable.router)
 
 # Địa chỉ trang -> file HTML
 PAGES = {
-    "/": "index.html",           # nhập Excel
-    "/admin": "admin.html",      # sửa dữ liệu trên lưới
+    "/": "index.html",               # nhập Excel
+    "/admin": "admin.html",          # sửa dữ liệu trên lưới
     "/timetable": "timetable.html",  # xếp lịch
 }
 

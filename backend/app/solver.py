@@ -64,7 +64,7 @@ from ortools.sat.python import cp_model
 
 from . import timetable_diagnostics as diagnostics
 from .timetable_diagnostics import BlockRule, Limits, Names
-from .helpers import fold, slot_sort_key, weekday_index
+from .helpers import fold, natural_sort_key, slot_sort_key, weekday_index
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ def _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names):
         teachers_of_subject=teachers_of_subject,
         free_slots_of_teacher=free_slots_of_teacher,
         blocked_slots_of_class=blocked_slots_of_class,
-        all_teachers=sorted(teacher_names.keys() | qualified_teachers),
+        all_teachers=sorted(teacher_names.keys() | qualified_teachers, key=natural_sort_key),
     )
 
 
@@ -480,17 +480,21 @@ def _find_teacher_gaps(schedule, data):
     for row in schedule:
         taught_periods[(row["teacher_id"], _session_key(row))].add(row["period"])
 
+    free_ids_by_teacher = {
+        teacher_id: {slot["id"] for slot in free_slots}
+        for teacher_id, free_slots in data.free_slots_of_teacher.items()
+    }
     gaps = defaultdict(list)
     for session in _slots_by_session(data.slots):
         key = _session_key(session[0])
-        for teacher_id, free_slots in data.free_slots_of_teacher.items():
+        for teacher_id, free_ids in free_ids_by_teacher.items():
             taught = taught_periods.get((teacher_id, key))
             if not taught:
                 continue
-            free_ids = {slot["id"] for slot in free_slots}
+            first, last = min(taught), max(taught)
             gaps[teacher_id].extend(
                 slot for slot in session
-                if min(taught) < slot["period"] < max(taught)
+                if first < slot["period"] < last
                 and slot["period"] not in taught and slot["id"] in free_ids
             )
     return gaps

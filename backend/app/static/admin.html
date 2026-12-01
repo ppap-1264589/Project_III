@@ -3,20 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Quản trị dữ liệu</title>
-  <link rel="stylesheet" href="/static/app.css?v=objective-settings">
-  <script type="module" src="/static/admin.bundle.js?v=excel-preview-validation"></script>
+  <title>Quản trị dữ liệu · Quản lý thời khóa biểu THCS</title>
+  <link rel="stylesheet" href="/static/app.css?v=20261201">
+  <script type="module" src="/static/admin.bundle.js?v=20261201"></script>
   <script src="/static/number-wheel.js" defer></script>
 </head>
 <body>
   <header>
-    <h1>Nhập và chỉnh sửa dữ liệu</h1>
+    <h1>Quản trị dữ liệu thời khóa biểu</h1>
     <nav class="main-nav" aria-label="Điều hướng chính">
       <a href="/">Trang chủ</a>
       <a href="/admin" aria-current="page">Quản trị dữ liệu</a>
       <a href="/timetable">Xếp lịch</a>
     </nav>
-    <p>Chế độ quản trị cục bộ</p>
   </header>
   <main>
     <section>
@@ -51,7 +50,7 @@
         <label id="tableSelectLabel" for="tableSelect">Bảng</label>
         <select id="tableSelect"></select>
         <button id="addRow" class="secondary">Thêm dòng</button>
-        <button id="reloadData" class="secondary">Tải lại từ database</button>
+        <button id="reloadData" class="secondary">Tải lại từ cơ sở dữ liệu</button>
         <button id="saveData">Kiểm tra và lưu</button>
         <button id="clearConstraint" type="button" class="danger" hidden></button>
         <button id="clearTable" type="button" class="danger" hidden>Xóa dữ liệu ở bảng hiện tại</button>

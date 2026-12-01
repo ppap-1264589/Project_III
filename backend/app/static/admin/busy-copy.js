@@ -1,5 +1,5 @@
 import { escapeHtml } from "./helpers.js";
-import { confirmDelete } from "./table-grid.js?v=delete-layout";
+import { confirmDelete } from "./table-grid.js";
 
 export function bindBusyClear(wrap, { tables, table, idField, picker, onClear, all, allLabel }) {
   const current = wrap.querySelector("[data-clear-busy-current]");

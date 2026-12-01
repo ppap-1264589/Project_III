@@ -1,10 +1,11 @@
-import { escapeHtml } from "./helpers.js";
-import { bindBusyClear, bindBusyCopy } from "./busy-copy.js?v=clear-toolbar";
+import { escapeHtml, formatTeacherLabel } from "./helpers.js";
+import { bindBusyClear, bindBusyCopy } from "./busy-copy.js";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
 export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clearAll) {
-  const teachers = (tables.GiaoVien || []).filter((row) => row.giao_vien_id);
+  const teachers = (tables.GiaoVien || []).filter((row) => row.giao_vien_id)
+    .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }));
   if (!teachers.length) {
     wrap.innerHTML = '<p class="status">Hãy thêm và lưu giáo viên trước khi đánh dấu giờ bận.</p>';
     return;
@@ -17,7 +18,7 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clea
     ? preferredTeacher : teachers[0].giao_vien_id;
 
   const options = teachers.map((row) => `<option value="${escapeHtml(row.giao_vien_id)}">
-    ${escapeHtml(row.ten_hien_thi || row.giao_vien_id)} (${escapeHtml(row.giao_vien_id)})</option>`).join("");
+    ${escapeHtml(formatTeacherLabel(row.giao_vien_id, row.ten_hien_thi))}</option>`).join("");
 
   function dayHeading(day) {
     const hasLessons = lessons.some((row) => row.thu === day);
@@ -72,11 +73,15 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clea
   picker.value = teacherId;
   bindBusyCopy(wrap, {
     tables, table: "GV_Ban", idField: "giao_vien_id", picker,
-    options: teachers.map((row) => ({ id: row.giao_vien_id, name: row.ten_hien_thi || row.giao_vien_id })),
+    options: teachers.map((row) => ({
+      id: row.giao_vien_id,
+      name: formatTeacherLabel(row.giao_vien_id, row.ten_hien_thi),
+    })),
     onCopy: () => { onChange(teacherId, true); updateBoard(); },
   });
   const updateClear = bindBusyClear(wrap, {
-    tables, table: "GV_Ban", idField: "giao_vien_id", picker, onClear: updateBoard,
+    tables, table: "GV_Ban", idField: "giao_vien_id", picker,
+    onClear: () => { updateBoard(); onChange(teacherId, true); },
     all: clearAll, allLabel: "Xóa tất cả các ràng buộc của giáo viên",
   });
   const board = wrap.querySelector(".ts-board");

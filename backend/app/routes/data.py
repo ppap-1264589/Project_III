@@ -15,7 +15,7 @@ from ..db_io import (
     get_optional_limit, read_all, replace_all,
 )
 from ..excel_import import validate_tables
-from ..helpers import teacher_subject_periods
+from ..helpers import natural_sort_key, teacher_subject_periods
 from ..input_schema import INPUT_SHEETS, SHEETS
 from .data_storage import prune_removed_references
 from .excel import clear_previews
@@ -113,20 +113,23 @@ def data_summary() -> dict:
 
         semester = session.scalars(select(models.SemesterConfig)).first()
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
+        holiday_count = count(models.SchoolHoliday)
         return {
             "counts": {
                 "classes": count(models.SchoolClass), "subjects": count(models.Subject),
                 "teachers": count(models.Teacher), "teacher_subjects": count(models.TeacherSubject),
                 "demands": count(models.ClassSubjectDemand), "reference_assignments": count(models.TeachingAssignment),
-                "time_slots": count(models.TimeSlot), "teacher_unavailable_slots": count(models.TeacherUnavailableSlot),
-                "school_holidays": count(models.SchoolHoliday),
+                "time_slots": count(models.TimeSlot),
+                "teacher_unavailable_slots": count(models.TeacherUnavailableSlot),
+                "class_unavailable_slots": count(models.ClassUnavailableSlot),
+                "school_holidays": holiday_count,
             },
             "semester": None if semester is None else {
                 "id": semester.id, "name": semester.name,
                 "start_date": semester.start_date.isoformat(), "duration_weeks": semester.duration_weeks,
                 "end_date": (semester.start_date + timedelta(days=semester.duration_weeks * 7 - 1)).isoformat(),
             },
-            "holiday_count": count(models.SchoolHoliday),
+            "holiday_count": holiday_count,
             "has_saved_timetable": saved is not None,
         }
 
@@ -137,14 +140,14 @@ def list_teachers() -> list[dict]:
     with SessionLocal() as session:
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None:
-            loads = sorted(saved.result["teacher_loads"], key=lambda item: item["teacher_id"])
+            loads = sorted(saved.result["teacher_loads"], key=lambda item: natural_sort_key(item["teacher_id"]))
             subjects = teacher_subject_periods(saved.result)
             return [
                 {"id": t["teacher_id"], "name": t["teacher"], "assigned_periods": t["periods"],
                  "subject_periods": subjects[t["teacher_id"]]}
                 for t in loads
             ]
-        teachers = session.scalars(select(models.Teacher).order_by(models.Teacher.id))
+        teachers = sorted(session.scalars(select(models.Teacher)), key=lambda t: natural_sort_key(t.id))
         return [{"id": t.id, "name": t.display_name, "assigned_periods": 0} for t in teachers]
 
 

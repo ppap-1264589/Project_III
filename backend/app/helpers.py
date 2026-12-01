@@ -43,6 +43,12 @@ def slot_sort_key(slot):
     return (9 if day is None else day, session_order(slot["session"]), slot["period"])
 
 
+def natural_sort_key(value) -> tuple:
+    """Sắp xếp tự nhiên theo chữ và số: 'TCH-2' đứng trước 'TCH-10'."""
+    parts = re.split(r"(\d+)", str(value or ""))
+    return tuple((0, int(part)) if part.isdigit() else (1, fold(part)) for part in parts)
+
+
 def teacher_subject_periods(result):
     """Recover weekly subject counts for saved schedules without a breakdown."""
     loads = result["teacher_loads"]
