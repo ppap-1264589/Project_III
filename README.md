@@ -9,10 +9,10 @@
 Cài Python 3.10 trở lên. Từ thư mục gốc của dự án, chạy:
 
 ```powershell
-.\backend\run.bat
+.\run.bat
 ```
 
-Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ `backend/requirements.txt` và khởi động FastAPI ở cổng 8000. Mở [trang chủ](http://localhost:8000/) sau khi máy chủ chạy. Để chạy trên cổng khác sau khi đã cài thư viện, mở thư mục `backend` và chạy `.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8001`.
+Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ `requirements.txt` và khởi động FastAPI (qua `run_server.py`) ở cổng 8000. Mở [trang chủ](http://localhost:8000/) sau khi máy chủ chạy. Để chạy trên cổng khác sau khi đã cài thư viện, mở thư mục `backend` và chạy `.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8001`.
 
 ## Nhập và chỉnh sửa dữ liệu
 
@@ -82,24 +82,25 @@ SQLite lưu tại `backend/data/timetable.db`. Ứng dụng tự tạo bảng c�
 | `backend/app/input_schema.py`, `input_validation.py` | Cấu trúc và quy tắc kiểm tra dữ liệu |
 | `backend/app/models.py`, `db_io.py` | Mô hình SQLAlchemy và đọc ghi SQLite |
 | `backend/app/solver.py`, `calendar_expand.py` | Giải tuần mẫu và mở rộng lịch theo học kỳ |
-| `backend/app/static/` | Giao diện HTML, CSS và JavaScript |
+| `frontend/` | Giao diện HTML, CSS và JavaScript |
+| `run.bat`, `run_server.py`, `requirements.txt` | Khởi chạy ứng dụng và quản lý thư viện từ thư mục gốc |
 
 Xem [tài liệu API](http://localhost:8000/docs) khi phát triển. Xem `CLAUDE.md` để nắm chi tiết luồng dữ liệu và hành vi cần giữ khi sửa mã.
 
 ## Build JavaScript trang quản trị
 
-`/admin` tải `backend/app/static/admin.bundle.js` để giảm số request qua tunnel. File này được sinh từ `admin.js` và các module mà nó import. Sau khi sửa các file nguồn, chạy lại lệnh dưới đây từ thư mục gốc và lưu cả bundle cập nhật vào Git. Máy chạy FastAPI dùng bundle có sẵn.
+`/admin` tải `frontend/admin.bundle.js` để giảm số request qua tunnel. File này được sinh từ `admin.js` và các module mà nó import. Sau khi sửa các file nguồn, chạy lại lệnh dưới đây từ thư mục gốc và lưu cả bundle cập nhật vào Git. Máy chạy FastAPI dùng bundle có sẵn.
 
 ```powershell
 npm install --no-save --no-package-lock typescript@6.0.3
-node backend/build_admin.cjs
+node frontend/build_admin.cjs
 ```
 
 Nếu đã có TypeScript trong VS Code, có thể truyền đường dẫn đến `typescript/lib/typescript.js` làm đối số cho script build. `number-wheel.js` được nạp riêng trên trang quản trị.
 
 ## Kiểm thử khi phát triển
 
-Sau khi tạo môi trường bằng `backend\run.bat`, chạy từ thư mục gốc:
+Sau khi tạo môi trường bằng `run.bat`, chạy từ thư mục gốc:
 
 ```powershell
 cd backend

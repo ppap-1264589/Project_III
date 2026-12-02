@@ -40,6 +40,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # Console mode is shared with the reload worker.
-    config = json.loads(Path(__file__).with_name("uvicorn-log.json").read_text(encoding="utf-8"))
-    uvicorn.run("app.main:app", reload=not args.no_reload, log_config=config,
-                use_colors=enable_console_colors())
+    backend_dir = Path(__file__).resolve().parent / "backend"
+    config = json.loads((backend_dir / "uvicorn-log.json").read_text(encoding="utf-8"))
+    uvicorn.run(
+        "app.main:app",
+        app_dir=str(backend_dir),
+        reload=not args.no_reload,
+        reload_dirs=[str(backend_dir)] if not args.no_reload else None,
+        log_config=config,
+        use_colors=enable_console_colors(),
+    )

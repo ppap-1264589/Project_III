@@ -8,15 +8,15 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist ".venv\Scripts\python.exe" (
+if not exist "backend\.venv\Scripts\python.exe" (
   echo Creating this project's local Python environment...
-  python -m venv .venv
+  python -m venv backend\.venv
   if errorlevel 1 exit /b 1
 )
 
 echo Checking backend dependencies...
-call ".venv\Scripts\python.exe" -m pip install -r requirements.txt
+call "backend\.venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 exit /b 1
 
 echo Starting the API. Open http://127.0.0.1:8000/docs to try the Excel upload.
-call ".venv\Scripts\python.exe" run_server.py %*
+call "backend\.venv\Scripts\python.exe" run_server.py %*
