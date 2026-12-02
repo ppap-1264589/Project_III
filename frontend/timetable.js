@@ -146,16 +146,23 @@ function renderSchedule(data, message) {
   $("result").innerHTML = `${esc(message)} Học kỳ “${esc(data.semester.name)}”: ${data.semester.weeks} tuần, ` +
     `tổng ${data.lessons.length} tiết.` + listHtml(data.warnings);
 
-  $("loads").innerHTML = '<table><thead><tr><th>Giáo viên</th><th>Số tiết/tuần</th><th>Tiết trống</th></tr></thead><tbody>' +
-    data.teacher_loads.map((t) => `<tr><td>${esc(formatTeacherLabel(t.teacher_id, t.teacher))}</td><td>${t.periods}</td><td>${t.gaps ?? "—"}</td></tr>`).join("") +
-    "</tbody></table>";
-
-  $("teacherSubjectLoads").innerHTML = teacherSubjectLoadsHtml(data.teacher_loads.map((teacher) => ({
+  const stats = data.stats || {};
+  const teacherStats = stats.teachers || data.teacher_loads.map((teacher) => ({
     id: teacher.teacher_id,
     name: teacher.teacher,
     assigned_periods: teacher.periods,
+    gaps: teacher.gaps,
     subject_periods: teacher.subject_periods,
-  })), esc);
+    class_count: 0,
+    classes: [],
+  }));
+  $("teacherStats").innerHTML = teacherStatsTableHtml(teacherStats, true, esc);
+  $("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix, esc);
+  const daily = stats.teacher_daily_distribution;
+  $("teacherDailyNote").textContent = daily
+    ? `S: Sáng · C: Chiều (rê chuột vào từng ô để xem tiết cụ thể). Toàn trường có ${daily.total_single_sessions} buổi giáo viên chỉ dạy lẻ 1 tiết.`
+    : "";
+  $("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily, esc);
 
   schedule = data;
   $("exportStatus").hidden = true;

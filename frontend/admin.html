@@ -10,83 +10,87 @@
 </head>
 <body>
   <header>
-    <h1>Quản trị dữ liệu thời khóa biểu</h1>
-    <nav class="main-nav" aria-label="Điều hướng chính">
-      <a href="/">Trang chủ</a>
-      <a href="/admin" aria-current="page">Quản trị dữ liệu</a>
-      <a href="/timetable">Xếp lịch</a>
-    </nav>
+    <div class="header-inner">
+      <div class="header-brand">
+        <h1>Quản trị dữ liệu thời khóa biểu</h1>
+        <p class="header-subtitle">Chỉnh sửa danh mục, ràng buộc và hàm mục tiêu</p>
+      </div>
+      <nav class="main-nav" aria-label="Điều hướng chính">
+        <a href="/">Trang chủ</a>
+        <a href="/admin" aria-current="page">Quản trị dữ liệu</a>
+        <a href="/timetable">Xếp lịch</a>
+      </nav>
+    </div>
   </header>
   <main>
     <section>
-      <div class="admin-toolbar">
-        <div>
-          <h2>Bảng dữ liệu nghiệp vụ</h2>
+      <div class="row admin-section-bar" id="adminSections" role="group" aria-label="Phần quản trị">
+        <div class="section-tabs">
+          <button type="button" id="dataSection" aria-pressed="true" aria-controls="tableSelect gridWrap" disabled>Dữ liệu</button>
+          <button type="button" id="constraintsSection" class="secondary" aria-pressed="false" aria-controls="tableSelect gridWrap" disabled>Ràng buộc</button>
+          <button type="button" id="objectivesSection" class="secondary" aria-pressed="false" aria-controls="objectiveSettings" disabled>Hàm mục tiêu</button>
         </div>
-      </div>
-      <div class="row" id="adminSections" role="group" aria-label="Phần quản trị">
-        <button type="button" id="dataSection" aria-pressed="true" aria-controls="tableSelect gridWrap" disabled>Dữ liệu</button>
-        <button type="button" id="constraintsSection" class="secondary" aria-pressed="false" aria-controls="tableSelect gridWrap" disabled>Ràng buộc</button>
-        <button type="button" id="objectivesSection" class="secondary" aria-pressed="false" aria-controls="objectiveSettings" disabled>Hàm mục tiêu</button>
-        <button type="button" id="saveAllData" class="secondary" title="Lưu tất cả các bảng dữ liệu, ràng buộc và hàm mục tiêu đã chỉnh sửa" disabled>Lưu tất cả thay đổi</button>
+        <button type="button" id="saveAllData" class="secondary save-all-btn" title="Lưu tất cả các bảng dữ liệu, ràng buộc và hàm mục tiêu đã chỉnh sửa" disabled>Lưu tất cả thay đổi</button>
       </div>
       <p id="saveAllStatus" class="status" role="status" hidden></p>
       <div id="saveAllIssues"></div>
-      <form id="objectiveSettings" class="section-heading" aria-label="Hàm mục tiêu" hidden>
+      <form id="objectiveSettings" class="section-heading settings-panel" aria-label="Hàm mục tiêu" hidden>
         <fieldset id="objectiveChoices" aria-describedby="objectiveExplanation" disabled>
           <legend>Tiêu chí xếp lịch</legend>
-          <label><input id="optimizeGaps" type="checkbox"> Tối ưu giảm tiết trống cho giáo viên</label>
+          <label class="checkbox-card"><input id="optimizeGaps" type="checkbox"> <span>Tối ưu giảm tiết trống cho giáo viên</span></label>
           <p class="muted">Giảm tổng số tiết giáo viên còn rảnh giữa hai tiết dạy trong cùng một buổi.</p>
         </fieldset>
         <p id="objectiveExplanation" class="muted">Bỏ chọn để tìm một lịch đáp ứng các ràng buộc bắt buộc. Cấu hình áp dụng từ lần xếp lịch tiếp theo sau khi lưu.</p>
-        <button id="saveObjectives" type="submit" disabled>Kiểm tra và lưu</button>
-        <button id="reloadObjectives" type="button" class="secondary">Tải lại từ cơ sở dữ liệu</button>
+        <div class="row">
+          <button id="saveObjectives" type="submit" disabled>Kiểm tra và lưu</button>
+          <button id="reloadObjectives" type="button" class="secondary">Tải lại từ cơ sở dữ liệu</button>
+        </div>
         <p id="objectiveStatus" class="status" role="status"></p>
       </form>
       <div id="adminTables">
-      <div class="admin-controls">
-        <label id="tableSelectLabel" for="tableSelect">Bảng</label>
-        <select id="tableSelect"></select>
-        <button id="addRow" class="secondary">Thêm dòng</button>
-        <button id="reloadData" class="secondary">Tải lại từ cơ sở dữ liệu</button>
-        <button id="saveData">Kiểm tra và lưu</button>
-        <button id="clearConstraint" type="button" class="danger" hidden></button>
-        <button id="clearTable" type="button" class="danger" hidden>Xóa dữ liệu ở bảng hiện tại</button>
-      </div>
-      <div id="status" class="status">Đang tải dữ liệu...</div>
-      <div id="issues"></div>
-      <div id="gridWrap" class="grid-wrap"></div>
-      <div id="loadSettings" hidden>
-        <div data-load-unit="tuần">
-          <div class="row">
-            <label for="minimum_periods_per_teacher">Tối thiểu (tiết/tuần)</label>
-            <input id="minimum_periods_per_teacher" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
-          </div>
-          <div class="row section-heading">
-            <label for="maximum_periods_per_teacher">Tối đa (tiết/tuần)</label>
-            <input id="maximum_periods_per_teacher" type="number" min="0" placeholder="Bỏ trống" disabled>
-          </div>
+        <div class="admin-controls">
+          <label id="tableSelectLabel" for="tableSelect">Bảng</label>
+          <select id="tableSelect"></select>
+          <button id="addRow" class="secondary">Thêm dòng</button>
+          <button id="reloadData" class="secondary">Tải lại từ cơ sở dữ liệu</button>
+          <button id="saveData">Kiểm tra và lưu</button>
+          <button id="clearConstraint" type="button" class="danger" hidden></button>
+          <button id="clearTable" type="button" class="danger" hidden>Xóa dữ liệu ở bảng hiện tại</button>
         </div>
-        <div data-load-unit="ngày" hidden>
-          <div class="row">
-            <label for="minimum_periods_per_teacher_per_day">Tối thiểu (tiết/ngày)</label>
-            <input id="minimum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+        <div id="status" class="status">Đang tải dữ liệu...</div>
+        <div id="issues"></div>
+        <div id="gridWrap" class="grid-wrap"></div>
+        <div id="loadSettings" class="settings-panel" hidden>
+          <div data-load-unit="tuần" class="load-group">
+            <div class="field-row">
+              <label for="minimum_periods_per_teacher">Tối thiểu (tiết/tuần)</label>
+              <input id="minimum_periods_per_teacher" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
+            </div>
+            <div class="field-row">
+              <label for="maximum_periods_per_teacher">Tối đa (tiết/tuần)</label>
+              <input id="maximum_periods_per_teacher" type="number" min="0" placeholder="Bỏ trống" disabled>
+            </div>
           </div>
-          <div class="row section-heading">
-            <label for="maximum_periods_per_teacher_per_day">Tối đa (tiết/ngày)</label>
-            <input id="maximum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+          <div data-load-unit="ngày" class="load-group" hidden>
+            <div class="field-row">
+              <label for="minimum_periods_per_teacher_per_day">Tối thiểu (tiết/ngày)</label>
+              <input id="minimum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+            </div>
+            <div class="field-row">
+              <label for="maximum_periods_per_teacher_per_day">Tối đa (tiết/ngày)</label>
+              <input id="maximum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+            </div>
+            <p class="muted">Áp dụng cho từng giáo viên trong tuần mẫu, tính tổng cả sáng và chiều. Mức tối thiểu chỉ áp dụng vào ngày có dạy.</p>
           </div>
-          <p class="muted">Áp dụng cho từng giáo viên trong tuần mẫu, tính tổng cả sáng và chiều. Mức tối thiểu chỉ áp dụng vào ngày có dạy.</p>
+          <p class="muted">Để trống một ô rồi bấm nút lưu tương ứng để bỏ giới hạn đó.</p>
+          <p id="settingMessage" class="status" role="status"></p>
         </div>
-        <p class="muted">Để trống một ô rồi bấm nút lưu tương ứng để bỏ giới hạn đó.</p>
-        <p id="settingMessage" class="status" role="status"></p>
-      </div>
       </div>
     </section>
-    <section>
+    <section class="destructive-card">
       <details id="destructiveActions" hidden>
         <summary>Thao tác với toàn bộ dữ liệu</summary>
-        <p>Thao tác này xóa dữ liệu của tất cả các bảng đã lưu.</p>
+        <p class="muted">Thao tác này xóa dữ liệu của tất cả các bảng đã lưu.</p>
         <button id="clearData" type="button" class="danger">Xóa toàn bộ dữ liệu</button>
       </details>
     </section>

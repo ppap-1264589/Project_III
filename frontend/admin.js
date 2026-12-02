@@ -4,9 +4,7 @@ import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, render
 import { renderTeacherSubjects } from "./admin/teacher-subjects.js";
 import { renderDemandMatrix } from "./admin/demand-matrix.js";
 import { renderTimeSlots } from "./admin/time-slots.js";
-import { renderTeacherBusy } from "./admin/teacher-busy.js";
-import { renderClassBusy } from "./admin/class-busy.js";
-import { renderSubjectBusy } from "./admin/subject-busy.js";
+import { renderBusyEditor } from "./admin/busy-editor.js";
 import {
   discardBlockDrafts, hasBlockChanges, invalidateBlockCache, reconcileBlockDrafts,
   renderLessonBlocks, saveBlockDrafts, validateBlockDrafts,
@@ -49,9 +47,7 @@ let savingTables = false;
 let loadingTables = false;
 let tableColumns = {};
 let activeTable = null;
-let busyTeacher = "";
-let busyClass = "";
-let busySubject = "";
+const busySelection = { GV_Ban: "", Lop_Ban: "", Mon_Ban: "" };
 let loadSettingsRequested = false;
 let loadSettingsLoaded = false;
 
@@ -296,6 +292,7 @@ function renderGrid() {
   loadSettings.hidden = !isLoadSetting;
   clearConstraint.blur();
   clearConstraint.hidden = true;
+  clearConstraint.textContent = "";
   clearConstraint.disabled = false;
   clearConstraint.onclick = null;
   saveButton.onclick = isLoadSetting ? saveTeachingLimits : isCustomSetting ? null : saveGridData;
@@ -325,27 +322,17 @@ function renderGrid() {
     renderDemandMatrix(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "KhungGio") {
     renderTimeSlots(gridWrap, dataSet, updateClearTable);
-  } else if (activeTable === "GV_Ban") {
-    if (!loadSettingsRequested) loadTeachingLimits();
-    renderTeacherBusy(gridWrap, dataSet, busyTeacher, (teacherId) => {
-      busyTeacher = teacherId;
-      updateSaveAllBadge();
-    }, clearConstraint, currentWeeklyMinimum);
-  } else if (activeTable === "Lop_Ban") {
-    renderClassBusy(gridWrap, dataSet, busyClass, (classId) => {
-      busyClass = classId;
-      updateSaveAllBadge();
-    }, clearConstraint);
-  } else if (activeTable === "Mon_Ban") {
-    if (!loadSettingsRequested) loadTeachingLimits();
-    renderSubjectBusy(gridWrap, dataSet, busySubject, (subjectId) => {
-      busySubject = subjectId;
+  } else if (Object.hasOwn(busySelection, activeTable)) {
+    if ((activeTable === "GV_Ban" || activeTable === "Mon_Ban") && !loadSettingsRequested) loadTeachingLimits();
+    const busyTable = activeTable;
+    renderBusyEditor(gridWrap, busyTable, dataSet, busySelection[busyTable], (selectedId) => {
+      busySelection[busyTable] = selectedId;
       updateSaveAllBadge();
     }, clearConstraint, currentWeeklyMinimum);
   } else {
     renderTableGrid(gridWrap, activeTable, tableColumns, dataSet[activeTable] || [], updateClearTable);
   }
-  if (!isCustomSetting && !["GV_Ban", "Lop_Ban", "Mon_Ban"].includes(activeTable)) updateClearTable();
+  if (!isCustomSetting && !Object.hasOwn(busySelection, activeTable)) updateClearTable();
   else updateSaveAllBadge();
 }
 

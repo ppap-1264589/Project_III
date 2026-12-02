@@ -29,7 +29,7 @@ Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQ
 - `frontend/admin/teacher-subjects.js` renders `GV_Mon` as a split view: the left table manages subjects each teacher can teach (multiple subjects per teacher), and clicking a subject displays `Tên giáo viên (Mã giáo viên) - Môn` on the right with checkboxes of classes from `Lop`. Empty selection means all classes; selecting classes restricts that teacher–subject pair to those classes. Deleting a class prunes its ID from `GV_Mon.lop_ids`.
 - `frontend/admin/demand-matrix.js` uses the same subject order as the Subjects table.
 - `frontend/admin/table-grid.js` displays semester and holiday dates as `dd/mm/yy`, with a native date picker.
-- `teacher-busy.js`, `class-busy.js`, and `subject-busy.js` render separate availability editors using the shared `weekly-timeline.js` and `busy-impact.js` (live capacity summary, bottleneck warnings, and indirect-block indicators across the three tables).
+- `busy-editor.js` renders all three availability editors (`GV_Ban`, `Lop_Ban`, `Mon_Ban`) using the shared `weekly-timeline.js` and `busy-impact.js` (live capacity summary, bottleneck warnings, and indirect-block indicators across the three tables).
 - `frontend/admin/lesson-blocks.js` manages consecutive lesson block rules per class–subject.
 
 ## Solver semantics

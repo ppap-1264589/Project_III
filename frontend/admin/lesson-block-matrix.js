@@ -1,5 +1,5 @@
 import { escapeHtml } from "./helpers.js";
-import { bindClassTargetSelection } from "./busy-copy.js";
+import { bindClassTargetSelection, renderCopyPreviewList } from "./busy-copy.js";
 
 const clipboardType = "application/x-timetable-lesson-blocks";
 const distributionNames = {
@@ -173,25 +173,45 @@ export function createBlockMatrix(element, options) {
 
   function preview(entries, forcePreview) {
     const changes = [];
-    const skipped = [];
-    const alreadySet = [];
+    const items = [];
+    let alreadySetCount = 0;
+    let skippedCount = 0;
+    let firstSkipped = "";
     for (const { row, col, config } of entries) {
       const target = classes[row] && subjects[col] ? cell(row, col) : undefined;
       const name = classes[row] && subjects[col]
         ? `${classes[row].name} · ${subjects[col].name}` : "Ngoài phạm vi bảng";
       if (!config) {
-        skipped.push(`${name} · Nguồn chưa có cách chia hợp lệ`);
+        const reason = "Nguồn chưa có cách chia hợp lệ";
+        skippedCount++;
+        firstSkipped ||= `${name} · ${reason}`;
+        items.push({ name, kind: "skip", badge: "Bỏ qua", reason });
         continue;
       }
       if (!target?.periods || !options.validSplit({ ...target, sizes: config.sizes })) {
-        skipped.push(`${name} · ${target?.periods ? `Đích có ${target.periods} tiết/tuần` : "Đích không có nhu cầu tiết hoặc nằm ngoài bảng"}`);
+        const reason = target?.periods
+          ? `Đích có ${target.periods} tiết/tuần, không khớp cách chia`
+          : "Đích không có nhu cầu tiết hoặc nằm ngoài bảng";
+        skippedCount++;
+        firstSkipped ||= `${name} · ${reason}`;
+        items.push({ name, kind: "skip", badge: "Bỏ qua", reason });
         continue;
       }
       if (JSON.stringify(values(target)) === JSON.stringify(config)) {
-        alreadySet.push(name);
+        alreadySetCount++;
+        items.push({ name, kind: "skip", badge: "Bỏ qua", reason: "Đã có cùng cấu hình" });
         continue;
       }
-      changes.push({ target, values: config, label: `${name} · ${target.sizes.length ? "Ghi đè" : "Thêm"}` });
+      const overwrite = target.sizes.length > 0;
+      changes.push({ target, values: config });
+      items.push({
+        name,
+        kind: overwrite ? "overwrite" : "add",
+        badge: overwrite ? "Ghi đè" : "Thêm",
+        reason: overwrite
+          ? `Ghi đè cách chia ${target.sizes.join(" + ")} bằng ${config.sizes.join(" + ")}`
+          : `Thêm cách chia ${config.sizes.join(" + ")}`,
+      });
     }
     const apply = () => {
       options.apply(changes);
@@ -200,14 +220,13 @@ export function createBlockMatrix(element, options) {
     };
     if (entries.length === 1 && !forcePreview) {
       if (changes.length) apply();
-      else options.showMessage(skipped[0] ?? "Ô đích đã có cùng cấu hình.", skipped.length ? "bad" : "");
+      else options.showMessage(firstSkipped || "Ô đích đã có cùng cấu hình.", skippedCount ? "bad" : "");
       return;
     }
     const operation = forcePreview ? "sao chép" : "dán";
     showDialog(`Xem trước khi ${operation}`, `
-      <p>${changes.length} ô thay đổi · ${alreadySet.length} ô đã giống · ${skipped.length} ô bỏ qua</p>
-      <ul>${[...changes.map(({ label }) => label), ...skipped.map((reason) => `Bỏ qua ${reason}`)]
-        .map((label) => `<li>${escapeHtml(label)}</li>`).join("")}</ul>`,
+      <p class="copy-preview-summary"><strong>${changes.length}</strong> ô thay đổi · <strong>${alreadySetCount}</strong> ô đã giống · <strong>${skippedCount}</strong> ô bỏ qua</p>
+      ${renderCopyPreviewList(items)}`,
       changes.length ? `Thực hiện ${operation}` : "", () => {
         dialog.close();
         apply();
@@ -240,11 +259,13 @@ export function createBlockMatrix(element, options) {
     const targets = classes.map((item, index) => ({ ...item, index })).filter(({ index }) => index !== source);
     const sameGrade = ({ grade }) => grade === sourceClass.grade;
     showDialog(subjectName === undefined ? "Sao chép cấu hình lớp" : "Sao chép cấu hình môn hiện tại của lớp", `
-      <p>Lớp nguồn <strong>${escapeHtml(sourceClass.name)}</strong></p>
-      ${subjectName === undefined ? "" : `<p>Môn học <strong>${escapeHtml(subjectName)}</strong></p>`}
-      <label><input type="checkbox" data-all-classes> Chọn tất cả các lớp</label>
-      ${targets.some(sameGrade) ? '<label><input type="checkbox" data-same-grade> Chọn tất cả lớp cùng khối</label>' : ""}
-      <ul>${targets.map(({ name, index }) => `<li><label>
+      <p>Lớp nguồn: <strong>${escapeHtml(sourceClass.name)}</strong></p>
+      ${subjectName === undefined ? "" : `<p>Môn học: <strong>${escapeHtml(subjectName)}</strong></p>`}
+      <div class="row">
+        <label><input type="checkbox" data-all-classes> Chọn tất cả các lớp</label>
+        ${targets.some(sameGrade) ? '<label><input type="checkbox" data-same-grade> Chọn tất cả lớp cùng khối</label>' : ""}
+      </div>
+      <ul class="copy-target-list">${targets.map(({ name, index }) => `<li><label>
         <input type="checkbox" data-target-class value="${index}"> ${escapeHtml(name)}
       </label></li>`).join("")}</ul>
       <p class="status" role="status"></p>`, "Xem trước", () => {
@@ -266,8 +287,8 @@ export function createBlockMatrix(element, options) {
       .filter(({ config }) => config);
     const targets = subjects.map(({ name }, index) => ({ name, index })).filter(({ index }) => index !== source);
     showDialog("Sao chép cấu hình môn", `
-      <p>Môn nguồn <strong>${escapeHtml(subjects[source].name)}</strong></p>
-      <ul>${targets.map(({ name, index }) => `<li><label>
+      <p>Môn nguồn: <strong>${escapeHtml(subjects[source].name)}</strong></p>
+      <ul class="copy-target-list">${targets.map(({ name, index }) => `<li><label>
         <input type="checkbox" data-target-subject value="${index}"> ${escapeHtml(name)}
       </label></li>`).join("")}</ul>
       <p class="status" role="status"></p>`, "Xem trước", () => {

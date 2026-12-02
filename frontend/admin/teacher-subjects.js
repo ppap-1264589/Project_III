@@ -2,9 +2,12 @@ import { escapeHtml, formatTeacherLabel } from "./helpers.js";
 import { confirmDelete } from "./table-grid.js";
 
 let selectedPair = null;
+let pickerAbort = null;
 
 // Bỏ các dòng GV_Mon trỏ tới giáo viên/môn không còn trong bảng cha.
 export function renderTeacherSubjects(wrap, tables, onChange) {
+  pickerAbort?.abort();
+  pickerAbort = null;
   const scrollTop = wrap.scrollTop;
   const scrollLeft = wrap.scrollLeft;
   const hasId = (value) => String(value || "").trim() !== "";
@@ -165,6 +168,17 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     onChange();
   }
 
+  function closeOpenPickers() {
+    pickerAbort?.abort();
+    pickerAbort = null;
+    for (const openPicker of wrap.querySelectorAll("select.subject-picker:not([hidden])")) {
+      if (openPicker.value) continue;
+      openPicker.hidden = true;
+      const addBtn = openPicker.previousElementSibling;
+      if (addBtn?.matches("[data-add-for]")) addBtn.hidden = false;
+    }
+  }
+
   renderClassPanel();
   onChange();
 
@@ -218,10 +232,33 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     }
     const add = event.target.closest("[data-add-for]");
     if (add) {
+      closeOpenPickers();
       const picker = add.nextElementSibling;
       add.hidden = true;
+      picker.value = "";
       picker.hidden = false;
-      picker.focus();
+      picker.focus({ preventScroll: true });
+      pickerAbort = new AbortController();
+      const { signal } = pickerAbort;
+      picker.addEventListener("blur", () => {
+        if (!picker.value) closeOpenPickers();
+      }, { signal });
+      picker.addEventListener("keydown", (keyEvent) => {
+        if (keyEvent.key === "Escape") {
+          keyEvent.preventDefault();
+          closeOpenPickers();
+          add.focus({ preventScroll: true });
+        }
+      }, { signal });
+      document.addEventListener("pointerdown", (pointerEvent) => {
+        if (!picker.isConnected) {
+          closeOpenPickers();
+          return;
+        }
+        if (pointerEvent.target !== picker && !picker.contains(pointerEvent.target)) {
+          closeOpenPickers();
+        }
+      }, { capture: true, signal });
       try { picker.showPicker(); } catch { /* trình duyệt không hỗ trợ: người dùng bấm thêm một lần */ }
     }
   };
@@ -239,6 +276,8 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     }
     const picker = event.target.closest("select[data-teacher]");
     if (!picker || !picker.value) return;
+    pickerAbort?.abort();
+    pickerAbort = null;
     tables.GV_Mon.push({ giao_vien_id: picker.dataset.teacher, mon_id: picker.value, lop_ids: [] });
     selectedPair = { teacherId: picker.dataset.teacher, subjectId: picker.value };
     renderTeacherSubjects(wrap, tables, onChange);

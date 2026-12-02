@@ -18,9 +18,9 @@ const countLabels = {
 const vnDate = (iso) => String(iso ?? "").split("-").reverse().join("/");
 
 async function refreshData() {
-  const responses = await Promise.all([fetch("/api/data/summary"), fetch("/api/teachers")]);
+  const responses = await Promise.all([fetch("/api/data/summary"), fetch("/api/timetable/stats")]);
   if (responses.some((response) => !response.ok)) return;
-  const [summary, teachers] = await Promise.all(responses.map((response) => response.json()));
+  const [summary, stats] = await Promise.all(responses.map((response) => response.json()));
   const counts = Object.entries(summary.counts);
   const sem = summary.semester;
   const semesterSummary = byId("semesterSummary");
@@ -32,19 +32,28 @@ async function refreshData() {
   byId("counts").innerHTML = counts.map(([name, count]) =>
     '<div class="metric"><b>' + count + "</b><span>" + escapeHtml(countLabels[name] ?? name.replaceAll("_", " ")) + "</span></div>",
   ).join("");
-  byId("teachers").innerHTML = teachers.length
-    ? "<table><thead><tr><th>Giáo viên</th><th>Số tiết</th></tr></thead><tbody>" +
-      teachers.map((teacher) => "<tr><td>" + escapeHtml(formatTeacherLabel(teacher.id, teacher.name)) +
-        "</td><td>" + teacher.assigned_periods + "</td></tr>").join("") + "</tbody></table>"
-    : '<p class="muted">Chưa có giáo viên trong cơ sở dữ liệu.</p>';
-  byId("teacherLoadSource").textContent = summary.has_saved_timetable
-    ? "Theo thời khóa biểu đã lưu."
-    : "Chưa có thời khóa biểu đã lưu.";
-  byId("teacherSubjectSource").textContent = summary.has_saved_timetable
-    ? "Số tiết từng môn trong tuần của thời khóa biểu đã lưu."
-    : "Phân công sẽ xuất hiện sau khi lưu thời khóa biểu.";
-  byId("teacherSubjectLoads").innerHTML = summary.has_saved_timetable
-    ? teacherSubjectLoadsHtml(teachers, escapeHtml) : "";
+
+  const hasSaved = Boolean(stats.has_saved_timetable);
+  byId("teacherStatsSource").textContent = hasSaved
+    ? "Tổng hợp theo tuần mẫu của thời khóa biểu đã lưu (rê chuột vào số lớp để xem danh sách lớp)."
+    : "Chưa có thời khóa biểu đã lưu. Thống kê phân công, tiết trống và số lớp sẽ xuất hiện sau khi lưu thời khóa biểu.";
+  byId("teacherStats").innerHTML = teacherStatsTableHtml(stats.teachers || [], hasSaved, escapeHtml);
+
+  const classSubjectSection = byId("classSubjectSection");
+  const teacherDailySection = byId("teacherDailySection");
+  classSubjectSection.hidden = !hasSaved;
+  teacherDailySection.hidden = !hasSaved;
+  if (hasSaved) {
+    byId("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix, escapeHtml);
+    const daily = stats.teacher_daily_distribution;
+    byId("teacherDailyNote").textContent = daily
+      ? `S: Sáng · C: Chiều (rê chuột vào từng ô để xem tiết cụ thể). Toàn trường có ${daily.total_single_sessions} buổi giáo viên chỉ dạy lẻ 1 tiết.`
+      : "";
+    byId("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily, escapeHtml);
+  } else {
+    byId("classSubjectStats").innerHTML = "";
+    byId("teacherDailyStats").innerHTML = "";
+  }
 }
 
 window.addEventListener("pageshow", (event) => {
