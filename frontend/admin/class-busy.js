@@ -1,5 +1,6 @@
 import { escapeHtml } from "./helpers.js";
 import { bindBusyClear, bindBusyCopy } from "./busy-copy.js";
+import { applyBusyImpact } from "./busy-impact.js";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
@@ -16,9 +17,10 @@ export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
   let classId = classes.some((row) => row.lop_id === preferred) ? preferred : classes[0].lop_id;
   const days = timelineDays(slots.map((row) => row.thu));
   const groups = [];
-  function groupButton(label, rows, className = "", style = "", content = escapeHtml(label)) {
+  function groupButton(label, rows, className = "", style = "", content = escapeHtml(label), busyKey = "") {
     const index = groups.push(rows) - 1;
-    return `<button type="button" class="${className}" style="${style}" data-class-group="${index}"
+    const keyAttr = busyKey ? ` data-busy-key="${escapeHtml(busyKey)}"` : "";
+    return `<button type="button" class="${className}" style="${style}" data-class-group="${index}"${keyAttr}
       aria-label="${escapeHtml(label)}" aria-pressed="false"${rows.length ? "" : " disabled"}>${content}</button>`;
   }
 
@@ -43,7 +45,8 @@ export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
       }
       return groupButton(label, [row], "ts-block busy-lesson" + (block.dur < 25 ? " compact" : ""), style,
         `<span class="ts-block-title">Tiết ${escapeHtml(row.tiet_so)}</span>
-         <small>${timeRange(block)}</small><span class="busy-mark" aria-hidden="true">X</span>`);
+         <small>${timeRange(block)}</small><span class="busy-mark" aria-hidden="true">X</span><span class="busy-indirect-mark" aria-hidden="true">!</span>`,
+        busySlotKey(row));
     }).join("");
   }
 
@@ -55,8 +58,11 @@ export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
       <button type="button" class="danger" data-clear-busy-current>Xóa ràng buộc của lớp hiện tại</button>
     </div>
     <p class="muted matrix-note">Bấm vào tiết, buổi hoặc ngày để chặn hoặc bỏ chặn hằng tuần. Dấu X đỏ là tiết lớp không thể học.</p>
+    <div class="busy-impact status" data-busy-impact></div>
     <div class="busy-timeline">${renderWeeklyTimeline(days, dayHeading, daySlots)}</div>`;
   const picker = wrap.querySelector("[data-blocked-class]");
+  const board = wrap.querySelector(".ts-board");
+  const impact = wrap.querySelector("[data-busy-impact]");
   const controls = [...wrap.querySelectorAll("[data-class-group]:enabled")];
   picker.value = classId;
   bindBusyCopy(wrap, {
@@ -85,6 +91,7 @@ export function renderClassBusy(wrap, tables, preferred, onChange, clearAll) {
     for (const button of controls) {
       button.setAttribute("aria-pressed", fullyBlocked(groups[button.dataset.classGroup], keys));
     }
+    applyBusyImpact(board, impact, "class", classId, tables, lessons);
   }
 
   function toggle(rows) {

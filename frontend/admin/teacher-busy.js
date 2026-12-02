@@ -1,9 +1,10 @@
 import { escapeHtml, formatTeacherLabel } from "./helpers.js";
 import { bindBusyClear, bindBusyCopy } from "./busy-copy.js";
+import { applyBusyImpact } from "./busy-impact.js";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 
-export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clearAll) {
+export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clearAll, getMinWeek = () => 0) {
   const teachers = (tables.GiaoVien || []).filter((row) => row.giao_vien_id)
     .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }));
   if (!teachers.length) {
@@ -54,7 +55,7 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clea
         data-busy-key="${escapeHtml(busySlotKey(row))}"
         aria-label="${escapeHtml(day + " · " + label)}" aria-pressed="false">
         <span class="ts-block-title">Tiết ${escapeHtml(row.tiet_so)}</span>
-        <small>${timeRange(block)}</small><span class="busy-mark" aria-hidden="true">X</span>
+        <small>${timeRange(block)}</small><span class="busy-mark" aria-hidden="true">X</span><span class="busy-indirect-mark" aria-hidden="true">!</span>
         </button>`;
     }).join("");
   }
@@ -66,10 +67,12 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clea
     </div>
     <p class="muted matrix-note">Bấm tiết để đổi giữa có thể dạy (xanh) và không thể dạy (đỏ, dấu X).
       Bấm tên ngày để đánh dấu hoặc bỏ bận cả ngày. Lựa chọn áp dụng cho mọi tuần.</p>
+    ${lessons.length ? '<div class="busy-impact status" data-busy-impact></div>' : ""}
     ${lessons.length ? `<div class="busy-timeline">${renderWeeklyTimeline(days, dayHeading, daySlots)}</div>`
       : '<p class="status">Chưa có tiết học. Hãy tạo tiết trong bảng Khung giờ học.</p>'}`;
 
   const picker = wrap.querySelector("[data-busy-teacher]");
+  const impact = wrap.querySelector("[data-busy-impact]");
   picker.value = teacherId;
   bindBusyCopy(wrap, {
     tables, table: "GV_Ban", idField: "giao_vien_id", picker,
@@ -110,6 +113,7 @@ export function renderTeacherBusy(wrap, tables, preferredTeacher, onChange, clea
         button.querySelector("small").textContent = allBusy ? "Bỏ bận cả ngày" : "Bận cả ngày";
       }
     }
+    applyBusyImpact(board, impact, "teacher", teacherId, tables, lessons, getMinWeek());
   }
 
   if (board) board.onclick = (event) => {

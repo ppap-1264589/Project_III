@@ -136,6 +136,29 @@ class AdminDataTests(unittest.TestCase):
             ])
             self.assertEqual(pruned["removed"]["GV_Mon"], 1)
 
+    def test_subject_unavailability_saves_and_prunes_on_subject_or_slot_delete(self):
+        sessions = self._make_sessions()
+        with sessions.begin() as session:
+            session.add_all([
+                models.Subject(id="SUB-01", name="Thể dục"),
+                models.TimeSlot(
+                    id="TS-1", weekday="Thứ Hai", session="Sáng", period_number=1,
+                    start_time="07:00", duration_minutes=45, break_after_minutes=5,
+                    slot_type="Tiết học",
+                ),
+            ])
+
+        with patch.object(data, "SessionLocal", sessions):
+            saved = data.save_admin_changes({"tables": {
+                "Mon_Ban": [{"mon_id": "SUB-01", "thu": "Thứ Hai", "buoi": "Sáng", "tiet_so": 1}],
+            }})
+            self.assertEqual(len(saved["tables"]["Mon_Ban"]), 1)
+            self.assertEqual(data.data_summary()["counts"]["subject_unavailable_slots"], 1)
+
+            pruned = data.save_admin_changes({"tables": {"Mon": []}})
+            self.assertEqual(pruned["tables"]["Mon_Ban"], [])
+            self.assertEqual(pruned["removed"]["Mon_Ban"], 1)
+
     def test_initialize_database_migrates_teacher_subjects_and_drops_lesson_options(self):
         engine = create_engine("sqlite://")
         self.addCleanup(engine.dispose)

@@ -7,6 +7,7 @@ export const labels = {
   KhungGio: "Khung giờ học",
   GV_Ban: "Giờ giáo viên không thể dạy",
   Lop_Ban: "Giờ lớp không thể học",
+  Mon_Ban: "Giờ môn không thể tổ chức",
   HocKy: "Cấu hình học kỳ",
   NgayNghi: "Ngày nghỉ cố định",
 };

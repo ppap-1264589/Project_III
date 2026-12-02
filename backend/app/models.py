@@ -94,6 +94,15 @@ class ClassUnavailableSlot(Base):
     period_number: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
+class SubjectUnavailableSlot(Base):
+    __tablename__ = "subject_unavailable_slots"
+
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.mon_id", ondelete="CASCADE"), primary_key=True)
+    weekday: Mapped[str] = mapped_column(String(20), primary_key=True)
+    session: Mapped[str] = mapped_column(String(20), primary_key=True)
+    period_number: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
 class TeacherUnavailableSlot(Base):
     __tablename__ = "teacher_unavailable_slots"
     teacher_id: Mapped[str] = mapped_column(ForeignKey("teachers.giao_vien_id", ondelete="CASCADE"), primary_key=True)

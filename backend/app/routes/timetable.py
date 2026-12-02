@@ -103,15 +103,17 @@ def load_solver_input(session) -> dict:
     return {
         "demands": {(r.class_id, r.subject_id): r.periods_per_week
                     for r in session.scalars(select(models.ClassSubjectDemand))},
-        "qualified": {(r.teacher_id, r.subject_id) for r in teacher_subjects},
-        "qualified_classes": {(r.teacher_id, r.subject_id): set(r.class_ids)
-                              for r in teacher_subjects if r.class_ids},
+        "teacher_subjects": {(r.teacher_id, r.subject_id) for r in teacher_subjects},
+        "teacher_subject_classes": {(r.teacher_id, r.subject_id): set(r.class_ids)
+                                    for r in teacher_subjects if r.class_ids},
         "slots": [{"id": s.id, "weekday": s.weekday, "session": s.session, "period": s.period_number}
                   for s in session.scalars(select(models.TimeSlot)) if s.slot_type == "Tiết học"],
-        "busy": {(r.teacher_id, r.weekday, r.session, r.period_number)
-                 for r in session.scalars(select(models.TeacherUnavailableSlot))},
+        "teacher_busy": {(r.teacher_id, r.weekday, r.session, r.period_number)
+                         for r in session.scalars(select(models.TeacherUnavailableSlot))},
         "class_busy": {(r.class_id, r.weekday, r.session, r.period_number)
                        for r in session.scalars(select(models.ClassUnavailableSlot))},
+        "subject_busy": {(r.subject_id, r.weekday, r.session, r.period_number)
+                         for r in session.scalars(select(models.SubjectUnavailableSlot))},
         "teacher_names": {t.id: t.display_name for t in session.scalars(select(models.Teacher))},
         "class_names": {c.id: c.name for c in session.scalars(select(models.SchoolClass))},
         "subject_names": {s.id: s.name for s in session.scalars(select(models.Subject))},

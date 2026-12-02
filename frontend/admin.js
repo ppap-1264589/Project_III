@@ -6,6 +6,7 @@ import { renderDemandMatrix } from "./admin/demand-matrix.js";
 import { renderTimeSlots } from "./admin/time-slots.js";
 import { renderTeacherBusy } from "./admin/teacher-busy.js";
 import { renderClassBusy } from "./admin/class-busy.js";
+import { renderSubjectBusy } from "./admin/subject-busy.js";
 import {
   discardBlockDrafts, hasBlockChanges, invalidateBlockCache, reconcileBlockDrafts,
   renderLessonBlocks, saveBlockDrafts, validateBlockDrafts,
@@ -39,7 +40,7 @@ const settingLabels = {
   [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
   [blockOption]: "Cụm tiết liền nhau theo lớp / môn",
 };
-const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption];
+const constraintTables = ["GV_Ban", "Lop_Ban", "Mon_Ban", minimumOption, dailyOption, blockOption];
 const lastTableBySection = { data: null, constraints: null };
 
 let dataSet = {};
@@ -50,6 +51,7 @@ let tableColumns = {};
 let activeTable = null;
 let busyTeacher = "";
 let busyClass = "";
+let busySubject = "";
 let loadSettingsRequested = false;
 let loadSettingsLoaded = false;
 
@@ -184,6 +186,7 @@ async function loadTeachingLimits() {
     if (!loadSettings.hidden) saveButton.disabled = false;
     settingMessage.textContent = "";
     updateSaveAllBadge();
+    if (activeTable === "GV_Ban" || activeTable === "Mon_Ban") renderGrid();
   } catch (error) {
     loadSettingsRequested = false;
     settingMessage.classList.add("bad");
@@ -276,6 +279,13 @@ function updateClearTable() {
   updateSaveAllBadge();
 }
 
+function currentWeeklyMinimum() {
+  if (!loadSettingsLoaded) return 0;
+  const input = byId(minimumOption);
+  if (!input || input.value === "" || input.validity.badInput) return 0;
+  return Math.max(0, input.valueAsNumber || 0);
+}
+
 function renderGrid() {
   if (byId("status").textContent === reloadMessage) setStatus("");
   activeTable = tableSelect.value;
@@ -306,7 +316,7 @@ function renderGrid() {
     updateSaveAllBadge();
     return;
   }
-  byId("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
+  byId("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban", "Mon_Ban"].includes(activeTable);
   if (activeTable === blockOption) {
     renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess, updateSaveAllBadge);
   } else if (activeTable === "GV_Mon") {
@@ -316,19 +326,26 @@ function renderGrid() {
   } else if (activeTable === "KhungGio") {
     renderTimeSlots(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "GV_Ban") {
+    if (!loadSettingsRequested) loadTeachingLimits();
     renderTeacherBusy(gridWrap, dataSet, busyTeacher, (teacherId) => {
       busyTeacher = teacherId;
       updateSaveAllBadge();
-    }, clearConstraint);
+    }, clearConstraint, currentWeeklyMinimum);
   } else if (activeTable === "Lop_Ban") {
     renderClassBusy(gridWrap, dataSet, busyClass, (classId) => {
       busyClass = classId;
       updateSaveAllBadge();
     }, clearConstraint);
+  } else if (activeTable === "Mon_Ban") {
+    if (!loadSettingsRequested) loadTeachingLimits();
+    renderSubjectBusy(gridWrap, dataSet, busySubject, (subjectId) => {
+      busySubject = subjectId;
+      updateSaveAllBadge();
+    }, clearConstraint, currentWeeklyMinimum);
   } else {
     renderTableGrid(gridWrap, activeTable, tableColumns, dataSet[activeTable] || [], updateClearTable);
   }
-  if (!isCustomSetting && !["GV_Ban", "Lop_Ban"].includes(activeTable)) updateClearTable();
+  if (!isCustomSetting && !["GV_Ban", "Lop_Ban", "Mon_Ban"].includes(activeTable)) updateClearTable();
   else updateSaveAllBadge();
 }
 

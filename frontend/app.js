@@ -12,6 +12,7 @@ const countLabels = {
   time_slots: "Khung giờ học",
   teacher_unavailable_slots: "Giờ giáo viên không thể dạy",
   class_unavailable_slots: "Giờ lớp không thể học",
+  subject_unavailable_slots: "Giờ môn không thể tổ chức",
   school_holidays: "Ngày nghỉ cố định",
 };
 const vnDate = (iso) => String(iso ?? "").split("-").reverse().join("/");

@@ -13,6 +13,8 @@ section{margin-bottom:18px;padding:20px;background:#fff;border:1px solid #dce5ef
 h2{margin:0 0 10px;color:#173b5f;font-size:17px}.section-heading{margin-top:22px}
 p{margin:6px 0 12px}.muted{color:#617187;font-size:14px}
 input[type=number]{width:100px;padding:9px;border:1px solid #cbd7e4;border-radius:7px}
+select{max-width:100%;padding:8px 10px;border:1px solid #cbd7e4;border-radius:7px;background:#fff;color:#203047;font-family:inherit;font-size:14px;line-height:1.3}
+select:focus-visible{outline:2px solid #4b8dc4;border-color:#4b8dc4}
 button{padding:10px 14px;border:0;border-radius:7px;background:#1e5d92;color:#fff;font-weight:600;cursor:pointer}
 button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cursor:not-allowed}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -56,7 +58,6 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 .demand-copy-menu{position:fixed;inset:auto;margin:0;padding:5px;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 4px 15px #182c4833;max-width:calc(100vw - 12px)}
 .demand-feedback:empty{display:none}
 .busy-sessions{display:flex;justify-content:center;gap:4px;margin:0 8px;border-top:1px solid #718096}
-.ts-tools select[data-blocked-class]{padding:7px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;font:inherit}
 .busy-sessions button.secondary{margin:3px 0;padding:4px 8px}
 .busy-sessions button.secondary[aria-pressed="true"]{background:#b42318;color:#fff}
 .semester-calendar input[data-calendar]{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
@@ -66,16 +67,14 @@ button.secondary{background:#e7eef5;color:#214563}button:disabled{opacity:.5;cur
 #objectiveChoices p{margin-inline-start:24px}
 #objectiveStatus{min-height:1.5em}
 #solveTimeLimit{width:6em;padding:9px;border:1px solid #cbd7e4;border-radius:7px;font:inherit}
-.admin-controls select{min-width:220px;padding:10px;border:1px solid #cbd7e4;border-radius:7px;background:#fff}
+.admin-controls select{min-width:min(220px,100%)}
 .admin-page{overflow-x:clip}
-.admin-page .admin-controls select{min-width:min(220px,100%);max-width:100%}
 .grid-wrap{max-width:100%;overflow:auto;border:1px solid #e1e8f0;border-radius:8px}
 .lesson-blocks{padding:16px}
 #clearConstraint{margin-inline-start:8px}
 .block-distribution{display:grid;justify-items:start;gap:6px}
 .lesson-blocks [data-cancel-split]{margin-top:12px}
 .lesson-blocks [hidden]{display:none}
-.lesson-blocks select{max-width:100%;padding:8px;border:1px solid #cbd7e4;border-radius:7px;background:#fff}
 .block-toolbar{margin-bottom:14px}
 .block-overview{overflow:auto}
 .is-matrix .block-editor{margin-top:16px}
@@ -161,7 +160,7 @@ button.has-unsaved{background:#1e5d92;color:#fff}
 .edit-grid input[readonly]{background:#f1f4f8;color:#617187;cursor:not-allowed}
 .subject-line{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed #e1e8f0}
 .add-subject-btn{margin-top:6px;padding:4px 14px;font-size:16px}
-.subject-picker{margin-top:6px;padding:6px;border:1px solid #cbd7e4;border-radius:7px}
+.subject-picker{margin-top:6px;padding:6px 8px}
 .matrix-note{margin:0;padding:12px 14px}
 
 .demand-matrix{width:auto;min-width:0;border-collapse:separate;border-spacing:0;margin:0}
@@ -187,13 +186,18 @@ button.has-unsaved{background:#1e5d92;color:#fff}
 /* cột tổng */
 .demand-matrix .total{min-width:84px;text-align:center;font-weight:700;color:#173b5f;background:#f3f7fb;border-left:2px solid #dce5ef}
 .demand-matrix thead th:last-child{background:#e3ecf5}
+.demand-matrix tfoot th,.demand-matrix tfoot td{border-top:2px solid #dce5ef;background:#eef3f8}
+.demand-matrix tfoot th{position:sticky;left:0;z-index:2;text-align:left;white-space:nowrap;color:#173b5f;border-right:2px solid #dce5ef}
+.demand-matrix tfoot td.total{border-left:0}
+.demand-matrix tfoot td.grand-total{border-left:2px solid #dce5ef;background:#e3ecf5}
 .demand-matrix tbody tr:hover td:not(.total){background:#f6fafe}
 
 
 /* ===== Khung giờ học (kéo thả) ===== */
 .ts-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px}
-.ts-tools label{font-size:13px;color:#617187}
-.ts-tools input,.ts-context select,.ts-context input{padding:7px;border:1px solid #cbd7e4;border-radius:6px}
+.ts-tools label{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;max-width:100%;font-size:13px;color:#617187}
+.ts-tools select{min-width:180px;flex:0 1 auto}
+.ts-tools input,.ts-context input{padding:7px;border:1px solid #cbd7e4;border-radius:6px}
 .ts-tools input[type=number]{width:72px}
 .ts-tool-btn{background:#e7eef5;color:#214563}
 .ts-tool-btn.active.lesson{background:#3c8dd0;color:#fff}
@@ -226,7 +230,6 @@ button.has-unsaved{background:#1e5d92;color:#fff}
 .ts-context-error{margin:0;color:#832b2b;font-size:12px}
 .ts-context-error:empty{display:none}
 
-[data-busy-teacher]{min-width:180px;max-width:100%;padding:7px;border:1px solid #cbd7e4;border-radius:6px;background:#fff}
 .busy-timeline .ts-lane{cursor:default;touch-action:auto}
 .busy-timeline .ts-board{--ts-heading-height:80px}
 .busy-timeline .ts-head{line-height:normal}
@@ -235,8 +238,14 @@ button.has-unsaved{background:#1e5d92;color:#fff}
 .busy-day small{font-size:13px;font-weight:500}
 .busy-day[aria-pressed=true]{background:#ffdfdc;color:#8f2723}
 .busy-lesson{background:#dff3e5;color:#17633a;cursor:pointer}
+.busy-lesson[data-indirect-busy="true"]:not([aria-pressed="true"]){padding-inline:14px;background:#fff6dc;color:#7a5200;box-shadow:inset 0 0 0 2px #d99b26}
 .busy-lesson[aria-pressed=true]{padding-inline:14px;background:#ffdfdc;color:#8f2723}
 .busy-lesson:focus-visible,.busy-day:focus-visible{outline:2px solid #173b5f;outline-offset:-2px;z-index:2}
-.busy-mark{display:none;position:absolute;right:3px;top:50%;transform:translateY(-50%);font-size:clamp(5px, 65cqh, 14px);font-weight:800}
+.busy-mark,.busy-indirect-mark{display:none;position:absolute;right:4px;top:50%;transform:translateY(-50%);font-size:clamp(5px, 65cqh, 14px);font-weight:800}
 .busy-lesson[aria-pressed=true] .busy-mark{display:block}
+.busy-lesson[data-indirect-busy="true"]:not([aria-pressed="true"]) .busy-indirect-mark{display:block}
 .busy-activity{background:#fff0d8;color:#805900;cursor:default}
+.busy-impact{margin:0 12px 10px}
+.busy-impact-summary{font-weight:600}
+.busy-impact-warnings{margin:6px 0 0;padding-left:18px;font-size:13px}
+.busy-impact-legend{margin-top:4px;font-size:12px}

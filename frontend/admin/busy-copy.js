@@ -23,7 +23,7 @@ export function bindBusyClear(wrap, { tables, table, idField, picker, onClear, a
 export function bindBusyCopy(wrap, { tables, table, idField, options, picker, onCopy }) {
   bindConfigurationCopy(wrap, {
     options, picker, isClass: table === "Lop_Ban",
-    sourceLabel: table === "Lop_Ban" ? "Lớp nguồn" : "Giáo viên nguồn",
+    sourceLabel: table === "Lop_Ban" ? "Lớp nguồn" : table === "Mon_Ban" ? "Môn nguồn" : "Giáo viên nguồn",
     describe: (source) => `Sao chép ${(tables[table] || []).filter((row) => row[idField] === source).length} tiết bị chặn.
       Cấu hình giờ bận tại các đích đã chọn sẽ bị ghi đè.`,
     onCopy: (source, destinationIds) => {

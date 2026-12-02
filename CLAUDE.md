@@ -18,8 +18,8 @@ Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQ
 - `main.py` registers pages, creates missing SQLite tables, migrates `teacher_subjects.class_ids`, and drops retired tables (`teaching_assignments`, `lesson_options`, `fixed_lessons`) at startup. `backend/data/timetable.db` is the primary data store.
 - `routes/data.py` serves admin load, save, clear, settings, and summary. The admin save path writes the normalized result from validation, which skips completely blank rows. Validation errors identify the affected table and field.
 - `input_schema.py` and `input_validation.py` define and validate table data.
-- `db_io.py` maps tables to SQLAlchemy models and writes changes in a single transaction. `GV_Mon` stores `(giao_vien_id, mon_id, lop_ids)` where empty `lop_ids` means the teacher can teach that subject for all classes, and a non-empty list restricts them to the selected classes. Class blocks are stored in `class_unavailable_slots`, keyed by class, weekday, session, and period number. Teacher blocks use `GV_Ban` and the same time coordinates.
-- Use `/api/timetable/admin-data` (`GET`, `PATCH`, `DELETE`) for all ten grid/availability tables, `/api/timetable/constraints/teaching-load` and `/api/timetable/constraints/lesson-blocks` for specialized constraints, and `/api/timetable/objective` for optimization preferences.
+- `db_io.py` maps tables to SQLAlchemy models and writes changes in a single transaction. `GV_Mon` stores `(giao_vien_id, mon_id, lop_ids)` where empty `lop_ids` means the teacher can teach that subject for all classes, and a non-empty list restricts them to the selected classes. Class blocks use `class_unavailable_slots`, teacher blocks use `teacher_unavailable_slots` (`GV_Ban`), and subject blocks use `subject_unavailable_slots` (`Mon_Ban`) with the same time coordinates.
+- Use `/api/timetable/admin-data` (`GET`, `PATCH`, `DELETE`) for all eleven grid/availability tables, `/api/timetable/constraints/teaching-load` and `/api/timetable/constraints/lesson-blocks` for specialized constraints, and `/api/timetable/objective` for optimization preferences.
 - Keep availability tables in the same in-memory grid state as input data. Fetch them at initial load or explicit reload, keep drafts across tab switches, and refresh only affected rule caches after successful saves.
 
 ## Admin behavior
@@ -29,7 +29,7 @@ Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQ
 - `frontend/admin/teacher-subjects.js` renders `GV_Mon` as a split view: the left table manages subjects each teacher can teach (multiple subjects per teacher), and clicking a subject displays `Tên giáo viên (Mã giáo viên) - Môn` on the right with checkboxes of classes from `Lop`. Empty selection means all classes; selecting classes restricts that teacher–subject pair to those classes. Deleting a class prunes its ID from `GV_Mon.lop_ids`.
 - `frontend/admin/demand-matrix.js` uses the same subject order as the Subjects table.
 - `frontend/admin/table-grid.js` displays semester and holiday dates as `dd/mm/yy`, with a native date picker.
-- `teacher-busy.js` and `class-busy.js` render separate availability editors using the shared `weekly-timeline.js`.
+- `teacher-busy.js`, `class-busy.js`, and `subject-busy.js` render separate availability editors using the shared `weekly-timeline.js` and `busy-impact.js` (live capacity summary, bottleneck warnings, and indirect-block indicators across the three tables).
 - `frontend/admin/lesson-blocks.js` manages consecutive lesson block rules per class–subject.
 
 ## Solver semantics

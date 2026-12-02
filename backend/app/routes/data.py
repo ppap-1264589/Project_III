@@ -123,6 +123,7 @@ def data_summary() -> dict:
                 "time_slots": count(models.TimeSlot),
                 "teacher_unavailable_slots": count(models.TeacherUnavailableSlot),
                 "class_unavailable_slots": count(models.ClassUnavailableSlot),
+                "subject_unavailable_slots": count(models.SubjectUnavailableSlot),
                 "school_holidays": holiday_count,
             },
             "semester": None if semester is None else {

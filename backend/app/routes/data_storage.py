@@ -12,9 +12,9 @@ def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
 
     dependencies = [
         ("Lop", ("lop_id",), ("NhuCau", "Lop_Ban")),
-        ("Mon", ("mon_id",), ("GV_Mon", "NhuCau")),
+        ("Mon", ("mon_id",), ("GV_Mon", "NhuCau", "Mon_Ban")),
         ("GiaoVien", ("giao_vien_id",), ("GV_Mon", "GV_Ban")),
-        ("KhungGio", ("thu", "buoi", "tiet_so"), ("GV_Ban", "Lop_Ban")),
+        ("KhungGio", ("thu", "buoi", "tiet_so"), ("GV_Ban", "Lop_Ban", "Mon_Ban")),
     ]
     counts = {}
     filters = {}

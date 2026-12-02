@@ -151,8 +151,13 @@ export function renderDemandMatrix(wrap, tables, onChange) {
   const unsaved = (tables.Lop || []).length - classes.length + (tables.Mon || []).length - subjects.length;
 
   const periods = new Map(tables.NhuCau.map((r) => [r.lop_id + "|" + r.mon_id, String(r.so_tiet_tuan)]));
+  const visibleClasses = new Set(classes.map((c) => c.lop_id));
   const visibleSubjects = new Set(subjects.map((subject) => subject.mon_id));
   const classTotal = (classId) => tables.NhuCau.filter((r) => r.lop_id === classId && visibleSubjects.has(r.mon_id))
+    .reduce((sum, r) => sum + (parsePeriods(String(r.so_tiet_tuan)) || 0), 0);
+  const subjectTotal = (subjectId) => tables.NhuCau.filter((r) => r.mon_id === subjectId && visibleClasses.has(r.lop_id))
+    .reduce((sum, r) => sum + (parsePeriods(String(r.so_tiet_tuan)) || 0), 0);
+  const grandTotal = () => tables.NhuCau.filter((r) => visibleClasses.has(r.lop_id) && visibleSubjects.has(r.mon_id))
     .reduce((sum, r) => sum + (parsePeriods(String(r.so_tiet_tuan)) || 0), 0);
 
   let html = unsaved
@@ -173,7 +178,14 @@ export function renderDemandMatrix(wrap, tables, onChange) {
     }
     html += '<td class="total" data-total-for="' + escapeHtml(c.lop_id) + '">' + classTotal(c.lop_id) + "</td></tr>";
   }
-  html += "</tbody></table>";
+  html += "</tbody>";
+  if (classes.length && subjects.length) {
+    html += '<tfoot><tr><th scope="row">Tổng/môn</th>' +
+      subjects.map((s) => '<td class="total" data-subject-total-for="' + escapeHtml(s.mon_id) + '">' +
+        subjectTotal(s.mon_id) + "</td>").join("") +
+      '<td class="total grand-total" data-grand-total>' + grandTotal() + "</td></tr></tfoot>";
+  }
+  html += "</table>";
   if (!classes.length || !subjects.length) {
     html += '<p class="muted empty-grid">Cần có ít nhất một lớp và một môn (đã lưu) để nhập nhu cầu.</p>';
   }
@@ -197,6 +209,10 @@ export function renderDemandMatrix(wrap, tables, onChange) {
     else rows.push({ lop_id: classId, mon_id: subjectId, so_tiet_tuan: value });
     const total = wrap.querySelector('[data-total-for="' + CSS.escape(classId) + '"]');
     if (total) total.textContent = classTotal(classId);
+    const subTotal = wrap.querySelector('[data-subject-total-for="' + CSS.escape(subjectId) + '"]');
+    if (subTotal) subTotal.textContent = subjectTotal(subjectId);
+    const grand = wrap.querySelector("[data-grand-total]");
+    if (grand) grand.textContent = grandTotal();
     onChange();
   };
 
