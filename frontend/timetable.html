@@ -11,28 +11,33 @@
 </head>
 <body>
   <header>
-    <h1>Xếp thời khóa biểu cả học kỳ</h1>
-    <nav class="main-nav" aria-label="Điều hướng chính">
-      <a href="/">Trang chủ</a>
-      <a href="/admin">Quản trị dữ liệu</a>
-      <a href="/timetable" aria-current="page">Xếp lịch</a>
-    </nav>
+    <div class="header-inner">
+      <div class="header-brand">
+        <h1>Xếp thời khóa biểu cả học kỳ</h1>
+        <p class="header-subtitle">Chạy bộ giải CP-SAT, xem lịch theo tuần và xuất Excel</p>
+      </div>
+      <nav class="main-nav" aria-label="Điều hướng chính">
+        <a href="/">Trang chủ</a>
+        <a href="/admin">Quản trị dữ liệu</a>
+        <a href="/timetable" aria-current="page">Xếp lịch</a>
+      </nav>
+    </div>
   </header>
   <main>
     <section>
       <div class="admin-toolbar">
         <div>
           <h2>Tạo thời khóa biểu</h2>
-          <p class="muted">Dùng nhu cầu lớp-môn, chuyên môn giáo viên, khung giờ và giờ bận hằng tuần. Các tiết rơi vào ngày nghỉ sẽ bị bỏ (không xếp bù).</p>
+          <p class="muted">Dùng nhu cầu lớp–môn, chuyên môn &amp; lớp phụ trách, khung giờ và giờ bận hằng tuần. Các tiết rơi vào ngày nghỉ sẽ bị bỏ (không xếp bù).</p>
         </div>
-        <div class="admin-controls">
-          <label for="solveTimeLimit">Thời gian tối đa (giây)</label>
-          <input id="solveTimeLimit" type="number" min="1" max="3600" step="1" value="30" required>
-          <button id="solve">Tạo thời khóa biểu</button>
-          <button id="stopSolve" type="button" class="danger" hidden>Dừng bộ giải</button>
-          <button id="loadSaved" class="secondary" disabled>Tải lại lời giải đã có</button>
-          <button id="saveSchedule" disabled>Lưu thời khóa biểu</button>
-        </div>
+      </div>
+      <div class="admin-controls">
+        <label for="solveTimeLimit">Thời gian tối đa (giây)</label>
+        <input id="solveTimeLimit" type="number" min="1" max="3600" step="1" value="30" required>
+        <button id="solve">Tạo thời khóa biểu</button>
+        <button id="stopSolve" type="button" class="danger" hidden>Dừng bộ giải</button>
+        <button id="loadSaved" class="secondary" disabled>Tải lại lời giải đã có</button>
+        <button id="saveSchedule" disabled>Lưu thời khóa biểu</button>
       </div>
       <div id="result" class="status" role="status">Chưa chạy bộ giải.</div>
     </section>
@@ -53,13 +58,23 @@
         <select id="entitySelect"></select>
       </div>
       <p id="weekSummary" class="muted" aria-live="polite"></p>
-      <p id="exportStatus" role="status" hidden></p>
+      <p id="exportStatus" class="status bad" role="status" hidden></p>
       <div id="weeklyGrid" class="grid-wrap" role="region" aria-label="Bảng thời khóa biểu" tabindex="0"></div>
-      <h2 class="section-heading">Tải tiết dạy trong tuần của giáo viên</h2>
-      <div id="loads" class="grid-wrap"></div>
-      <h2 class="section-heading">Phân công chuyên môn của giáo viên</h2>
-      <p class="muted">Số tiết từng môn trong tuần mẫu của thời khóa biểu đang xem.</p>
-      <div id="teacherSubjectLoads" class="grid-wrap"></div>
+      <div class="section-heading">
+        <h2>Thống kê giáo viên</h2>
+        <p class="muted">Tổng hợp theo tuần mẫu của thời khóa biểu đang xem (rê chuột vào số lớp để xem danh sách lớp).</p>
+        <div id="teacherStats" class="grid-wrap"></div>
+      </div>
+      <div class="section-heading">
+        <h2>Số giáo viên đảm nhận theo lớp – môn</h2>
+        <p class="muted">Mỗi ô cho biết số giáo viên dạy môn đó cho lớp (rê chuột để xem tên). Cột <strong>Tổng GV</strong> là tổng số giáo viên khác nhau mà lớp phải làm quen trong tuần.</p>
+        <div id="classSubjectStats" class="grid-wrap"></div>
+      </div>
+      <div class="section-heading">
+        <h2>Phân bố buổi và tiết theo ngày của giáo viên</h2>
+        <p id="teacherDailyNote" class="muted"></p>
+        <div id="teacherDailyStats" class="grid-wrap"></div>
+      </div>
       <details class="section-heading timetable-lessons">
         <summary>Tất cả tiết học trong tuần</summary>
         <div id="lessons" class="grid-wrap"></div>

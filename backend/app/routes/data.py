@@ -14,20 +14,15 @@ from ..db_io import (
     OBJECTIVE_MODE_KEY, apply_table_changes, get_maximum, get_minimum, get_objective_mode,
     get_optional_limit, read_all, replace_all,
 )
-from ..excel_import import validate_tables
 from ..helpers import natural_sort_key, teacher_subject_periods
-from ..input_schema import INPUT_SHEETS, SHEETS
+from ..input_schema import SHEETS
+from ..input_validation import validate_tables
 from .data_storage import prune_removed_references
-from .excel import clear_previews
 
 router = APIRouter(prefix="/api")
-INPUT_PATH = "/timetable/input-data"
-TEACHER_BUSY_PATH = "/timetable/constraints/teacher-unavailability"
-CLASS_BUSY_PATH = "/timetable/constraints/class-unavailability"
 TEACHING_LOAD_PATH = "/timetable/constraints/teaching-load"
 OBJECTIVE_PATH = "/timetable/objective"
 ADMIN_DATA_PATH = "/timetable/admin-data"
-BUSY_SHEETS = {"GV_Ban", "Lop_Ban"}
 
 
 class TeachingLoadUpdate(BaseModel):
@@ -128,6 +123,7 @@ def data_summary() -> dict:
                 "time_slots": count(models.TimeSlot),
                 "teacher_unavailable_slots": count(models.TeacherUnavailableSlot),
                 "class_unavailable_slots": count(models.ClassUnavailableSlot),
+                "subject_unavailable_slots": count(models.SubjectUnavailableSlot),
                 "school_holidays": holiday_count,
             },
             "semester": None if semester is None else {
@@ -159,33 +155,17 @@ def list_teachers() -> list[dict]:
 
 # ---------- Sửa dữ liệu trên lưới (/admin) ----------
 
-ADMIN_SHEETS = (*INPUT_SHEETS.keys(), "GV_Ban", "Lop_Ban")
-
-
-@router.get(INPUT_PATH)
-def get_input_data() -> dict:
-    with SessionLocal() as session:
-        session.execute(text("BEGIN"))
-        tables = read_all(session)
-        has_clearable_data = any(tables.values()) or has_saved_timetable(session)
-        return {
-            "tables": {name: tables[name] for name in INPUT_SHEETS},
-            "has_clearable_data": has_clearable_data,
-            "columns": {name: list(columns) for name, columns in INPUT_SHEETS.items()},
-        }
-
-
 @router.get(ADMIN_DATA_PATH)
 def get_admin_data() -> dict:
-    """Trả toàn bộ bảng đầu vào và giờ bận trong một request cho trang /admin."""
+    """Trả toàn bộ bảng dữ liệu và giờ bận trong một request cho trang /admin."""
     with SessionLocal() as session:
         session.execute(text("BEGIN"))
         tables = read_all(session)
         has_clearable_data = any(tables.values()) or has_saved_timetable(session)
         return {
-            "tables": {name: tables[name] for name in ADMIN_SHEETS},
+            "tables": tables,
             "has_clearable_data": has_clearable_data,
-            "columns": {name: list(SHEETS[name]) for name in ADMIN_SHEETS},
+            "columns": {name: list(columns) for name, columns in SHEETS.items()},
         }
 
 
@@ -215,51 +195,23 @@ def fill_auto_ids(tables: dict) -> None:
             next_number += 1
 
 
-def read_availability(sheet: str) -> dict:
-    with SessionLocal() as session:
-        return {"tables": read_all(session, {sheet}), "columns": {sheet: list(SHEETS[sheet])}}
-
-
-@router.get(TEACHER_BUSY_PATH)
-def get_teacher_unavailability() -> dict:
-    return read_availability("GV_Ban")
-
-
-@router.put(TEACHER_BUSY_PATH)
-def put_teacher_unavailability(payload: dict) -> dict:
-    return save_grid_changes(payload, {"GV_Ban"})
-
-
-@router.get(CLASS_BUSY_PATH)
-def get_class_unavailability() -> dict:
-    return read_availability("Lop_Ban")
-
-
-@router.put(CLASS_BUSY_PATH)
-def put_class_unavailability(payload: dict) -> dict:
-    return save_grid_changes(payload, {"Lop_Ban"})
-
-
-@router.patch(INPUT_PATH)
-def save_input_changes(payload: dict) -> dict:
-    return save_grid_changes(payload, INPUT_SHEETS.keys())
-
-
 @router.patch(ADMIN_DATA_PATH)
 def save_admin_changes(payload: dict) -> dict:
-    """Luu du lieu va gio ban cung luc khi cac ban nhap phu thuoc nhau."""
-    return save_grid_changes(payload, INPUT_SHEETS.keys() | BUSY_SHEETS)
-
-
-def save_grid_changes(payload: dict, allowed_sheets) -> dict:
+    """Kiểm tra và lưu một hoặc nhiều bảng dữ liệu/giờ bận trong cùng một giao dịch."""
     changes = payload.get("tables")
-    if not isinstance(changes, dict) or not changes or set(changes) - allowed_sheets:
-        raise HTTPException(422, "Cần gửi ít nhất một bảng đầu vào hợp lệ.")
+    if not isinstance(changes, dict) or not changes or set(changes) - SHEETS.keys():
+        raise HTTPException(422, "Cần gửi ít nhất một bảng dữ liệu hợp lệ.")
     for name, rows in changes.items():
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise HTTPException(422, f"Bảng {name} phải là danh sách các dòng dữ liệu.")
     changes = {
-        name: [row for row in rows if any(str(value).strip() for value in row.values() if value is not None)]
+        name: [
+            row for row in rows
+            if any(
+                (bool(value) if isinstance(value, list) else str(value).strip())
+                for value in row.values() if value is not None
+            )
+        ]
         for name, rows in changes.items()
     }
 
@@ -277,7 +229,7 @@ def save_grid_changes(payload: dict, allowed_sheets) -> dict:
             if errors:
                 raise HTTPException(422, detail={
                     "message": "Có lỗi dữ liệu. Chưa lưu thay đổi.",
-                    "errors": errors, "warnings": validation["warnings"],
+                    "errors": errors,
                 })
             affected = changes.keys() | removed.keys()
             after = before | {name: validation["data"][name] for name in affected}
@@ -286,7 +238,6 @@ def save_grid_changes(payload: dict, allowed_sheets) -> dict:
                 "tables": read_all(session, affected),
                 "removed": removed,
                 "removed_references": removed_references,
-                "warnings": validation["warnings"],
                 "has_clearable_data": any(after.values()) or has_saved_timetable(session),
             }
     except IntegrityError as exc:
@@ -301,5 +252,4 @@ def clear_all_data() -> dict:
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None:
             session.delete(saved)
-    clear_previews()
     return {"cleared": True, "message": "Đã xóa toàn bộ dữ liệu khỏi hệ thống."}

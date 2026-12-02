@@ -88,18 +88,14 @@ function buildPairs(data, state) {
   }
   for (const [key, row] of pairs) {
     const draft = state.drafts[key];
-    const legacyRule = row.rule && { ...row.rule };
-    if (legacyRule) delete legacyRule.teacher_groups;
-    const matchesRule = draft && (draft.base === ruleVersion(row)
-      || (draft.teacherGroups === undefined && draft.base === JSON.stringify(legacyRule)));
-    const values = matchesRule ? draft : {
+    const values = draft?.base === ruleVersion(row) ? draft : {
       sizes: row.rule?.sizes.map(String) ?? [],
       teacherGroups: row.rule?.teacher_groups ?? [],
       distribution: row.rule?.distribution ?? "same_session",
     };
     Object.assign(row, values, {
       sizes: [...values.sizes],
-      teacherGroups: values.teacherGroups ?? (values.sameTeacher ? [values.sizes.map((_, index) => index)] : []),
+      teacherGroups: values.teacherGroups ?? [],
     });
   }
   return pairs;

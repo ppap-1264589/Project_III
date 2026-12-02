@@ -23,10 +23,11 @@ from .. import models
 from ..calendar_expand import expand_to_semester
 from ..database import SessionLocal
 from ..db_io import DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, get_maximum, get_minimum, get_objective_mode, get_optional_limit
-from ..helpers import session_order, teacher_subject_periods, weekday_index
+from ..helpers import natural_sort_key, session_order, teacher_subject_periods, weekday_index
 from ..solver import solve_timetable
 from ..timetable_diagnostics import missing_semester_result
 from ..timetable_export import WeeklyGrid, export_weekly_grid
+from ..timetable_stats import build_timetable_stats, build_timetable_stats_from_result
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger("uvicorn.error")
@@ -66,6 +67,7 @@ class SavedResult(BaseModel):
     classes: dict[str, str]
     slots: list[dict] = Field(min_length=1)
     objective_mode: int | None = Field(default=None, ge=0, le=1)
+    stats: dict | None = None
 
 
 @router.head("/timetable/saved")
@@ -75,6 +77,31 @@ def saved_timetable_status():
     return Response(status_code=200 if exists is not None else 204)
 
 
+@router.get("/timetable/stats")
+def get_timetable_stats() -> dict:
+    """Trả thống kê tuần mẫu của thời khóa biểu đã lưu (gọn nhẹ cho Trang chủ)."""
+    with SessionLocal() as session:
+        session.execute(text("BEGIN"))
+        saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
+        if saved is not None:
+            subject_order = [s.name for s in session.scalars(select(models.Subject))]
+            stats = build_timetable_stats_from_result(saved.result, subject_order=subject_order)
+            return {"has_saved_timetable": True, **stats}
+        teachers = sorted(session.scalars(select(models.Teacher)), key=lambda t: natural_sort_key(t.id))
+        return {
+            "has_saved_timetable": False,
+            "teachers": [
+                {
+                    "id": t.id, "name": t.display_name, "assigned_periods": 0,
+                    "gaps": None, "subject_periods": {}, "class_count": 0, "classes": [],
+                }
+                for t in teachers
+            ],
+            "class_subject_matrix": None,
+            "teacher_daily_distribution": None,
+        }
+
+
 @router.get("/timetable/saved")
 def load_saved_timetable() -> dict:
     with SessionLocal() as session:
@@ -82,11 +109,16 @@ def load_saved_timetable() -> dict:
         if saved is None:
             raise HTTPException(status_code=404, detail="Chưa có thời khóa biểu đã lưu.")
         result = saved.result
+        subject_order = [s.name for s in session.scalars(select(models.Subject))]
         subjects = teacher_subject_periods(result)
-        return {**result, "teacher_loads": [
-            {**teacher, "subject_periods": subjects[teacher["teacher_id"]]}
-            for teacher in result["teacher_loads"]
-        ]}
+        return {
+            **result,
+            "teacher_loads": [
+                {**teacher, "subject_periods": subjects[teacher["teacher_id"]]}
+                for teacher in result["teacher_loads"]
+            ],
+            "stats": build_timetable_stats_from_result(result, subject_order=subject_order),
+        }
 
 
 @router.put("/timetable/saved")
@@ -99,16 +131,21 @@ def save_timetable(payload: SavedResult) -> dict:
 
 def load_solver_input(session) -> dict:
     """Đọc database và đổi thành dữ liệu thường để đưa cho solver."""
+    teacher_subjects = list(session.scalars(select(models.TeacherSubject)))
     return {
         "demands": {(r.class_id, r.subject_id): r.periods_per_week
                     for r in session.scalars(select(models.ClassSubjectDemand))},
-        "qualified": {(r.teacher_id, r.subject_id) for r in session.scalars(select(models.TeacherSubject))},
+        "teacher_subjects": {(r.teacher_id, r.subject_id) for r in teacher_subjects},
+        "teacher_subject_classes": {(r.teacher_id, r.subject_id): set(r.class_ids)
+                                    for r in teacher_subjects if r.class_ids},
         "slots": [{"id": s.id, "weekday": s.weekday, "session": s.session, "period": s.period_number}
                   for s in session.scalars(select(models.TimeSlot)) if s.slot_type == "Tiết học"],
-        "busy": {(r.teacher_id, r.weekday, r.session, r.period_number)
-                 for r in session.scalars(select(models.TeacherUnavailableSlot))},
+        "teacher_busy": {(r.teacher_id, r.weekday, r.session, r.period_number)
+                         for r in session.scalars(select(models.TeacherUnavailableSlot))},
         "class_busy": {(r.class_id, r.weekday, r.session, r.period_number)
                        for r in session.scalars(select(models.ClassUnavailableSlot))},
+        "subject_busy": {(r.subject_id, r.weekday, r.session, r.period_number)
+                         for r in session.scalars(select(models.SubjectUnavailableSlot))},
         "teacher_names": {t.id: t.display_name for t in session.scalars(select(models.Teacher))},
         "class_names": {c.id: c.name for c in session.scalars(select(models.SchoolClass))},
         "subject_names": {s.id: s.name for s in session.scalars(select(models.Subject))},
@@ -116,10 +153,6 @@ def load_solver_input(session) -> dict:
         "max_periods": get_maximum(session),
         "min_daily_periods": get_optional_limit(session, DAILY_MINIMUM_KEY) or 0,
         "max_daily_periods": get_optional_limit(session, DAILY_MAXIMUM_KEY),
-        "lesson_options": [
-            (r.scope, r.mode, r.slot_id, r.class_id, r.subject_id, r.teacher_id)
-            for r in session.scalars(select(models.LessonOption))
-        ],
         "block_rules": {
             (r.class_id, r.subject_id): (r.sizes, r.distribution, r.same_teacher, r.assigned_teacher_groups)
             for r in session.scalars(select(models.LessonBlockRule))
@@ -155,6 +188,13 @@ def _solve_timetable_request(time_limit: int) -> dict:
             {**slot, "day": weekday_index(slot["weekday"]), "session_order": session_order(slot["session"])}
             for slot in inputs["slots"]
         ]
+        result["stats"] = build_timetable_stats(
+            schedule=schedule,
+            teacher_loads=result["teacher_loads"],
+            classes=result["classes"],
+            slots=result["slots"],
+            subject_order=list(inputs["subject_names"].values()),
+        )
     return result
 
 

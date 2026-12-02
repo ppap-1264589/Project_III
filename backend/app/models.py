@@ -29,6 +29,7 @@ class TeacherSubject(Base):
     __tablename__ = "teacher_subjects"
     teacher_id: Mapped[str] = mapped_column(ForeignKey("teachers.giao_vien_id", ondelete="CASCADE"), primary_key=True)
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.mon_id", ondelete="CASCADE"), primary_key=True)
+    class_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
 
 
 class ClassSubjectDemand(Base):
@@ -93,15 +94,13 @@ class ClassUnavailableSlot(Base):
     period_number: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
-class LessonOption(Base):
-    __tablename__ = "lesson_options"
-    # Parent input tables are rebuilt together. replace_all prunes obsolete rows.
-    scope: Mapped[str] = mapped_column(String(10), primary_key=True)
-    mode: Mapped[str] = mapped_column(String(10), primary_key=True)
-    slot_id: Mapped[str] = mapped_column(String(60), primary_key=True)
-    class_id: Mapped[str] = mapped_column(String(40), primary_key=True)
-    subject_id: Mapped[str] = mapped_column(String(40), primary_key=True)
-    teacher_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+class SubjectUnavailableSlot(Base):
+    __tablename__ = "subject_unavailable_slots"
+
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.mon_id", ondelete="CASCADE"), primary_key=True)
+    weekday: Mapped[str] = mapped_column(String(20), primary_key=True)
+    session: Mapped[str] = mapped_column(String(20), primary_key=True)
+    period_number: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
 class TeacherUnavailableSlot(Base):

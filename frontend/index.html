@@ -10,38 +10,41 @@
 </head>
 <body>
   <header>
-    <h1>Phần mềm quản lý thời khóa biểu THCS</h1>
-    <nav class="main-nav" aria-label="Điều hướng chính">
-      <a href="/" aria-current="page">Trang chủ</a>
-      <a href="/admin">Quản trị dữ liệu</a>
-      <a href="/timetable">Xếp lịch</a>
-    </nav>
+    <div class="header-inner">
+      <div class="header-brand">
+        <h1>Quản lý thời khóa biểu THCS</h1>
+        <p class="header-subtitle">Tổng quan dữ liệu và phân công giảng dạy</p>
+      </div>
+      <nav class="main-nav" aria-label="Điều hướng chính">
+        <a href="/" aria-current="page">Trang chủ</a>
+        <a href="/admin">Quản trị dữ liệu</a>
+        <a href="/timetable">Xếp lịch</a>
+      </nav>
+    </div>
   </header>
-  <main><div class="grid">
+  <main>
     <section>
-      <h2>Nhập dữ liệu Excel</h2>
-      <p class="muted">Bước 1: Chọn file Excel và bấm “Kiểm tra file”.</p>
-      <p class="muted">Bước 2: Nếu không có lỗi, bấm “Xác nhận lưu dữ liệu”.</p>
-      <p class="muted">Lưu ý: Dữ liệu hiện có sẽ bị thay bằng nội dung file này.</p>
-      <input id="file" type="file" accept=".xlsx">
-      <div class="row"><button id="check">Kiểm tra file</button><button id="save" class="secondary" disabled>Xác nhận lưu dữ liệu</button></div>
-      <div id="result" class="status">Chưa có file được kiểm tra.</div><div id="issues"></div>
-    </section>
-    <section>
-      <h2>Dữ liệu đã lưu</h2>
-      <p id="semesterSummary" class="muted"></p>
+      <div class="section-head">
+        <h2>Dữ liệu đã lưu</h2>
+        <p id="semesterSummary" class="muted"></p>
+      </div>
       <div id="counts" class="counts"></div>
     </section>
     <section>
-      <h2>Tải tiết dạy trong tuần của giáo viên</h2>
-      <p id="teacherLoadSource" class="muted"></p>
-      <div id="teachers"></div>
+      <h2>Thống kê giáo viên</h2>
+      <p id="teacherStatsSource" class="muted"></p>
+      <div id="teacherStats" class="grid-wrap"></div>
     </section>
-    <section>
-      <h2>Phân công chuyên môn của giáo viên</h2>
-      <p id="teacherSubjectSource" class="muted"></p>
-      <div id="teacherSubjectLoads"></div>
+    <section id="classSubjectSection" hidden>
+      <h2>Số giáo viên đảm nhận theo lớp – môn</h2>
+      <p class="muted">Mỗi ô cho biết số giáo viên dạy môn đó cho lớp (rê chuột để xem tên). Cột <strong>Tổng GV</strong> là tổng số giáo viên khác nhau mà lớp phải làm quen trong tuần.</p>
+      <div id="classSubjectStats" class="grid-wrap"></div>
     </section>
-  </div></main>
+    <section id="teacherDailySection" hidden>
+      <h2>Phân bố buổi và tiết theo ngày của giáo viên</h2>
+      <p id="teacherDailyNote" class="muted"></p>
+      <div id="teacherDailyStats" class="grid-wrap"></div>
+    </section>
+  </main>
 </body>
 </html>

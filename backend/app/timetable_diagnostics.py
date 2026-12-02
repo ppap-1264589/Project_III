@@ -120,7 +120,7 @@ def _check_teacher_minimum(data, min_periods, names):
         return issues
     for teacher_id in data.all_teachers:
         name = names.teacher(teacher_id)
-        free_slots = data.free_slots_of_teacher.get(teacher_id)
+        free_slots = data.teacher_free_slots.get(teacher_id)
         if free_slots is None:
             issues.append(Diagnostic(
                 "TEACHER_WITHOUT_SUBJECT",
@@ -138,31 +138,56 @@ def _check_teacher_minimum(data, min_periods, names):
 
 
 def _check_subjects_have_teachers(data, names):
-    return [
+    missing_subjects = {
+        subject_id
+        for subject_id in {subject_id for _, subject_id in data.demands}
+        if not data.subject_teachers.get(subject_id)
+    }
+    issues = [
         Diagnostic(
             "SUBJECT_WITHOUT_TEACHER",
             f"Môn {names.subject(subject_id)} chưa có giáo viên nào phụ trách.",
-            "Hãy bổ sung người đủ chuyên môn vào bảng Giáo viên có thể dạy.",
+            "Hãy bổ sung người đủ chuyên môn vào bảng Môn giáo viên có thể dạy.",
         )
-        for subject_id in sorted({subject_id for _, subject_id in data.demands})
-        if not data.teachers_of_subject.get(subject_id)
+        for subject_id in sorted(missing_subjects)
     ]
+    for class_id, subject_id in sorted(data.demands):
+        if subject_id in missing_subjects:
+            continue
+        if not data.eligible_teachers(class_id, subject_id):
+            issues.append(Diagnostic(
+                "CLASS_SUBJECT_WITHOUT_TEACHER",
+                f"Lớp {names.class_(class_id)}, môn {names.subject(subject_id)} chưa có giáo viên nào phụ trách lớp này.",
+                "Hãy chọn thêm lớp cho giáo viên trong bảng Môn giáo viên có thể dạy.",
+            ))
+    return issues
 
 
 def _check_class_capacity(data, names):
-    """Lớp cần nhiều tiết hơn số khung lớp có thể học."""
+    """Lớp hoặc cặp lớp–môn cần nhiều tiết hơn số khung có thể học."""
     issues = []
     class_load = Counter()
     for (class_id, _), periods in data.demands.items():
         class_load[class_id] += periods
     for class_id, load in class_load.items():
-        available = len(data.slots) - len(data.blocked_slots_of_class[class_id])
+        available = len(data.slots) - len(data.class_blocked_slots[class_id])
         if load > available:
             issues.append(Diagnostic(
                 "CLASS_INSUFFICIENT_SLOTS",
                 f"Lớp {names.class_(class_id)} cần {load} tiết/tuần "
                 f"nhưng chỉ còn {available} khung có thể học.",
                 f"Hãy mở thêm ít nhất {load - available} khung giờ cho lớp hoặc kiểm tra lại nhu cầu.",
+            ))
+    for (class_id, subject_id), periods in sorted(data.demands.items()):
+        if not data.subject_blocked_slots.get(subject_id):
+            continue
+        available = len(data.slots) - len(data.pair_blocked_slots(class_id, subject_id))
+        if periods > available:
+            issues.append(Diagnostic(
+                "CLASS_SUBJECT_INSUFFICIENT_SLOTS",
+                f"Lớp {names.class_(class_id)}, môn {names.subject(subject_id)} cần {periods} tiết/tuần "
+                f"nhưng sau khi gộp giờ bận của lớp và môn chỉ còn {available} khung mở.",
+                "Hãy bỏ bớt giờ chặn ở bảng Giờ lớp không thể học hoặc Giờ môn không thể tổ chức.",
             ))
     return issues
 
@@ -208,13 +233,13 @@ def check_input(data, block_rules, limits, names):
         return _failure("error", "Hãy bổ sung hoặc điều chỉnh dữ liệu trước khi xếp lịch.", issues + capacity_issues)
     for (class_id, subject_id), rule in block_rules.items():
         required = len(rule.groups)
-        qualified = len(data.teachers_of_subject.get(subject_id, ()))
-        if required > 1 and qualified < required:
+        eligible_count = len(data.eligible_teachers(class_id, subject_id))
+        if required > 1 and eligible_count < required:
             capacity_issues.append(Diagnostic(
                 "LESSON_BLOCK_TEACHER_GROUPS",
                 f"Lớp {names.class_(class_id)} · {names.subject(subject_id)} có {required} nhóm "
-                f"cần giáo viên khác nhau, nhưng chỉ có {qualified} giáo viên có thể dạy.",
-                "Giảm số nhóm giáo viên hoặc bổ sung giáo viên có thể dạy môn này.",
+                f"cần giáo viên khác nhau, nhưng chỉ có {eligible_count} giáo viên có thể dạy.",
+                "Giảm số nhóm giáo viên hoặc bổ sung giáo viên phụ trách lớp và môn này.",
             ))
     if capacity_issues:
         return _failure("infeasible", "Dữ liệu hiện tại không đủ để đáp ứng các yêu cầu xếp lịch.", capacity_issues)
@@ -226,11 +251,10 @@ def check_input(data, block_rules, limits, names):
 # ---------------------------------------------------------------------------
 
 def _teacher_options(data, class_id, subject_id, names):
-    """'Tên GV (n khung cùng rảnh · ...)' cho từng giáo viên dạy được môn."""
-    blocked = data.blocked_slots_of_class[class_id]
+    """'Tên GV (n khung cùng rảnh · ...)' cho từng giáo viên dạy được lớp và môn."""
     options = []
-    for teacher_id in data.teachers_of_subject[subject_id]:
-        common = [slot for slot in data.free_slots_of_teacher[teacher_id] if slot["id"] not in blocked]
+    for teacher_id in data.eligible_teachers(class_id, subject_id):
+        common = data.common_free_slots(class_id, subject_id, teacher_id)
         availability = f"{len(common)} khung cùng rảnh"
         if 0 < len(common) <= 3:
             availability += " · " + ", ".join(
@@ -321,8 +345,7 @@ def missing_semester_result():
     return _failure("error", "Chưa thể xếp thời khóa biểu.", [Diagnostic(
         "MISSING_SEMESTER",
         "Chưa có cấu hình học kỳ đã lưu.",
-        "Vào Quản trị dữ liệu → Cấu hình học kỳ, điền thông tin và bấm “Kiểm tra và lưu”. "
-        "Bạn cũng có thể nhập bảng HocKy từ Excel ở trang chủ.",
+        "Vào Quản trị dữ liệu → Cấu hình học kỳ, điền thông tin và bấm “Kiểm tra và lưu”.",
     )])
 
 

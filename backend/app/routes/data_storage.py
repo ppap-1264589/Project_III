@@ -12,9 +12,9 @@ def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
 
     dependencies = [
         ("Lop", ("lop_id",), ("NhuCau", "Lop_Ban")),
-        ("Mon", ("mon_id",), ("GV_Mon", "NhuCau")),
+        ("Mon", ("mon_id",), ("GV_Mon", "NhuCau", "Mon_Ban")),
         ("GiaoVien", ("giao_vien_id",), ("GV_Mon", "GV_Ban")),
-        ("KhungGio", ("thu", "buoi", "tiet_so"), ("GV_Ban", "Lop_Ban")),
+        ("KhungGio", ("thu", "buoi", "tiet_so"), ("GV_Ban", "Lop_Ban", "Mon_Ban")),
     ]
     counts = {}
     filters = {}
@@ -33,4 +33,22 @@ def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
             count = len(rows) - len(tables[sheet])
             if count:
                 counts[sheet] = counts.get(sheet, 0) + count
+        if source == "Lop":
+            removed_ids = {item[0] for item in removed}
+            filters.setdefault("GV_Mon", []).append({
+                "columns": ("lop_ids",), "keys": sorted(removed_ids), "list_column": True,
+            })
+            updated = 0
+            new_rows = []
+            for row in tables["GV_Mon"]:
+                raw = row.get("lop_ids")
+                if isinstance(raw, list):
+                    cleaned = [cid for cid in raw if cell_text(cid) not in removed_ids]
+                    if len(cleaned) != len(raw):
+                        updated += len(raw) - len(cleaned)
+                        row = {**row, "lop_ids": cleaned}
+                new_rows.append(row)
+            tables["GV_Mon"] = new_rows
+            if updated:
+                counts["GV_Mon"] = counts.get("GV_Mon", 0) + updated
     return counts, filters
