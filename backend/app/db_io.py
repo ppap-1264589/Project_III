@@ -1,7 +1,7 @@
 """Đọc / ghi toàn bộ các bảng dữ liệu đầu vào với database."""
 import datetime as dt
 
-from sqlalchemy import delete, inspect, select
+from sqlalchemy import JSON, delete, inspect, select
 from sqlalchemy.orm import Session
 
 from . import models
@@ -12,13 +12,13 @@ MAXIMUM_KEY = "maximum_periods_per_teacher"
 DAILY_MINIMUM_KEY = "minimum_periods_per_teacher_per_day"
 DAILY_MAXIMUM_KEY = "maximum_periods_per_teacher_per_day"
 
-# Tên sheet Excel -> (model, {tên cột Excel: tên thuộc tính của model})
+# Tên bảng nghiệp vụ -> (model, {tên trường API: tên thuộc tính của model})
 # THỨ TỰ QUAN TRỌNG: bảng cha (Lop, Mon, GiaoVien) phải đứng trước bảng con.
 TABLES = {
     "Lop": (models.SchoolClass, {"lop_id": "id", "ten_lop": "name", "khoi": "grade"}),
     "Mon": (models.Subject, {"mon_id": "id", "ten_mon": "name"}),
     "GiaoVien": (models.Teacher, {"giao_vien_id": "id", "ten_hien_thi": "display_name"}),
-    "GV_Mon": (models.TeacherSubject, {"giao_vien_id": "teacher_id", "mon_id": "subject_id"}),
+    "GV_Mon": (models.TeacherSubject, {"giao_vien_id": "teacher_id", "mon_id": "subject_id", "lop_ids": "class_ids"}),
     "NhuCau": (models.ClassSubjectDemand, {
         "lop_id": "class_id", "mon_id": "subject_id", "so_tiet_tuan": "periods_per_week"}),
     "KhungGio": (models.TimeSlot, {
@@ -37,8 +37,13 @@ TABLES = {
 
 
 def _to_python(model, attr, value):
-    """Ép giá trị từ Excel/JSON về đúng kiểu của cột (int, date, str)."""
-    kind = getattr(model, attr).type.python_type
+    """Ép giá trị từ JSON về đúng kiểu của cột (int, date, list, str)."""
+    col_type = getattr(model, attr).type
+    if isinstance(col_type, JSON):
+        if not value:
+            return []
+        return sorted({str(item).strip() for item in value if str(item).strip()})
+    kind = col_type.python_type
     if kind is int:
         return int(value)
     if kind is dt.date:
@@ -104,24 +109,13 @@ def apply_table_changes(session: Session, before: dict, after: dict) -> set[str]
                 setattr(row, attr, value)
         session.add_all(model(**values) for values in added)
         session.flush()
-    if changes.keys() & {"Lop", "Mon", "GiaoVien", "GV_Mon", "NhuCau", "KhungGio"}:
+    if changes.keys() & {"Lop", "Mon"}:
         prune_lesson_rules(session)
     return set(changes)
 
 
 def prune_lesson_rules(session: Session) -> None:
     rules = models.LessonBlockRule
-    options = models.LessonOption
-    demand = models.ClassSubjectDemand
-    qualified = models.TeacherSubject
-    session.execute(delete(options).where(
-        ~select(demand).where(demand.class_id == options.class_id,
-                              demand.subject_id == options.subject_id,
-                              demand.periods_per_week > 0).exists()
-        | ~select(qualified).where(qualified.teacher_id == options.teacher_id,
-                                   qualified.subject_id == options.subject_id).exists()
-        | ~options.slot_id.in_(select(models.TimeSlot.id).where(models.TimeSlot.slot_type == "Tiết học"))
-    ))
     session.execute(delete(rules).where(
         ~rules.class_id.in_(select(models.SchoolClass.id))
         | ~rules.subject_id.in_(select(models.Subject.id))
@@ -129,7 +123,7 @@ def prune_lesson_rules(session: Session) -> None:
 
 
 def read_all(session: Session, sheets: set[str] | None = None) -> dict[str, list[dict]]:
-    """Đọc các bảng thành {tên sheet: [dòng]} với tên cột như trong Excel."""
+    """Đọc các bảng thành {tên bảng: [dòng]}."""
     result = {}
     for sheet, (model, columns) in TABLES.items():
         if sheets is not None and sheet not in sheets:

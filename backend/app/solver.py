@@ -46,7 +46,7 @@ Ràng buộc bổ sung (tùy cấu hình)
 --------------------------------
   - Cụm tiết liền nhau (LessonBlockRule): thay biến teach bằng biến "đặt cụm" place,
     xem _ModelBuilder._add_lesson_blocks.
-  - Ô ghim (FixedLesson): khung k của lớp c phải có đúng một tiết khớp môn/giáo viên đã ghim.
+  - Danh sách lớp giáo viên có thể phụ trách theo từng môn (qualified_classes).
   - Số tiết tối đa mỗi tuần, số tiết tối thiểu/tối đa mỗi ngày của giáo viên.
 
 Chế độ chẩn đoán
@@ -79,6 +79,7 @@ class PreparedData:
     demands: dict               # {(class_id, subject_id): số tiết/tuần}, chỉ giữ số tiết > 0
     slots: list                 # [{"id", "weekday", "session", "period"}]
     teachers_of_subject: dict   # {subject_id: [teacher_id, ...]}
+    teachers_of_pair: dict      # {(class_id, subject_id): [teacher_id, ...]}
     free_slots_of_teacher: dict  # {teacher_id: [slot, ...]}, khung giáo viên không bận
     blocked_slots_of_class: dict  # {class_id: {slot_id, ...}}, khung lớp không học được
     all_teachers: list          # mọi giáo viên, kể cả người chưa khai báo môn
@@ -106,10 +107,25 @@ def _time_key(teacher_or_class_id, slot):
 # Bước 1: chuẩn bị dữ liệu
 # ---------------------------------------------------------------------------
 
-def _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names):
+def _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names, qualified_classes=None):
     teachers_of_subject = defaultdict(list)
     for teacher_id, subject_id in sorted(qualified):
         teachers_of_subject[subject_id].append(teacher_id)
+
+    allowed_classes = {
+        key: set(classes)
+        for key, classes in (qualified_classes or {}).items()
+        if classes
+    }
+    teachers_of_pair = {
+        (class_id, subject_id): [
+            teacher_id
+            for teacher_id in teachers_of_subject[subject_id]
+            if (teacher_id, subject_id) not in allowed_classes
+            or class_id in allowed_classes[teacher_id, subject_id]
+        ]
+        for class_id, subject_id in demands
+    }
 
     qualified_teachers = {teacher_id for teacher_id, _ in qualified}
     free_slots_of_teacher = {
@@ -128,6 +144,7 @@ def _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names):
         demands=demands,
         slots=slots,
         teachers_of_subject=teachers_of_subject,
+        teachers_of_pair=teachers_of_pair,
         free_slots_of_teacher=free_slots_of_teacher,
         blocked_slots_of_class=blocked_slots_of_class,
         all_teachers=sorted(teacher_names.keys() | qualified_teachers, key=natural_sort_key),
@@ -179,21 +196,12 @@ class _ModelBuilder:
     ("weekly_min", giáo viên), ("daily", giáo viên, tên thứ).
     """
 
-    def __init__(self, data, limits, block_rules, assumptions=None, lesson_options=()):
+    def __init__(self, data, limits, block_rules, assumptions=None):
         self.model = cp_model.CpModel()
         self.data = data
         self.limits = limits
         self.block_rules = block_rules
         self.assumptions = assumptions
-        self.allowed = defaultdict(set)
-        self.forbidden = set()
-        for scope, mode, slot_id, class_id, subject_id, teacher_id in lesson_options:
-            lesson = (class_id, subject_id, teacher_id)
-            if mode == "allow":
-                entity_id = lesson[("class", "subject", "teacher").index(scope)]
-                self.allowed[scope, slot_id, entity_id].add(lesson)
-            else:
-                self.forbidden.add((slot_id, lesson))
         self.sessions = _slots_by_session(data.slots)
 
         self.lessons = []
@@ -236,32 +244,20 @@ class _ModelBuilder:
 
     # ---- (1), (2): xếp từng tiết lẻ ----
 
-    def _permits_lesson(self, class_id, subject_id, teacher_id, slot_id):
-        if not self.allowed and not self.forbidden:
-            return True
-        lesson = (class_id, subject_id, teacher_id)
-        if (slot_id, lesson) in self.forbidden:
-            return False
-        for scope, entity_id in zip(("class", "subject", "teacher"), lesson):
-            allowed = self.allowed.get((scope, slot_id, entity_id))
-            if allowed is not None and lesson not in allowed:
-                return False
-        return True
-
     def _add_single_lessons(self, pair, periods):
         class_id, subject_id = pair
         model = self.model
         blocked = self.data.blocked_slots_of_class[class_id]
         assign_vars = []
 
-        for teacher_id in self.data.teachers_of_subject[subject_id]:
+        for teacher_id in self.data.teachers_of_pair[pair]:
             assign = model.NewBoolVar(f"assign_{class_id}_{subject_id}_{teacher_id}")
             assign_vars.append(assign)
             self.periods_of_teacher[teacher_id].append(periods * assign)
 
             teach_vars = []
             for slot in self.data.free_slots_of_teacher[teacher_id]:
-                if slot["id"] in blocked or not self._permits_lesson(class_id, subject_id, teacher_id, slot["id"]):
+                if slot["id"] in blocked:
                     continue
                 teach = model.NewBoolVar(f"teach_{class_id}_{subject_id}_{teacher_id}_{slot['id']}")
                 teach_vars.append(teach)
@@ -293,7 +289,7 @@ class _ModelBuilder:
         placements_by_group = defaultdict(list)   # buổi hoặc ngày -> các biến place
         starts_at = defaultdict(list)              # khung -> các cụm bắt đầu ở khung đó
         covers_slot = defaultdict(list)            # khung -> các cụm phủ khung đó
-        teachers = self.data.teachers_of_subject[subject_id]
+        teachers = self.data.teachers_of_pair[pair]
         blocked = self.data.blocked_slots_of_class[class_id]
 
         chosen_teacher = {
@@ -313,8 +309,6 @@ class _ModelBuilder:
                 time_group = session_key[0] if rule.distribution == "different_days" else session_key
                 for size, teacher_group in required_counts:
                     for window in _consecutive_windows(session, size, available):
-                        if not all(self._permits_lesson(class_id, subject_id, teacher_id, s["id"]) for s in window):
-                            continue
                         first = window[0]
                         placed = model.NewBoolVar(f"block_{class_id}_{subject_id}_{teacher_id}_{first['id']}_{size}_{teacher_group}")
                         placements_by_kind[size, teacher_group].append(placed)
@@ -332,12 +326,12 @@ class _ModelBuilder:
         if rule.distribution != "same_session":
             for placements in placements_by_group.values():
                 model.AddAtMostOne(placements)
-
-        # Một cụm phủ khung trước và một cụm bắt đầu ở khung ngay sau thì hai cụm chạm nhau.
-        for session in self.sessions:
-            for previous, current in zip(session, session[1:]):
-                if current["period"] == previous["period"] + 1:
-                    model.AddAtMostOne(covers_slot[previous["id"]] + starts_at[current["id"]])
+        else:
+            # Một cụm phủ khung trước và một cụm bắt đầu ở khung ngay sau thì hai cụm chạm nhau.
+            for session in self.sessions:
+                for previous, current in zip(session, session[1:]):
+                    if current["period"] == previous["period"] + 1:
+                        model.AddAtMostOne(covers_slot[previous["id"]] + starts_at[current["id"]])
 
     # ---- (3), (4) ----
 
@@ -390,14 +384,25 @@ class _ModelBuilder:
         """Thêm biến gap, ràng buộc (6) và hàm mục tiêu Minimize Σ gap."""
         model = self.model
         gap_vars = {}
+        busy_vars = {}
         for teacher_id in sorted(self.data.free_slots_of_teacher):
             free_ids = {slot["id"] for slot in self.data.free_slots_of_teacher[teacher_id]}
 
             for session in self.sessions:
-                # busy[i] = Σ teach của giáo viên ở khung thứ i trong buổi (0 nếu không thể dạy ở đó)
+                # busy[i] = 1 nếu giáo viên dạy ở khung thứ i trong buổi (0 nếu không thể dạy ở đó)
                 teach_lists = [self.lessons_of_teacher_slot.get((teacher_id, slot["id"]), [])
                                for slot in session]
-                busy = [sum(teach_vars) for teach_vars in teach_lists]
+                busy = []
+                for slot, teach_vars in zip(session, teach_lists):
+                    if not teach_vars:
+                        busy.append(0)
+                    elif len(teach_vars) == 1:
+                        busy.append(teach_vars[0])
+                    else:
+                        var = model.NewBoolVar(f"busy_{teacher_id}_{slot['id']}")
+                        model.Add(var == sum(teach_vars))
+                        busy.append(var)
+                        busy_vars[teacher_id, slot["id"]] = var
 
                 for k, slot in enumerate(session):
                     if slot["id"] not in free_ids:
@@ -413,14 +418,14 @@ class _ModelBuilder:
                     gap_vars[teacher_id, slot["id"]] = gap
 
         model.Minimize(sum(gap_vars.values()))
-        return gap_vars
+        return gap_vars, busy_vars
 
 
-def _find_conflict(data, limits, block_rules, time_limit, lesson_options=()):
+def _find_conflict(data, limits, block_rules, time_limit):
     """Tìm một nhóm yêu cầu đủ gây vô nghiệm với giờ rảnh và chuyên môn hiện tại."""
     deadline = monotonic() + min(5.0, time_limit)
     assumptions = {}
-    model, _ = _ModelBuilder(data, limits, block_rules, assumptions, lesson_options).build()
+    model, _ = _ModelBuilder(data, limits, block_rules, assumptions).build()
     remaining = deadline - monotonic()
     if remaining <= 0:
         return []
@@ -497,15 +502,18 @@ def _count_teacher_loads(schedule, data, names, gaps):
     ]
 
 
-def _improve_schedule(builder, solver, gaps, gap_count, deadline, workers):
+def _improve_schedule(builder, solver, schedule, gaps, gap_count, deadline, workers):
     """Tối ưu giảm tiết trống từ lịch hợp lệ đã tìm được, trong phần thời gian còn lại."""
     model = builder.model
     original_variables = len(model.Proto().variables)
-    gap_vars = builder.minimize_teacher_gaps()
+    gap_vars, busy_vars = builder.minimize_teacher_gaps()
+    known_taught = {(row["teacher_id"], row["slot_id"]) for row in schedule}
     known_gaps = {(teacher_id, slot["id"]) for teacher_id, slots in gaps.items() for slot in slots}
     for index in range(original_variables):
         var = model.GetBoolVarFromProtoIndex(index)
         model.AddHint(var, solver.Value(var))
+    for key, var in busy_vars.items():
+        model.AddHint(var, int(key in known_taught))
     for key, var in gap_vars.items():
         model.AddHint(var, int(key in known_gaps))
     model.Add(sum(gap_vars.values()) <= gap_count)
@@ -542,14 +550,14 @@ def solve_timetable(
     block_rules=None,  # {(class_id, subject_id): (sizes, distribution, same_teacher)}
     min_daily_periods=0,
     max_daily_periods=None,
-    lesson_options=(),
+    qualified_classes=None,  # {(teacher_id, subject_id): {class_id, ...}}, rỗng = mọi lớp
     objective_mode=1,  # 0: tìm lịch hợp lệ, 1: giảm tiết trống
 ):
     objective_mode = 1 if objective_mode else 0
     deadline = monotonic() + time_limit
     block_rules = {pair: BlockRule(*rule) for pair, rule in (block_rules or {}).items()}
     demands = {key: periods for key, periods in demands.items() if periods > 0}
-    data = _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names)
+    data = _prepare_data(demands, qualified, slots, busy, class_busy, teacher_names, qualified_classes)
     names = Names(teacher_names, class_names, subject_names)
     limits = Limits(min_periods, max_periods, min_daily_periods, max_daily_periods)
 
@@ -557,7 +565,7 @@ def solve_timetable(
     if failure:
         return failure
 
-    builder = _ModelBuilder(data, limits, block_rules, lesson_options=lesson_options)
+    builder = _ModelBuilder(data, limits, block_rules)
     model, lessons = builder.build()
     remaining = deadline - monotonic()
     if remaining <= 0:
@@ -576,7 +584,7 @@ def solve_timetable(
 
     if status == cp_model.INFEASIBLE:
         remaining = deadline - monotonic()
-        conflict = (_find_conflict(data, limits, block_rules, remaining, lesson_options)
+        conflict = (_find_conflict(data, limits, block_rules, remaining)
                     if remaining > 0 else [])
         return diagnostics.infeasible_result(conflict, data, block_rules, limits, names)
     if status == cp_model.MODEL_INVALID:
@@ -590,7 +598,7 @@ def solve_timetable(
     lower_bound = 0
     if objective_mode and gap_count and monotonic() < deadline:
         optimizer, lower_bound = _improve_schedule(
-            builder, solver, gaps, gap_count, deadline, workers
+            builder, solver, schedule, gaps, gap_count, deadline, workers
         )
         if optimizer is not None:
             schedule = _read_schedule(optimizer, lessons, names)

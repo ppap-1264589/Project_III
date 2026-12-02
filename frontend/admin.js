@@ -10,10 +10,6 @@ import {
   discardBlockDrafts, hasBlockChanges, invalidateBlockCache, reconcileBlockDrafts,
   renderLessonBlocks, saveBlockDrafts, validateBlockDrafts,
 } from "./admin/lesson-blocks.js";
-import {
-  dirtyOptionScopes, discardOptionDrafts, invalidateOptionCache, lessonOptionTables,
-  renderLessonOptions, saveOptionDrafts, validateOptionDrafts,
-} from "./admin/lesson-options.js";
 
 const gridWrap = byId("gridWrap");
 const tableSelect = byId("tableSelect");
@@ -35,22 +31,15 @@ const objectiveStatus = byId("objectiveStatus");
 let objectivesLoaded = false;
 let savedObjectiveMode;
 let savedTeachingLimits = {};
-const inputDataUrl = "/api/timetable/input-data";
 const adminDataUrl = "/api/timetable/admin-data";
 const teachingLoadUrl = "/api/timetable/constraints/teaching-load";
-const availabilityUrls = {
-  GV_Ban: "/api/timetable/constraints/teacher-unavailability",
-  Lop_Ban: "/api/timetable/constraints/class-unavailability",
-};
 const blockOption = "lesson_blocks";
 const settingLabels = {
-  ...Object.fromEntries(Object.entries(lessonOptionTables).map(([key, [, , title]]) => [key, title])),
   [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
   [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
   [blockOption]: "Cụm tiết liền nhau theo lớp / môn",
 };
-const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption,
-  ...Object.keys(lessonOptionTables)];
+const constraintTables = ["GV_Ban", "Lop_Ban", minimumOption, dailyOption, blockOption];
 const lastTableBySection = { data: null, constraints: null };
 
 let dataSet = {};
@@ -112,12 +101,10 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     dataSet = data.tables;
     savedTables = structuredClone(dataSet);
     invalidateBlockCache();
-    invalidateOptionCache();
     updateDestructiveActions(data.has_clearable_data);
     tableColumns = data.columns;
     if (discardDrafts) {
       discardBlockDrafts();
-      discardOptionDrafts();
       loadSettingsRequested = false;
       loadSettingsLoaded = false;
       savedTeachingLimits = {};
@@ -267,7 +254,6 @@ function countDirtyItems() {
     + Number(dirtyTeachingLoad("tuần"))
     + Number(dirtyTeachingLoad("ngày"))
     + Number(hasBlockChanges())
-    + dirtyOptionScopes().length
     + Number(dirtyObjective());
 }
 
@@ -283,7 +269,7 @@ loadSettings.addEventListener("change", updateSaveAllBadge);
 
 function updateClearTable() {
   const hasData = dataSet[activeTable]?.some((row) =>
-    Object.values(row).some((value) => String(value ?? "").trim() !== ""))
+    Object.values(row).some((value) => (Array.isArray(value) ? value.length > 0 : String(value ?? "").trim() !== "")))
     || [...gridWrap.querySelectorAll("[data-semester-date]")].some((input) => input.value.trim());
   if (!hasData) clearTable.blur();
   clearTable.hidden = !hasData;
@@ -296,8 +282,7 @@ function renderGrid() {
   lastTableBySection[sectionForTable(activeTable)] = activeTable;
   gridWrap.onclick = gridWrap.onchange = gridWrap.oninput = gridWrap.onkeydown = gridWrap.onpointerdown = null;
   const isLoadSetting = activeTable === minimumOption || activeTable === dailyOption;
-  const isLessonOption = Object.hasOwn(lessonOptionTables, activeTable);
-  const isCustomSetting = activeTable === blockOption || isLessonOption;
+  const isCustomSetting = activeTable === blockOption;
   loadSettings.hidden = !isLoadSetting;
   clearConstraint.blur();
   clearConstraint.hidden = true;
@@ -322,9 +307,7 @@ function renderGrid() {
     return;
   }
   byId("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban"].includes(activeTable);
-  if (isLessonOption) {
-    renderLessonOptions(gridWrap, activeTable, saveButton, clearConstraint, dataSet, showSaveSuccess, updateSaveAllBadge);
-  } else if (activeTable === blockOption) {
+  if (activeTable === blockOption) {
     renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess, updateSaveAllBadge);
   } else if (activeTable === "GV_Mon") {
     renderTeacherSubjects(gridWrap, dataSet, updateClearTable);
@@ -503,9 +486,15 @@ function withGeneratedIds(rows, column, prefix) {
   });
 }
 
+function normalizeSnapshotCell(value) {
+  if (Array.isArray(value)) return [...value].map((item) => String(item ?? "").trim()).filter(Boolean).sort();
+  return String(value ?? "").trim();
+}
+
 function tableSnapshot(name, rows) {
-  return rows.map((row) => tableColumns[name].map((column) => String(row[column] ?? "").trim()))
-    .filter((row) => row.some(Boolean)).map((row) => JSON.stringify(row)).sort().join("\n");
+  return rows.map((row) => tableColumns[name].map((column) => normalizeSnapshotCell(row[column])))
+    .filter((row) => row.some((cell) => (Array.isArray(cell) ? cell.length > 0 : Boolean(cell))))
+    .map((row) => JSON.stringify(row)).sort().join("\n");
 }
 
 function dirtyTable(name) {
@@ -540,10 +529,8 @@ async function saveGridBatch(names, issues, report) {
   const tables = Object.fromEntries(names.map((name) => [name, dataSet[name]]));
   if (tables.HocKy) tables.HocKy = withGeneratedIds(tables.HocKy, "hoc_ky_id", "HK");
   if (tables.NgayNghi) tables.NgayNghi = withGeneratedIds(tables.NgayNghi, "ngay_nghi_id", "NN");
-  const availabilityUrl = names.length === 1 ? availabilityUrls[names[0]] : null;
-  const mixedScopes = names.length > 1 && names.some((name) => Object.hasOwn(availabilityUrls, name));
-  const response = await fetch(availabilityUrl || (mixedScopes ? adminDataUrl : inputDataUrl), {
-    method: availabilityUrl ? "PUT" : "PATCH",
+  const response = await fetch(adminDataUrl, {
+    method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ tables }),
   });
@@ -552,11 +539,11 @@ async function saveGridBatch(names, issues, report) {
     const detail = result.detail || {};
     if (detail.errors) {
       report(detail.message || "Có lỗi dữ liệu. Chưa lưu thay đổi.", "bad");
-      issues.innerHTML = detail.errors.concat(detail.warnings || []).map((issue) => {
+      issues.innerHTML = detail.errors.map((issue) => {
         const where = (labels[issue.sheet] || issue.sheet || "Dữ liệu") +
-          (issue.row > 4 ? " · Dòng " + (issue.row - 4) : "") +
+          (issue.row ? " · Dòng " + issue.row : "") +
           (issue.column ? " · Cột " + (columns[issue.column] || issue.column) : "");
-        return '<article class="issue ' + (issue.severity === "error" ? "error" : "") + '">' +
+        return '<article class="issue error">' +
           '<div class="issue-title">' + escapeHtml(issueTitles[issue.code] || "Cần kiểm tra dữ liệu") + "</div>" +
           '<p class="issue-detail">' + escapeHtml(issue.message +
             (issue.code === "INVALID_HOLIDAY_DATE" ? " Bấm “Mở lịch” hoặc nhập ngày theo dd/mm/yy, ví dụ 08/09/26." : "")) + "</p>" +
@@ -569,7 +556,6 @@ async function saveGridBatch(names, issues, report) {
   const changedTables = Object.keys(result.tables).filter((name) =>
     Object.hasOwn(tableColumns, name) && tableSnapshot(name, result.tables[name]) !== tableSnapshot(name, savedTables[name]));
   const blockDataChanged = changedTables.some((name) => ["Lop", "Mon", "NhuCau"].includes(name));
-  const optionDataChanged = changedTables.some((name) => name !== "HocKy" && name !== "NgayNghi");
   for (const [name, rows] of Object.entries(result.tables)) {
     if (!Object.hasOwn(tableColumns, name)) continue;
     if (names.includes(name) || !dirtyTable(name)) dataSet[name] = rows;
@@ -577,26 +563,32 @@ async function saveGridBatch(names, issues, report) {
   }
   for (const [name, filters] of Object.entries(result.removed_references)) {
     if (names.includes(name) || !dirtyTable(name)) continue;
-    for (const { columns: keys, keys: removedKeys } of filters) {
-      const removed = new Set(removedKeys.map((key) => JSON.stringify(key)));
-      dataSet[name] = dataSet[name].filter((row) =>
-        !removed.has(JSON.stringify(keys.map((key) => String(row[key] ?? "").trim()))));
+    for (const { columns: keys, keys: removedKeys, list_column: listColumn } of filters) {
+      if (listColumn) {
+        const removed = new Set(removedKeys.map((key) => String(key)));
+        const column = keys[0];
+        dataSet[name] = dataSet[name].map((row) =>
+          Array.isArray(row[column])
+            ? { ...row, [column]: row[column].filter((id) => !removed.has(String(id).trim())) }
+            : row);
+      } else {
+        const removed = new Set(removedKeys.map((key) => JSON.stringify(key)));
+        dataSet[name] = dataSet[name].filter((row) =>
+          !removed.has(JSON.stringify(keys.map((key) => String(row[key] ?? "").trim()))));
+      }
     }
   }
   updateDestructiveActions(result.has_clearable_data);
-  if (optionDataChanged) invalidateOptionCache();
   if (blockDataChanged) invalidateBlockCache();
   const removed = Object.entries(result.removed).map(([name, count]) =>
     count + " dòng trong “" + (labels[name] || name) + "”");
-  return { blockDataChanged, optionDataChanged, removed, warningCount: result.warnings.length };
+  return { blockDataChanged, removed };
 }
 
 function reportGridSaveSuccess(report, summary) {
   const removed = summary?.removed ?? [];
-  const warningCount = summary?.warningCount ?? 0;
-  report(saveSuccessMessage + (removed.length ? " Đã bỏ dữ liệu liên quan: " + removed.join(", ") + "." : "") +
-    (warningCount ? " Có " + warningCount + " cảnh báo về tải tiết." : ""),
-  removed.length || warningCount ? "warn" : "ok");
+  report(saveSuccessMessage + (removed.length ? " Đã bỏ dữ liệu liên quan: " + removed.join(", ") + "." : ""),
+    removed.length ? "warn" : "ok");
 }
 
 async function saveGridData() {
@@ -655,10 +647,9 @@ async function saveAllChanges() {
   const gridNames = Object.keys(savedTables).filter(dirtyTable);
   const dirtyLoadUnits = ["tuần", "ngày"].filter(dirtyTeachingLoad);
   const blocksDirty = hasBlockChanges();
-  const optionTablesDirty = dirtyOptionScopes();
   const objectiveDirty = dirtyObjective();
 
-  if (!gridNames.length && !dirtyLoadUnits.length && !blocksDirty && !optionTablesDirty.length && !objectiveDirty) {
+  if (!gridNames.length && !dirtyLoadUnits.length && !blocksDirty && !objectiveDirty) {
     report(saveSuccessMessage, "ok");
     return;
   }
@@ -673,7 +664,6 @@ async function saveAllChanges() {
   try {
     if (dirtyLoadUnits.length) teachingLoadChanges = collectTeachingLoadChanges(dirtyLoadUnits);
     if (blocksDirty) validateBlockDrafts(gridNames.includes("NhuCau"));
-    if (optionTablesDirty.length) validateOptionDrafts();
   } catch (error) {
     report(error.message, "bad");
     return;
@@ -694,7 +684,6 @@ async function saveAllChanges() {
       shouldRerender = !byId("adminTables").hidden && (
         Object.hasOwn(savedTables, activeTable)
         || (outcome.blockDataChanged && activeTable === blockOption)
-        || (outcome.optionDataChanged && Object.hasOwn(lessonOptionTables, activeTable))
       );
     }
     if (teachingLoadChanges) {
@@ -714,9 +703,6 @@ async function saveAllChanges() {
     }
     if (blocksDirty) {
       if (await saveBlockDrafts()) savedAny = true;
-    }
-    if (optionTablesDirty.length) {
-      if (await saveOptionDrafts(dataSet)) savedAny = true;
     }
     if (objectiveDirty) {
       const objective_mode = Number(optimizeGaps.checked);

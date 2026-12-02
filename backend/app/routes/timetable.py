@@ -99,10 +99,13 @@ def save_timetable(payload: SavedResult) -> dict:
 
 def load_solver_input(session) -> dict:
     """Đọc database và đổi thành dữ liệu thường để đưa cho solver."""
+    teacher_subjects = list(session.scalars(select(models.TeacherSubject)))
     return {
         "demands": {(r.class_id, r.subject_id): r.periods_per_week
                     for r in session.scalars(select(models.ClassSubjectDemand))},
-        "qualified": {(r.teacher_id, r.subject_id) for r in session.scalars(select(models.TeacherSubject))},
+        "qualified": {(r.teacher_id, r.subject_id) for r in teacher_subjects},
+        "qualified_classes": {(r.teacher_id, r.subject_id): set(r.class_ids)
+                              for r in teacher_subjects if r.class_ids},
         "slots": [{"id": s.id, "weekday": s.weekday, "session": s.session, "period": s.period_number}
                   for s in session.scalars(select(models.TimeSlot)) if s.slot_type == "Tiết học"],
         "busy": {(r.teacher_id, r.weekday, r.session, r.period_number)
@@ -116,10 +119,6 @@ def load_solver_input(session) -> dict:
         "max_periods": get_maximum(session),
         "min_daily_periods": get_optional_limit(session, DAILY_MINIMUM_KEY) or 0,
         "max_daily_periods": get_optional_limit(session, DAILY_MAXIMUM_KEY),
-        "lesson_options": [
-            (r.scope, r.mode, r.slot_id, r.class_id, r.subject_id, r.teacher_id)
-            for r in session.scalars(select(models.LessonOption))
-        ],
         "block_rules": {
             (r.class_id, r.subject_id): (r.sizes, r.distribution, r.same_teacher, r.assigned_teacher_groups)
             for r in session.scalars(select(models.LessonBlockRule))
