@@ -14,7 +14,7 @@ ACTIVITY = "Hoạt động"
 # Các cột tạo thành khóa chính của từng bảng; hai dòng cùng khóa là trùng.
 PRIMARY_KEYS = {
     "Lop": ("lop_id",), "Mon": ("mon_id",), "GiaoVien": ("giao_vien_id",),
-    "PhanCong": ("phan_cong_id",), "KhungGio": ("khung_gio_id",),
+    "KhungGio": ("khung_gio_id",),
     "GV_Mon": ("giao_vien_id", "mon_id"),
     "NhuCau": ("lop_id", "mon_id"),
     "GV_Ban": ("giao_vien_id", "thu", "buoi", "tiet_so"),
@@ -157,19 +157,16 @@ def _positive_count(issues, row, sheet, row_index):
     return count
 
 
-def _validate_demands_and_assignments(parsed, issues):
+def _validate_demands(parsed, issues):
     class_ids = _ids(parsed["Lop"], "lop_id")
     subject_ids = _ids(parsed["Mon"], "mon_id")
     teacher_ids = _ids(parsed["GiaoVien"], "giao_vien_id")
-    teacher_subjects: set[tuple[str, str]] = set()
     for row_index, row in _numbered(parsed["GV_Mon"]):
         teacher_id, subject_id = cell_text(row["giao_vien_id"]), cell_text(row["mon_id"])
-        valid_teacher = _check_reference(issues, teacher_id, teacher_ids, "UNKNOWN_TEACHER", "giáo viên",
-                                         "GV_Mon", row_index, "giao_vien_id")
-        valid_subject = _check_reference(issues, subject_id, subject_ids, "UNKNOWN_SUBJECT", "môn",
-                                         "GV_Mon", row_index, "mon_id")
-        if valid_teacher and valid_subject:
-            teacher_subjects.add((teacher_id, subject_id))
+        _check_reference(issues, teacher_id, teacher_ids, "UNKNOWN_TEACHER", "giáo viên",
+                         "GV_Mon", row_index, "giao_vien_id")
+        _check_reference(issues, subject_id, subject_ids, "UNKNOWN_SUBJECT", "môn",
+                         "GV_Mon", row_index, "mon_id")
 
     demand_totals: dict[tuple[str, str], int] = {}
     for row_index, row in _numbered(parsed["NhuCau"]):
@@ -180,38 +177,7 @@ def _validate_demands_and_assignments(parsed, issues):
         if count is not None:
             demand_totals[(class_id, subject_id)] = demand_totals.get((class_id, subject_id), 0) + count
 
-    # PhanCong chỉ là dữ liệu tham khảo: kiểm tra mã và so số tiết với nhu cầu.
-    assigned_totals: dict[tuple[str, str], int] = {}
-    teacher_load: dict[str, int] = {teacher_id: 0 for teacher_id in teacher_ids}
-    for row_index, row in _numbered(parsed["PhanCong"]):
-        class_id, subject_id, teacher_id = map(cell_text, (row["lop_id"], row["mon_id"], row["giao_vien_id"]))
-        _check_reference(issues, class_id, class_ids, "UNKNOWN_CLASS", "lớp", "PhanCong", row_index, "lop_id")
-        _check_reference(issues, subject_id, subject_ids, "UNKNOWN_SUBJECT", "môn", "PhanCong", row_index, "mon_id")
-        known_teacher = _check_reference(issues, teacher_id, teacher_ids, "UNKNOWN_TEACHER", "giáo viên",
-                                         "PhanCong", row_index, "giao_vien_id")
-        if known_teacher and (teacher_id, subject_id) not in teacher_subjects:
-            issues.append(make_issue(
-                "TEACHER_NOT_QUALIFIED", f"{teacher_id} chưa được khai báo chuyên môn {subject_id} trong GV_Mon.",
-                "PhanCong", row_index, "giao_vien_id",
-            ))
-        count = _positive_count(issues, row, "PhanCong", row_index)
-        if count is not None:
-            assigned_totals[(class_id, subject_id)] = assigned_totals.get((class_id, subject_id), 0) + count
-            if teacher_id in teacher_load:
-                teacher_load[teacher_id] += count
-
-    comparison_keys = demand_totals.keys() | assigned_totals.keys() if parsed["PhanCong"] else ()
-    for key in sorted(comparison_keys):
-        needed, assigned = demand_totals.get(key, 0), assigned_totals.get(key, 0)
-        if needed != assigned:
-            issues.append(make_issue(
-                "REFERENCE_ASSIGNMENT_MISMATCH",
-                f"Dữ liệu phân công tham khảo của lớp {key[0]}, môn {key[1]} là {assigned} tiết, "
-                f"trong khi nhu cầu là {needed}. Thuật toán sẽ dùng nhu cầu lớp-môn làm đầu vào.",
-                "PhanCong", severity="warning",
-            ))
-
-    return class_ids, subject_ids, teacher_ids, demand_totals, teacher_load
+    return class_ids, subject_ids, teacher_ids, demand_totals
 
 
 def _valid_slot_number(kind: str, period: int | None) -> bool:
@@ -344,25 +310,11 @@ def _validate_semester_and_holidays(parsed, issues):
     return semester_start, semester_end
 
 
-def _reference_load_warnings(parsed, teacher_load, min_periods):
-    if not parsed["PhanCong"]:
-        return []
-    return [
-        make_issue(
-            "REFERENCE_TEACHER_LOAD_BELOW_MIN",
-            f"Dữ liệu phân công tham khảo của {teacher_id} có {load} tiết; mức tối thiểu đang cấu hình "
-            f"là {min_periods}. Đây chưa phải tải từ kết quả thuật toán.",
-            "PhanCong", severity="warning",
-        )
-        for teacher_id, load in sorted(teacher_load.items()) if load < min_periods
-    ]
-
-
 # ---------------------------------------------------------------------------
 # Hàm chính
 # ---------------------------------------------------------------------------
 
-def validate_input(parsed, issues: list[Issue], min_periods: int) -> dict[str, Any]:
+def validate_input(parsed, issues: list[Issue]) -> dict[str, Any]:
     """Kiểm tra mọi bảng. `issues` chứa sẵn lỗi từ bước đọc file và được bổ sung thêm."""
     _validate_required_fields_and_keys(parsed, issues)
     for row_index, row in _numbered(parsed["Lop"]):
@@ -370,13 +322,12 @@ def validate_input(parsed, issues: list[Issue], min_periods: int) -> dict[str, A
             issues, "Lop", row_index, row, "khoi", 1,
             "INVALID_CLASS_GRADE", "Khối phải là số nguyên dương và trong phạm vi lưu trữ.",
         )
-    class_ids, subject_ids, teacher_ids, demand_totals, teacher_load = _validate_demands_and_assignments(parsed, issues)
+    class_ids, subject_ids, teacher_ids, demand_totals = _validate_demands(parsed, issues)
     _validate_time_slots(parsed, teacher_ids, issues)
     _validate_class_blocks(parsed, class_ids, issues)
-    warnings = [item for item in issues if item.severity == "warning"]
-    warnings += _reference_load_warnings(parsed, teacher_load, min_periods)
     semester_start, semester_end = _validate_semester_and_holidays(parsed, issues)
 
+    warnings = [item for item in issues if item.severity == "warning"]
     errors = [item for item in issues if item.severity == "error"]
     return {
         "valid": not errors,
@@ -387,8 +338,6 @@ def validate_input(parsed, issues: list[Issue], min_periods: int) -> dict[str, A
             "subjects": len(subject_ids),
             "teachers": len(teacher_ids),
             "weekly_demand_periods": sum(demand_totals.values()),
-            "teacher_loads": teacher_load,
-            "minimum_periods_per_teacher": min_periods,
             "semester_start": semester_start.isoformat() if semester_start else None,
             "semester_end": semester_end.isoformat() if semester_end else None,
             "holiday_count": len(parsed["NgayNghi"]),

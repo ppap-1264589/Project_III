@@ -23,6 +23,7 @@ def initialize_database() -> None:
         columns = connection.execute(text("PRAGMA table_info(lesson_block_rules)"))
         if "teacher_groups" not in {column[1] for column in columns}:
             connection.execute(text("ALTER TABLE lesson_block_rules ADD COLUMN teacher_groups JSON"))
+        connection.execute(text("DROP TABLE IF EXISTS teaching_assignments"))
     with SessionLocal.begin() as session:
         if session.get(models.AppSetting, MINIMUM_KEY) is None:
             session.add(models.AppSetting(key=MINIMUM_KEY, value=str(DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK)))

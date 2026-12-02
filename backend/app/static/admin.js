@@ -1,5 +1,5 @@
 import { byId, errorText, escapeHtml, fetchJsonWithRetry, readResponse, saveSuccessMessage, showStatus } from "./admin/helpers.js";
-import { columns, issueTitles, labels, sheetLabels } from "./admin/labels.js";
+import { columns, issueTitles, labels } from "./admin/labels.js";
 import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js";
 import { renderTeacherSubjects } from "./admin/teacher-subjects.js";
 import { renderDemandMatrix } from "./admin/demand-matrix.js";
@@ -153,7 +153,7 @@ function showSection(section, preferredTable = lastTableBySection[section]) {
     return;
   }
   const tables = [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter(
-    (name) => name !== "PhanCong" && sectionForTable(name) === section,
+    (name) => sectionForTable(name) === section,
   );
   tableSelect.innerHTML = tables.map((name) =>
     '<option value="' + escapeHtml(name) + '">' + escapeHtml(settingLabels[name] || labels[name] || name) + "</option>",
@@ -510,7 +510,7 @@ async function saveGridTables(all) {
       if (detail.errors) {
         report(detail.message || "Có lỗi dữ liệu. Chưa lưu thay đổi.", "bad");
         issues.innerHTML = detail.errors.concat(detail.warnings || []).map((issue) => {
-          const where = (sheetLabels[issue.sheet] || issue.sheet || "Dữ liệu") +
+          const where = (labels[issue.sheet] || issue.sheet || "Dữ liệu") +
             (issue.row > 4 ? " · Dòng " + (issue.row - 4) : "") +
             (issue.column ? " · Cột " + (columns[issue.column] || issue.column) : "");
           return '<article class="issue ' + (issue.severity === "error" ? "error" : "") + '">' +

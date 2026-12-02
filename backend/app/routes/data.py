@@ -124,7 +124,7 @@ def data_summary() -> dict:
             "counts": {
                 "classes": count(models.SchoolClass), "subjects": count(models.Subject),
                 "teachers": count(models.Teacher), "teacher_subjects": count(models.TeacherSubject),
-                "demands": count(models.ClassSubjectDemand), "reference_assignments": count(models.TeachingAssignment),
+                "demands": count(models.ClassSubjectDemand),
                 "time_slots": count(models.TimeSlot),
                 "teacher_unavailable_slots": count(models.TeacherUnavailableSlot),
                 "class_unavailable_slots": count(models.ClassUnavailableSlot),
@@ -270,7 +270,7 @@ def save_grid_changes(payload: dict, allowed_sheets) -> dict:
             tables = before | changes
             fill_auto_ids(tables)
             removed, removed_references = prune_removed_references(tables, before)
-            validation = validate_tables(tables, get_minimum(session) or 0)
+            validation = validate_tables(tables)
             errors = validation["errors"]
             if "HocKy" not in changes and not before["HocKy"]:
                 errors = [issue for issue in errors if issue["code"] != "SEMESTER_ROW_COUNT"]

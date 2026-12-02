@@ -153,7 +153,7 @@ function showSection(section, preferredTable = lastTableBySection[section]) {
             updateObjectives();
         return;
     }
-    const tables = [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter((name) => name !== "PhanCong" && sectionForTable(name) === section);
+    const tables = [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter((name) => sectionForTable(name) === section);
     tableSelect.innerHTML = tables.map((name) => '<option value="' + (0, helpers_js_1.escapeHtml)(name) + '">' + (0, helpers_js_1.escapeHtml)(settingLabels[name] || labels_js_1.labels[name] || name) + "</option>").join("");
     tableSelect.value = tables.includes(preferredTable) ? preferredTable : tables[0];
     (0, helpers_js_1.byId)("tableSelectLabel").textContent = section === "constraints" ? "Loại ràng buộc" : "Bảng";
@@ -524,7 +524,7 @@ async function saveGridTables(all) {
             if (detail.errors) {
                 report(detail.message || "Có lỗi dữ liệu. Chưa lưu thay đổi.", "bad");
                 issues.innerHTML = detail.errors.concat(detail.warnings || []).map((issue) => {
-                    const where = (labels_js_1.sheetLabels[issue.sheet] || issue.sheet || "Dữ liệu") +
+                    const where = (labels_js_1.labels[issue.sheet] || issue.sheet || "Dữ liệu") +
                         (issue.row > 4 ? " · Dòng " + (issue.row - 4) : "") +
                         (issue.column ? " · Cột " + (labels_js_1.columns[issue.column] || issue.column) : "");
                     return '<article class="issue ' + (issue.severity === "error" ? "error" : "") + '">' +
@@ -708,14 +708,13 @@ function showStatus(element, text, style = "") {
 "./admin/labels.js": [{}, function (require, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.sheetLabels = exports.issueTitles = exports.columns = exports.labels = void 0;
+exports.issueTitles = exports.columns = exports.labels = void 0;
 exports.labels = {
     Lop: "Lớp",
     Mon: "Môn học",
     GiaoVien: "Giáo viên",
     GV_Mon: "Môn giáo viên có thể dạy",
     NhuCau: "Nhu cầu tiết học",
-    PhanCong: "Phân công tham khảo (dữ liệu mẫu)",
     KhungGio: "Khung giờ học",
     GV_Ban: "Giờ giáo viên không thể dạy",
     Lop_Ban: "Giờ lớp không thể học",
@@ -726,7 +725,7 @@ exports.columns = {
     lop_id: "Mã lớp", ten_lop: "Tên lớp", khoi: "Khối",
     mon_id: "Mã môn", ten_mon: "Tên môn",
     giao_vien_id: "Mã giáo viên", ten_hien_thi: "Tên hiển thị",
-    phan_cong_id: "Mã phân công", so_tiet_tuan: "Số tiết/tuần",
+    so_tiet_tuan: "Số tiết/tuần",
     khung_gio_id: "Mã khung giờ", thu: "Thứ", buoi: "Buổi", tiet_so: "Tiết",
     gio_bat_dau: "Giờ bắt đầu", thoi_luong_phut: "Thời lượng (phút)",
     nghi_sau_tiet_phut: "Nghỉ sau tiết (phút)", loai_khung: "Loại khung", ghi_chu: "Ghi chú",
@@ -737,13 +736,10 @@ exports.issueTitles = {
     UNKNOWN_CLASS: "Không tìm thấy lớp",
     UNKNOWN_SUBJECT: "Không tìm thấy môn học",
     UNKNOWN_TEACHER: "Không tìm thấy giáo viên",
-    TEACHER_NOT_QUALIFIED: "Giáo viên chưa được khai báo dạy môn này",
     INVALID_PERIOD_COUNT: "Số tiết không hợp lệ",
-    REFERENCE_ASSIGNMENT_MISMATCH: "Phân công tham khảo khác nhu cầu",
     UNKNOWN_TIME_SLOT: "Khung giờ bận không khớp thời khóa biểu",
     DUPLICATE_PRIMARY_KEY: "Mã định danh bị trùng",
     REQUIRED_VALUE_MISSING: "Thiếu dữ liệu bắt buộc",
-    REFERENCE_TEACHER_LOAD_BELOW_MIN: "Tải tiết trong phân công tham khảo còn thấp",
     SEMESTER_ROW_COUNT: "Cần một cấu hình học kỳ",
     INVALID_SEMESTER_START_DATE: "Ngày bắt đầu học kỳ chưa hợp lệ",
     INVALID_SEMESTER_WEEKS: "Số tuần học kỳ chưa hợp lệ",
@@ -754,8 +750,6 @@ exports.issueTitles = {
     INVALID_WEEKDAY: "Thứ không hợp lệ",
     INVALID_SLOT_TIME: "Giờ bắt đầu hoặc thời lượng không hợp lệ",
 };
-// Tên bảng trong thông báo lỗi; PhanCong bỏ hậu tố "(dữ liệu mẫu)".
-exports.sheetLabels = { ...exports.labels, PhanCong: "Phân công tham khảo" };
 }],
 "./admin/table-grid.js": [{"./labels.js":"./admin/labels.js","./helpers.js":"./admin/helpers.js"}, function (require, exports) {
 "use strict";

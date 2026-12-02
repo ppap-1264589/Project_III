@@ -62,14 +62,14 @@ Bên dưới bảng thời khóa biểu, **Tải tiết dạy trong tuần của
 
 ## Excel và lưu trữ
 
-Workbook có tiêu đề cột ở hàng 4 và dữ liệu từ hàng 5. Tám bảng được nhập gồm `Lop`, `Mon`, `GiaoVien`, `GV_Mon`, `KhungGio`, `NhuCau`, `HocKy` và `NgayNghi`. File cũ có thể giữ các sheet `GV_Ban`, `Lop_Ban` và `PhanCong`, ứng dụng sẽ ghi rõ các sheet này bị bỏ qua khi xem trước.
+Workbook có tiêu đề cột ở hàng 4 và dữ liệu từ hàng 5. Tám bảng được nhập gồm `Lop`, `Mon`, `GiaoVien`, `GV_Mon`, `KhungGio`, `NhuCau`, `HocKy` và `NgayNghi`. File có thêm các trang tính ngoài 8 bảng này (như `GV_Ban`, `Lop_Ban`) sẽ được ứng dụng ghi rõ là bị bỏ qua khi xem trước.
 
 - **Dữ liệu đầu vào** mô tả danh mục, nhu cầu và lịch học của trường. GET và PATCH dùng `/api/timetable/input-data`. POST tới `/api/timetable/input-data/imports` để xem trước, rồi POST tới `/api/timetable/input-data/imports/{preview_id}/apply` để áp dụng.
 - **Ràng buộc** xác định phương án hợp lệ. API dưới `/api/timetable/constraints/` gồm `teacher-unavailability`, `class-unavailability`, `lesson-options`, `lesson-blocks` và `teaching-load`. Giới hạn tiết dạy dùng PATCH để cập nhật từng nhóm ngày hoặc tuần.
 - **Hàm mục tiêu** xác định tiêu chí solver ưu tiên trong các phương án hợp lệ. GET và PUT dùng `/api/timetable/objective`.
 - Nút lưu tất cả dùng PATCH `/api/timetable/admin-data` khi bản nháp gồm nhiều nhóm bảng, để lưu cùng một giao dịch. DELETE ở cùng đường dẫn thực hiện thao tác xóa dữ liệu đã xác nhận trên trang quản trị.
 
-Xem trước Excel liệt kê ràng buộc sẽ bị xóa do mất tham chiếu. Khi áp dụng, ứng dụng giữ các ràng buộc còn tham chiếu hợp lệ theo mã và yêu cầu kiểm tra lại file nếu dữ liệu đầu vào hoặc danh sách ràng buộc bị ảnh hưởng đã đổi. Các hàng phân công tham khảo cũ được bỏ khi thay bộ dữ liệu.
+Xem trước Excel liệt kê ràng buộc sẽ bị xóa do mất tham chiếu. Khi áp dụng, ứng dụng giữ các ràng buộc còn tham chiếu hợp lệ theo mã và yêu cầu kiểm tra lại file nếu dữ liệu đầu vào hoặc danh sách ràng buộc bị ảnh hưởng đã đổi.
 
 SQLite lưu tại `backend/data/timetable.db`. Ứng dụng tự tạo bảng còn thiếu khi khởi động. Mỗi lượt lưu từ trang quản trị hoặc xác nhận nhập Excel ghi dữ liệu đầu vào trong một giao dịch. Cấu hình số tiết tối thiểu được giữ khi thay dữ liệu đầu vào.
 

@@ -34,12 +34,9 @@ const issueTitles = {
   UNKNOWN_CLASS: "Không tìm thấy lớp",
   UNKNOWN_SUBJECT: "Không tìm thấy môn học",
   UNKNOWN_TEACHER: "Không tìm thấy giáo viên",
-  TEACHER_NOT_QUALIFIED: "Giáo viên chưa được khai báo dạy môn này",
   INVALID_PERIOD_COUNT: "Số tiết không hợp lệ",
-  REFERENCE_ASSIGNMENT_MISMATCH: "Phân công tham khảo khác nhu cầu",
   INVALID_SLOT_TYPE_OR_NUMBER: "Loại khung giờ hoặc số tiết không hợp lệ",
   UNKNOWN_TIME_SLOT: "Khung giờ bận không khớp thời khóa biểu",
-  REFERENCE_TEACHER_LOAD_BELOW_MIN: "Tải tiết trong phân công tham khảo còn thấp",
   SEMESTER_ROW_COUNT: "Cần một cấu hình học kỳ",
   INVALID_SEMESTER_START_DATE: "Ngày bắt đầu học kỳ chưa hợp lệ",
   INVALID_SEMESTER_WEEKS: "Số tuần học kỳ chưa hợp lệ",
@@ -52,7 +49,7 @@ const issueTitles = {
 };
 const sheetNames = {
   Lop: "Lớp", Mon: "Môn học", GiaoVien: "Giáo viên", GV_Mon: "Môn giáo viên có thể dạy",
-  NhuCau: "Nhu cầu tiết học", PhanCong: "Phân công tham khảo", KhungGio: "Khung giờ học",
+  NhuCau: "Nhu cầu tiết học", KhungGio: "Khung giờ học",
   GV_Ban: "Giờ giáo viên không thể dạy", Lop_Ban: "Giờ lớp không thể học",
   HocKy: "Cấu hình học kỳ", NgayNghi: "Ngày nghỉ cố định", Workbook: "Toàn bộ tệp",
 };
@@ -74,7 +71,7 @@ async function refreshData() {
   const responses = await Promise.all([fetch("/api/data/summary"), fetch("/api/teachers")]);
   if (responses.some((response) => !response.ok)) return;
   const [summary, teachers] = await Promise.all(responses.map((response) => response.json()));
-  const counts = Object.entries(summary.counts).filter(([name]) => name !== "reference_assignments");
+  const counts = Object.entries(summary.counts);
   const sem = summary.semester;
   const semesterSummary = byId("semesterSummary");
   if (semesterSummary) {

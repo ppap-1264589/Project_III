@@ -6,7 +6,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 
-from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK, HEADER_ROW, INPUT_SHEETS, SHEETS
+from .input_schema import HEADER_ROW, INPUT_SHEETS, SHEETS
 from .input_validation import Issue, cell_text, is_empty, make_issue, validate_input
 
 
@@ -44,7 +44,7 @@ def _rows(sheet: Any) -> tuple[list[dict[str, Any]], list[Issue]]:
     return result, issues
 
 
-def parse_and_validate(content: bytes, min_periods: int = DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK) -> dict[str, Any]:
+def parse_and_validate(content: bytes) -> dict[str, Any]:
     issues: list[Issue] = []
     try:
         workbook = load_workbook(BytesIO(content), read_only=True, data_only=True)
@@ -67,18 +67,19 @@ def parse_and_validate(content: bytes, min_periods: int = DEFAULT_MIN_TEACHING_P
                 issues.extend(sheet_issues)
             else:
                 parsed[name] = []
+        ignored_sheets = sorted(set(workbook.sheetnames) - set(INPUT_SHEETS))
     finally:
         workbook.close()
 
-    result = validate_input(parsed, issues, min_periods)
-    result["ignored_sheets"] = sorted((SHEETS.keys() - INPUT_SHEETS.keys()) & set(workbook.sheetnames))
+    result = validate_input(parsed, issues)
+    result["ignored_sheets"] = ignored_sheets
     return result
 
 
-def validate_tables(tables: dict[str, list[dict]], min_periods: int = DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK) -> dict:
+def validate_tables(tables: dict[str, list[dict]]) -> dict:
     """Validate grid data without applying Excel's sheet restrictions."""
     parsed = {
         sheet: [{column: row.get(column) for column in columns} for row in tables[sheet]]
         for sheet, columns in SHEETS.items()
     }
-    return validate_input(parsed, [], min_periods)
+    return validate_input(parsed, [])

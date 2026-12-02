@@ -47,7 +47,7 @@ def constraint_keys(session):
 def stage_import(session, data: dict) -> tuple[dict, dict]:
     """Stage input changes and report the constraints pruned by the same write."""
     before = read_all(session)
-    after = before | {name: data[name] for name in INPUT_SHEETS} | {"PhanCong": []}
+    after = before | {name: data[name] for name in INPUT_SHEETS}
     prune_removed_references(after, before)
     old_keys = constraint_keys(session)
     apply_table_changes(session, before, after)

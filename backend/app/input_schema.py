@@ -9,13 +9,6 @@ SHEETS: dict[str, tuple[str, ...]] = {
     "GiaoVien": ("giao_vien_id", "ten_hien_thi"),
     "GV_Mon": ("giao_vien_id", "mon_id"),
     "NhuCau": ("lop_id", "mon_id", "so_tiet_tuan"),
-    "PhanCong": (
-        "phan_cong_id",
-        "lop_id",
-        "mon_id",
-        "giao_vien_id",
-        "so_tiet_tuan",
-    ),
     "KhungGio": (
         "khung_gio_id",
         "thu",
@@ -35,5 +28,5 @@ SHEETS: dict[str, tuple[str, ...]] = {
 
 INPUT_SHEETS = {
     name: columns for name, columns in SHEETS.items()
-    if name not in {"GV_Ban", "Lop_Ban", "PhanCong"}
+    if name not in {"GV_Ban", "Lop_Ban"}
 }

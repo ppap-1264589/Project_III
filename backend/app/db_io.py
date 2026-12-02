@@ -21,9 +21,6 @@ TABLES = {
     "GV_Mon": (models.TeacherSubject, {"giao_vien_id": "teacher_id", "mon_id": "subject_id"}),
     "NhuCau": (models.ClassSubjectDemand, {
         "lop_id": "class_id", "mon_id": "subject_id", "so_tiet_tuan": "periods_per_week"}),
-    "PhanCong": (models.TeachingAssignment, {
-        "phan_cong_id": "id", "lop_id": "class_id", "mon_id": "subject_id",
-        "giao_vien_id": "teacher_id", "so_tiet_tuan": "periods_per_week"}),
     "KhungGio": (models.TimeSlot, {
         "khung_gio_id": "id", "thu": "weekday", "buoi": "session", "tiet_so": "period_number",
         "gio_bat_dau": "start_time", "thoi_luong_phut": "duration_minutes",

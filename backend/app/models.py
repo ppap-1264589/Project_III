@@ -55,16 +55,6 @@ class LessonBlockRule(Base):
         return [list(range(len(self.sizes)))] if self.same_teacher else []
 
 
-class TeachingAssignment(Base):
-    """Imported reference assignment rows; not an algorithm-generated schedule."""
-    __tablename__ = "teaching_assignments"
-    id: Mapped[str] = mapped_column("phan_cong_id", String(50), primary_key=True)
-    class_id: Mapped[str] = mapped_column(ForeignKey("classes.lop_id", ondelete="CASCADE"), nullable=False)
-    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.mon_id", ondelete="CASCADE"), nullable=False)
-    teacher_id: Mapped[str] = mapped_column(ForeignKey("teachers.giao_vien_id", ondelete="CASCADE"), nullable=False)
-    periods_per_week: Mapped[int] = mapped_column(Integer, nullable=False)
-
-
 class SemesterConfig(Base):
     __tablename__ = "semester_config"
     id: Mapped[str] = mapped_column("hoc_ky_id", String(50), primary_key=True)
