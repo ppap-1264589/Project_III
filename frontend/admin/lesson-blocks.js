@@ -12,12 +12,15 @@ const stateKey = "admin.lesson-blocks.v1";
 
 let cachedState;
 let editorData;
+let activeBlockSession = null;
 
 export function invalidateBlockCache() {
   editorData = undefined;
+  activeBlockSession = null;
 }
 
 export function discardBlockDrafts() {
+  activeBlockSession = null;
   const state = editorState();
   state.drafts = {};
   state.selections = {};
@@ -36,6 +39,150 @@ function editorState() {
     // The editor can still keep its state in memory.
   }
   return cachedState ??= { view: "class", scope: {}, selections: {}, drafts: {} };
+}
+
+function persistEditorState(state) {
+  try {
+    sessionStorage.setItem(stateKey, JSON.stringify(state));
+  } catch {
+    // In-memory state remains available while switching tables.
+  }
+}
+
+const keyOf = (classId, subjectId) => JSON.stringify([classId, subjectId]);
+const pairKey = (row) => JSON.stringify([row.classId, row.subjectId]);
+const ruleVersion = (row) => JSON.stringify(row.rule ?? null);
+
+function changed(row) {
+  const sizes = row.sizes.map(Number);
+  return sizes.join() !== (row.rule?.sizes ?? []).join()
+    || (sizes.length > 1 && (JSON.stringify(row.teacherGroups) !== JSON.stringify(row.rule?.teacher_groups ?? [])
+      || row.distribution !== (row.rule?.distribution ?? "same_session")));
+}
+
+function draftChanged(draft) {
+  let rule = null;
+  try {
+    rule = JSON.parse(draft.base);
+  } catch {
+    return false;
+  }
+  const sizes = (draft.sizes ?? []).map(Number);
+  const teacherGroups = draft.teacherGroups ?? (draft.sameTeacher ? [draft.sizes.map((_, index) => index)] : []);
+  return sizes.join() !== (rule?.sizes ?? []).join()
+    || (sizes.length > 1 && (JSON.stringify(teacherGroups) !== JSON.stringify(rule?.teacher_groups ?? [])
+      || draft.distribution !== (rule?.distribution ?? "same_session")));
+}
+
+function buildPairs(data, state) {
+  const pairs = new Map();
+  for (const entry of [...data.rules, ...data.demands]) {
+    const key = keyOf(entry.class_id, entry.subject_id);
+    if (!pairs.has(key)) pairs.set(key, {
+      classId: entry.class_id, subjectId: entry.subject_id,
+      periods: 0, selected: false,
+    });
+    const row = pairs.get(key);
+    if ("periods" in entry) row.periods = entry.periods;
+    else row.rule = entry;
+  }
+  for (const [key, row] of pairs) {
+    const draft = state.drafts[key];
+    const legacyRule = row.rule && { ...row.rule };
+    if (legacyRule) delete legacyRule.teacher_groups;
+    const matchesRule = draft && (draft.base === ruleVersion(row)
+      || (draft.teacherGroups === undefined && draft.base === JSON.stringify(legacyRule)));
+    const values = matchesRule ? draft : {
+      sizes: row.rule?.sizes.map(String) ?? [],
+      teacherGroups: row.rule?.teacher_groups ?? [],
+      distribution: row.rule?.distribution ?? "same_session",
+    };
+    Object.assign(row, values, {
+      sizes: [...values.sizes],
+      teacherGroups: values.teacherGroups ?? (values.sameTeacher ? [values.sizes.map((_, index) => index)] : []),
+    });
+  }
+  return pairs;
+}
+
+async function commitBlockRules(data, pending) {
+  const { rules } = await request({
+    rules: pending.map((row) => ({
+      class_id: row.classId, subject_id: row.subjectId,
+      sizes: row.sizes.map(Number), teacher_groups: row.teacherGroups, distribution: row.distribution,
+    })),
+  });
+  const saved = new Map(rules.map((rule) => [JSON.stringify([rule.class_id, rule.subject_id]), rule]));
+  const changedKeys = new Set(pending.map(pairKey));
+  data.rules = data.rules.filter((rule) => !changedKeys.has(keyOf(rule.class_id, rule.subject_id))).concat(rules);
+  for (const row of pending) {
+    const rule = saved.get(pairKey(row));
+    row.rule = rule;
+    row.sizes = rule?.sizes.map(String) ?? [];
+    row.teacherGroups = rule?.teacher_groups ?? [];
+    row.distribution = rule?.distribution ?? "same_session";
+    resetCard(row);
+  }
+}
+
+export function hasBlockChanges() {
+  if (activeBlockSession?.isVisible()) {
+    return activeBlockSession.hasChanges() || activeBlockSession.hasUnconfirmed();
+  }
+  return Object.values(editorState().drafts).some(draftChanged);
+}
+
+export function validateBlockDrafts(demandChanging = false) {
+  if (activeBlockSession?.isVisible()) {
+    activeBlockSession.validateBeforeSave(demandChanging);
+  }
+}
+
+export async function saveBlockDrafts() {
+  if (activeBlockSession?.isVisible()) {
+    return activeBlockSession.save();
+  }
+  const state = editorState();
+  if (!Object.values(state.drafts).some(draftChanged)) return false;
+  const data = await readEditorData();
+  const pairs = buildPairs(data, state);
+  const pending = [...pairs.values()].filter(changed);
+  for (const key of Object.keys(state.drafts)) {
+    const row = pairs.get(key);
+    if (!row || !changed(row)) delete state.drafts[key];
+  }
+  persistEditorState(state);
+  if (!pending.length) return false;
+  if (pending.some((row) => row.sizes.length && !validSplit(row))) {
+    throw new Error("Có cách chia cụm chưa khớp số tiết/tuần trong bảng “Cụm tiết liền nhau theo lớp / môn”.");
+  }
+  await commitBlockRules(data, pending);
+  for (const row of pending) delete state.drafts[pairKey(row)];
+  persistEditorState(state);
+  return true;
+}
+
+export async function reconcileBlockDrafts(onChange) {
+  const state = editorState();
+  if (!Object.keys(state.drafts).length) return;
+  try {
+    const data = await readEditorData();
+    const pairs = buildPairs(data, state);
+    let pruned = false;
+    for (const key of Object.keys(state.drafts)) {
+      const row = pairs.get(key);
+      if (!row || !changed(row)) {
+        delete state.drafts[key];
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      persistEditorState(state);
+      onChange?.();
+    }
+  } catch {
+    // Keep drafts untouched when the background check fails.
+  }
 }
 
 async function request(payload) {
@@ -81,7 +228,7 @@ function resetCard(row) {
   row.cardDistribution = row.distribution;
 }
 
-export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess) {
+export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSuccess, onChange) {
   const panel = document.createElement("div");
   panel.className = "lesson-blocks";
   wrap.replaceChildren(panel);
@@ -143,36 +290,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   const undoStack = [];
 
   const scopeKeyOf = () => JSON.stringify([view, scope.value]);
-  const pairKey = (row) => JSON.stringify([row.classId, row.subjectId]);
-  const ruleVersion = (row) => JSON.stringify(row.rule ?? null);
-  const keyOf = (classId, subjectId) => JSON.stringify([classId, subjectId]);
-  const pairs = new Map();
-  for (const entry of [...data.rules, ...data.demands]) {
-    const key = keyOf(entry.class_id, entry.subject_id);
-    if (!pairs.has(key)) pairs.set(key, {
-      classId: entry.class_id, subjectId: entry.subject_id,
-      periods: 0, selected: false,
-    });
-    const row = pairs.get(key);
-    if ("periods" in entry) row.periods = entry.periods;
-    else row.rule = entry;
-  }
-  for (const [key, row] of pairs) {
-    const draft = state.drafts[key];
-    const legacyRule = row.rule && { ...row.rule };
-    if (legacyRule) delete legacyRule.teacher_groups;
-    const matchesRule = draft && (draft.base === ruleVersion(row)
-      || (draft.teacherGroups === undefined && draft.base === JSON.stringify(legacyRule)));
-    const values = matchesRule ? draft : {
-      sizes: row.rule?.sizes.map(String) ?? [],
-      teacherGroups: row.rule?.teacher_groups ?? [],
-      distribution: row.rule?.distribution ?? "same_session",
-    };
-    Object.assign(row, values, {
-      sizes: [...values.sizes],
-      teacherGroups: values.teacherGroups ?? (values.sameTeacher ? [values.sizes.map((_, index) => index)] : []),
-    });
-  }
+  const pairs = buildPairs(data, state);
 
   const matrix = createBlockMatrix(panel.querySelector(".block-matrix"), {
     data, state, getRow: (classId, subjectId) => pairs.get(keyOf(classId, subjectId)),
@@ -221,14 +339,11 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       };
     }
     persistState();
+    onChange?.();
   }
 
   function persistState() {
-    try {
-      sessionStorage.setItem(stateKey, JSON.stringify(state));
-    } catch {
-      // In-memory state remains available while switching tables.
-    }
+    persistEditorState(state);
   }
 
   function setView(nextView, selectedId) {
@@ -430,13 +545,6 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     changeGroups(row, groups.map((group) => group.sort((a, b) => a - b)));
   }
 
-  function changed(row) {
-    const sizes = row.sizes.map(Number);
-    return sizes.join() !== (row.rule?.sizes ?? []).join()
-      || (sizes.length > 1 && (JSON.stringify(row.teacherGroups) !== JSON.stringify(row.rule?.teacher_groups ?? [])
-        || row.distribution !== (row.rule?.distribution ?? "same_session")));
-  }
-
   function updateEditor() {
     for (const card of cards.querySelectorAll(".block-card")) {
       const row = rows[Number(card.dataset.index)];
@@ -472,6 +580,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     updateClearScope();
     const pending = [...pairs.values()].filter(changed);
     saveSplit.disabled = rows.some((row) => row.selected && row.groupDraft) || pending.some((row) => row.sizes.length && !validSplit(row));
+    onChange?.();
   }
 
   const indexOf = (element) => Number(element.closest("[data-index]").dataset.index);
@@ -714,26 +823,48 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       return;
     }
     saveChange(async () => {
-      const { rules } = await request({
-        rules: pending.map((row) => ({
-          class_id: row.classId, subject_id: row.subjectId,
-          sizes: row.sizes.map(Number), teacher_groups: row.teacherGroups, distribution: row.distribution,
-        })),
-      });
-      const saved = new Map(rules.map((rule) => [JSON.stringify([rule.class_id, rule.subject_id]), rule]));
-      const changedKeys = new Set(pending.map(pairKey));
-      data.rules = data.rules.filter((rule) => !changedKeys.has(keyOf(rule.class_id, rule.subject_id))).concat(rules);
-      for (const row of pending) {
-        const rule = saved.get(pairKey(row));
-        row.rule = rule;
-        row.sizes = rule?.sizes.map(String) ?? [];
-        row.teacherGroups = rule?.teacher_groups ?? [];
-        row.distribution = rule?.distribution ?? "same_session";
-        resetCard(row);
-      }
+      await commitBlockRules(data, pending);
       undoStack.length = 0;
       showSaveSuccess();
     }, "Đã lưu cấu hình tiết liền nhau.");
+  };
+
+  activeBlockSession = {
+    isVisible: () => panel.isConnected && !panel.closest("[hidden]"),
+    hasUnconfirmed: () => rows.some((row) => row.selected && (
+      (row.groupDraft && JSON.stringify(row.groupDraft.filter((group) => group.length)) !== JSON.stringify(row.teacherGroups))
+      || row.cardSizes.join() !== row.sizes.join()
+      || JSON.stringify(row.cardGroups) !== JSON.stringify(row.teacherGroups)
+      || (view === "matrix" && row.cardDistribution !== row.distribution)
+    )),
+    hasOpenGroupDraft: () => rows.some((row) => row.selected && row.groupDraft),
+    hasChanges: () => [...pairs.values()].some(changed),
+    validateBeforeSave: (demandChanging) => {
+      if (activeBlockSession.hasOpenGroupDraft() || activeBlockSession.hasUnconfirmed()) {
+        throw new Error("Bảng “Cụm tiết liền nhau theo lớp / môn” còn thẻ đang chỉnh sửa chưa xác nhận. Hãy xác nhận hoặc hủy thẻ trước khi lưu.");
+      }
+      const pending = [...pairs.values()].filter(changed);
+      if (!demandChanging && pending.some((row) => row.sizes.length && !validSplit(row))) {
+        throw new Error("Có cách chia cụm chưa khớp số tiết/tuần trong bảng “Cụm tiết liền nhau theo lớp / môn”.");
+      }
+    },
+    save: async () => {
+      if (activeBlockSession.hasOpenGroupDraft() || activeBlockSession.hasUnconfirmed()) {
+        throw new Error("Bảng “Cụm tiết liền nhau theo lớp / môn” còn thẻ đang chỉnh sửa chưa xác nhận. Hãy xác nhận hoặc hủy thẻ trước khi lưu.");
+      }
+      const pending = [...pairs.values()].filter(changed);
+      if (!pending.length) return false;
+      if (pending.some((row) => row.sizes.length && !validSplit(row))) {
+        throw new Error("Có cách chia cụm chưa khớp số tiết/tuần trong bảng “Cụm tiết liền nhau theo lớp / môn”.");
+      }
+      await commitBlockRules(data, pending);
+      undoStack.length = 0;
+      drawOverview();
+      drawEditor();
+      rememberState();
+      showMessage("");
+      return true;
+    },
   };
 
   setView(view);

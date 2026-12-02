@@ -52,7 +52,7 @@ export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
         '" data-column="' + escapeHtml(col) + '"' +
         (col === "so_tuan" ? ' min="1"' : "") +
         (locked ? ' readonly tabindex="-1" placeholder="Tự sinh khi lưu"' : "") +
-        (semesterDate ? ' data-semester-date placeholder="dd/mm/yy"' : "") +
+        (semesterDate ? ' data-semester-date data-base-date="' + escapeHtml(row[col] ?? "") + '" placeholder="dd/mm/yy"' : "") +
         ' value="' + escapeHtml(value ?? "") + '">';
       if (semesterDate) {
         html += '<span class="semester-calendar">' +
@@ -76,11 +76,12 @@ export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
     const column = input.dataset.column;
 
     button.addEventListener("click", () => {
-      calendar.value = readGridValue(input, row[column]);
+      calendar.value = readGridValue(input, input.dataset.baseDate ?? row[column]);
       calendar.showPicker();
     });
     calendar.addEventListener("change", () => {
       row[column] = calendar.value;
+      input.dataset.baseDate = calendar.value;
       input.value = displaySemesterDate(calendar.value);
       onChange();
     });
@@ -89,7 +90,7 @@ export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
     input.addEventListener("input", () => {
       const row = Number(input.dataset.row);
       const column = input.dataset.column;
-      if (!input.hasAttribute("data-semester-date")) rows[row][column] = input.value;
+      rows[row][column] = readGridValue(input, input.dataset.baseDate ?? rows[row][column]);
       onChange();
     });
   });
@@ -123,10 +124,11 @@ export function confirmDelete(button) {
 }
 
 export function captureVisibleInputs(wrap, rows) {
+  if (!rows) return;
   wrap.querySelectorAll("input[data-row]").forEach((input) => {
     const row = rows[Number(input.dataset.row)];
     const column = input.dataset.column;
-    row[column] = readGridValue(input, row[column]);
+    row[column] = readGridValue(input, input.dataset.baseDate ?? row[column]);
   });
 }
 export function focusCell(wrap, row, column) {

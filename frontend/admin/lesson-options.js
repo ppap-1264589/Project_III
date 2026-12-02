@@ -15,19 +15,125 @@ const drafts = new Map();
 const selections = new Map();
 const overviewCache = new Map();
 const detailCache = new Map();
+let activeOptionSession = null;
 
 export function invalidateOptionCache() {
   overviewCache.clear();
   detailCache.clear();
 }
-export const discardOptionDrafts = () => drafts.clear();
+export function discardOptionDrafts() {
+  drafts.clear();
+  activeOptionSession = null;
+}
 const keyOf = JSON.stringify;
 const oppositeMode = (mode) => mode === "allow" ? "forbid" : "allow";
+const sameRows = (a, b) => keyOf(a.map(keyOf).sort()) === keyOf(b.map(keyOf).sort());
+const slotLabelOf = (slot) => `${slot.weekday} · ${slot.session} · Tiết ${slot.period}`;
+const slotTimeOf = (slot) => busySlotKey({ thu: slot.weekday, buoi: slot.session, tiet_so: slot.period });
+const rowsForScope = (rows, scope, owner, id) => {
+  const index = kinds.indexOf(scope) + 2;
+  return rows.filter((row) => row[index] === owner && (id === undefined || row[1] === id));
+};
 
 function confirmedRows(state, kind) {
   const index = kinds.indexOf(kind) + 2;
   return state.rows.filter((row) => !state.pending.has(keyOf([row[index], row[1]])))
     .concat(...state.pending.values());
+}
+
+function hasUnconfirmedOptionEdits(state, scope) {
+  if (state.edits.size > 0) return true;
+  for (const [key, pendingRows] of state.pending) {
+    const [owner, id] = JSON.parse(key);
+    if (!sameRows(pendingRows, rowsForScope(state.rows, scope, owner, id))) return true;
+  }
+  return false;
+}
+
+export function dirtyOptionScopes() {
+  const dirty = [];
+  for (const [table, [scope]] of Object.entries(lessonOptionTables)) {
+    const state = drafts.get(scope);
+    if (!state) continue;
+    if (!sameRows(state.rows, state.previous) || hasUnconfirmedOptionEdits(state, scope)) {
+      dirty.push(table);
+    }
+  }
+  return dirty;
+}
+
+export function validateOptionDrafts() {
+  for (const [, [scope, , title]] of Object.entries(lessonOptionTables)) {
+    const state = drafts.get(scope);
+    if (state && hasUnconfirmedOptionEdits(state, scope)) {
+      throw new Error(`Bảng “${title}” còn tiết đang chỉnh sửa chưa xác nhận (✓). Hãy xác nhận hoặc bỏ chọn trước khi lưu.`);
+    }
+  }
+}
+
+function checkAvailabilityConflicts(scope, metadata, tables, rows, baseline) {
+  const others = new Set(kinds.filter((kind) => kind !== scope && drafts.has(kind))
+    .flatMap((kind) => confirmedRows(drafts.get(kind), kind)).map(keyOf));
+  const previous = new Set(baseline.map(keyOf));
+  const additions = rows.filter((row) => !previous.has(keyOf(row)));
+  const unsavedBusy = {
+    class: new Set((tables.Lop_Ban ?? []).map((row) => keyOf([row.lop_id, busySlotKey(row)]))),
+    teacher: new Set((tables.GV_Ban ?? []).map((row) => keyOf([row.giao_vien_id, busySlotKey(row)]))),
+  };
+  const assignmentBlocked = (kind, owner, slot) =>
+    unsavedBusy[kind]?.has(keyOf([owner, slotTimeOf(slot)]))
+    || metadata.busy_slots_by_kind?.[kind]?.[owner]?.includes(slot.id);
+  const conflictsBySlot = new Map();
+  const slotsById = new Map(metadata.slots.map((slot) => [slot.id, slot]));
+  for (const [mode, id, classId, subjectId, teacherId] of additions) {
+    const slot = slotsById.get(id);
+    if (!slot) continue;
+    const className = metadata.names.class[classId] ?? classId;
+    const subjectName = metadata.names.subject[subjectId] ?? subjectId;
+    const teacherName = metadata.names.teacher[teacherId] ?? teacherId;
+    const reasons = [];
+    if (assignmentBlocked("class", classId, slot)) reasons.push(`lớp ${className} không thể học`);
+    if (assignmentBlocked("teacher", teacherId, slot)) reasons.push(`giáo viên ${teacherName} (${teacherId}) không thể dạy`);
+    if (!reasons.length) continue;
+    if (!conflictsBySlot.has(id)) conflictsBySlot.set(id, []);
+    conflictsBySlot.get(id).push(
+      `• ${modes[mode]} — ${className} · ${subjectName} · ${teacherName} (${teacherId}): ${reasons.join("; ")}.`,
+    );
+  }
+  if (conflictsBySlot.size) {
+    const details = metadata.slots.flatMap((slot) => conflictsBySlot.has(slot.id)
+      ? [slotLabelOf(slot), ...conflictsBySlot.get(slot.id)] : []);
+    throw new Error(["Kiểm tra các phương án trùng giờ dưới đây.", ...details].join("\n"));
+  }
+  if (additions.some(([mode, ...ids]) => others.has(keyOf([oppositeMode(mode), ...ids])))) {
+    throw new Error("Phương án trùng với một phương án đối diện đã xác nhận ở bảng khác.");
+  }
+}
+
+export async function saveOptionDrafts(tables) {
+  validateOptionDrafts();
+  const toSave = Object.values(lessonOptionTables)
+    .map(([scope]) => ({ scope, state: drafts.get(scope) }))
+    .filter(({ state }) => state && !sameRows(state.rows, state.previous));
+  if (!toSave.length) return false;
+  toSave.sort((a, b) => {
+    const prevA = new Set(a.state.previous.map(keyOf));
+    const prevB = new Set(b.state.previous.map(keyOf));
+    const hasAddA = a.state.rows.some((row) => !prevA.has(keyOf(row))) ? 1 : 0;
+    const hasAddB = b.state.rows.some((row) => !prevB.has(keyOf(row))) ? 1 : 0;
+    return hasAddA - hasAddB;
+  });
+  const metadata = await cachedRead(overviewCache, {});
+  for (const { scope, state } of toSave) {
+    checkAvailabilityConflicts(scope, metadata, tables, state.rows, state.previous);
+    await request({ scope, preview: false }, { rows: state.rows, previous: state.previous });
+    state.previous = metadata.rows_by_scope[scope] = state.rows;
+    detailCache.clear();
+  }
+  if (activeOptionSession?.isConnected()) {
+    await activeOptionSession.refresh(metadata);
+  }
+  return true;
 }
 
 async function request(params, payload) {
@@ -61,7 +167,7 @@ function cachedRead(cache, params) {
   return cache.get(key);
 }
 
-export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showSaveSuccess) {
+export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables, showSaveSuccess, onChange) {
   const [scope, title] = lessonOptionTables[table];
   const ownerIndex = kinds.indexOf(scope) + 2;
   const noun = title.toLowerCase();
@@ -90,20 +196,17 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
   const slotKey = (owner, id) => keyOf([owner, id]);
   const rowsFor = (rows, owner, id) => rows.filter((row) =>
     row[ownerIndex] === owner && (id === undefined || row[1] === id));
-  const slotLabel = (slot) => `${slot.weekday} · ${slot.session} · Tiết ${slot.period}`;
+  const slotLabel = slotLabelOf;
   const checkedSlots = () => state.selected.get(entity.value) ?? new Set();
   const unsavedBusy = {
     class: new Set((tables.Lop_Ban ?? []).map((row) => keyOf([row.lop_id, busySlotKey(row)]))),
     teacher: new Set((tables.GV_Ban ?? []).map((row) => keyOf([row.giao_vien_id, busySlotKey(row)]))),
   };
-  const slotTime = (slot) => busySlotKey({ thu: slot.weekday, buoi: slot.session, tiet_so: slot.period });
+  const slotTime = slotTimeOf;
   const locallyBlocked = (kind, owner, slot) => unsavedBusy[kind]?.has(keyOf([owner, slotTime(slot)]));
-  const assignmentBlocked = (kind, owner, slot) =>
-    locallyBlocked(kind, owner, slot) || metadata.busy_slots_by_kind?.[kind]?.[owner]?.includes(slot.id);
   const blockedSlots = (owner) => metadata.slots.filter((slot) =>
     metadata.busy_slots_by_kind[scope]?.[owner]?.includes(slot.id) || locallyBlocked(scope, owner, slot)
   ).map((slot) => slot.id);
-  const sameRows = (a, b) => keyOf(a.map(keyOf).sort()) === keyOf(b.map(keyOf).sort());
   const replaceSlot = (rows, owner, id, replacement) =>
     rows.filter((row) => row[ownerIndex] !== owner || row[1] !== id).concat(replacement);
 
@@ -154,6 +257,7 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
     clearOwner.hidden = !rowsFor(state.rows, entity.value).length
       && ![...state.pending.keys()].some((key) => JSON.parse(key)[0] === entity.value);
     clearAll.disabled = busy;
+    onChange?.();
   }
 
   function drawSelection() {
@@ -430,35 +534,7 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
   }
 
   function updateRequest(rows, preview = false) {
-    const others = new Set(kinds.filter((kind) => kind !== scope && drafts.has(kind))
-      .flatMap((kind) => confirmedRows(drafts.get(kind), kind)).map(keyOf));
-    const previous = new Set(state.rows.map(keyOf));
-    const additions = rows.filter((row) => !previous.has(keyOf(row)));
-    const conflictsBySlot = new Map();
-    const slotsById = new Map(metadata.slots.map((slot) => [slot.id, slot]));
-    for (const [mode, id, classId, subjectId, teacherId] of additions) {
-      const slot = slotsById.get(id);
-      if (!slot) continue;
-      const className = metadata.names.class[classId] ?? classId;
-      const subjectName = metadata.names.subject[subjectId] ?? subjectId;
-      const teacherName = metadata.names.teacher[teacherId] ?? teacherId;
-      const reasons = [];
-      if (assignmentBlocked("class", classId, slot)) reasons.push(`lớp ${className} không thể học`);
-      if (assignmentBlocked("teacher", teacherId, slot)) reasons.push(`giáo viên ${teacherName} (${teacherId}) không thể dạy`);
-      if (!reasons.length) continue;
-      if (!conflictsBySlot.has(id)) conflictsBySlot.set(id, []);
-      conflictsBySlot.get(id).push(
-        `• ${modes[mode]} — ${className} · ${subjectName} · ${teacherName} (${teacherId}): ${reasons.join("; ")}.`
-      );
-    }
-    if (conflictsBySlot.size) {
-      const details = metadata.slots.flatMap((slot) => conflictsBySlot.has(slot.id)
-        ? [slotLabel(slot), ...conflictsBySlot.get(slot.id)] : []);
-      throw new Error(["Kiểm tra các phương án trùng giờ dưới đây.", ...details].join("\n"));
-    }
-    if (additions.some(([mode, ...ids]) => others.has(keyOf([oppositeMode(mode), ...ids])))) {
-      throw new Error("Phương án trùng với một phương án đối diện đã xác nhận ở bảng khác.");
-    }
+    checkAvailabilityConflicts(scope, metadata, tables, rows, preview ? state.rows : state.previous);
     return request({ scope, preview }, { rows, previous: state.previous });
   }
 
@@ -608,6 +684,14 @@ export async function renderLessonOptions(wrap, table, saveAll, clearAll, tables
     const selection = selections.get(scope);
     const remembered = sessionStorage.getItem(entityKey);
     if (remembered !== null && Object.hasOwn(metadata.names[scope], remembered)) entity.value = remembered;
+    activeOptionSession = {
+      isConnected: () => panel.isConnected,
+      refresh: async (nextMetadata) => {
+        if (!panel.isConnected) return;
+        metadata = nextMetadata;
+        await openSlot(slotId && metadata.slots.some((slot) => slot.id === slotId) ? slotId : null);
+      },
+    };
     openSlot(entity.value === selection?.entity && checkedSlots().has(selection?.slot)
       && metadata.slots.some((slot) => slot.id === selection?.slot)
       ? selection.slot : null);
