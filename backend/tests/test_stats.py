@@ -175,6 +175,37 @@ class TimetableStatsTests(unittest.TestCase):
             self.assertEqual(populated["class_subject_matrix"]["rows"][0]["total_teachers"], 1)
             self.assertEqual(populated["teacher_daily_distribution"]["total_single_sessions"], 1)
 
+    def test_save_and_load_saved_timetable_preserves_solve_seconds(self):
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        sessions = sessionmaker(bind=engine)
+        with sessions.begin() as session:
+            session.add(models.Subject(id="SUB1", name="Toán"))
+
+        payload = timetable.SavedResult(
+            status="optimal",
+            message="Đã xếp 1 tiết cho một tuần mẫu, tổng 0 tiết trống của giáo viên.",
+            warnings=[],
+            semester={"name": "HK1", "start_date": "2026-09-07", "end_date": "2026-09-13", "weeks": 1},
+            weeks=[{"week": 1, "start": "2026-09-07", "end": "2026-09-13", "lesson_count": 1, "holidays": []}],
+            lessons=[{**self._sample_schedule()[0], "week": 1, "date": "2026-09-07"}],
+            teacher_loads=[timetable.TeacherLoad(teacher_id="T1", teacher="GV A", periods=1, gaps=0)],
+            classes={"C1": "6A1"},
+            slots=self._sample_slots()[:1],
+            objective_mode=1,
+            solve_seconds=4.56,
+        )
+        with patch.object(timetable, "SessionLocal", sessions):
+            self.assertEqual(timetable.save_timetable(payload), {"saved": True})
+            loaded = timetable.load_saved_timetable()
+            self.assertAlmostEqual(loaded["solve_seconds"], 4.56)
+
+            legacy_payload = payload.model_copy(update={"solve_seconds": None})
+            self.assertEqual(timetable.save_timetable(legacy_payload), {"saved": True})
+            loaded_legacy = timetable.load_saved_timetable()
+            self.assertIsNone(loaded_legacy["solve_seconds"])
+
 
 if __name__ == "__main__":
     unittest.main()

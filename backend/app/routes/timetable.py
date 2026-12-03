@@ -67,6 +67,7 @@ class SavedResult(BaseModel):
     classes: dict[str, str]
     slots: list[dict] = Field(min_length=1)
     objective_mode: int | None = Field(default=None, ge=0, le=1)
+    solve_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     stats: dict | None = None
 
 

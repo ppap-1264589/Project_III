@@ -271,6 +271,12 @@ function waitForSolveEvent(url) {
   });
 }
 
+function formatSolveMessage(data) {
+  return Number.isFinite(data.solve_seconds)
+    ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
+    : data.message;
+}
+
 async function solve() {
   const limit = $("solveTimeLimit");
   if (!limit.reportValidity()) return;
@@ -308,9 +314,7 @@ async function solve() {
     clearInterval(elapsedTimer);
     elapsedTimer = null;
     const { data } = result;
-    const message = Number.isFinite(data.solve_seconds)
-      ? `${data.message} Thời gian chạy bộ giải ${data.solve_seconds.toFixed(2)} giây.`
-      : data.message;
+    const message = formatSolveMessage(data);
     if (data.status === "cancelled") {
       box.textContent = message;
       return;
@@ -336,7 +340,7 @@ async function solve() {
 
 function loadSaved() {
   return scheduleRequest(savedUrl, {}, "Đang tải lời giải…", (data) => {
-    renderSchedule(data, "Đã tải thời khóa biểu đã lưu. " + data.message);
+    renderSchedule(data, `Đã tải thời khóa biểu đã lưu. ${formatSolveMessage(data)}`);
     unsaved = false;
   });
 }
