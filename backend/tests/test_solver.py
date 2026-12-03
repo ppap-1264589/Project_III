@@ -384,6 +384,47 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "infeasible")
         self.assertIn("CONFLICT_DAILY_LIMIT", {issue["code"] for issue in result["diagnostics"]})
 
+    def test_span_gap_ignores_teacher_busy_slot_and_counts_only_free_holes(self):
+        slots = [{"id": f"P{i}", "weekday": "Thứ Hai", "session": "Sáng", "period": i} for i in range(1, 5)]
+        # P2 bị chặn bởi GV_Ban (không phải tiết trống), P3 bị chặn bởi Lop_Ban (GV rảnh -> là tiết trống).
+        result = self.solve(
+            demands={("C1", "S1"): 2},
+            qualified={("T1", "S1")},
+            slots=slots,
+            teacher_busy={("T1", "Thứ Hai", "Sáng", 2)},
+            class_busy={("C1", "Thứ Hai", "Sáng", 3)},
+        )
+        self.assertEqual(result["status"], "optimal")
+        self.assertEqual([row["slot_id"] for row in result["schedule"]], ["P1", "P4"])
+        self.assertEqual(result["teacher_loads"][0]["gaps"], 1)
+
+        # Khi cả P2 và P3 đều nằm trong GV_Ban thì không tính là tiết trống.
+        result_no_gap = self.solve(
+            demands={("C1", "S1"): 2},
+            qualified={("T1", "S1")},
+            slots=slots,
+            teacher_busy={("T1", "Thứ Hai", "Sáng", 2), ("T1", "Thứ Hai", "Sáng", 3)},
+        )
+        self.assertEqual(result_no_gap["status"], "optimal")
+        self.assertEqual(result_no_gap["teacher_loads"][0]["gaps"], 0)
+
+    def test_grouped_blocks_infeasible_reports_conflict_core(self):
+        slots = [
+            {"id": f"{day}-{p}", "weekday": day, "session": "Sáng", "period": p}
+            for day in ("Thứ Hai", "Thứ Ba") for p in (1, 2)
+        ]
+        result = self.solve(
+            demands={("C1", "S1"): 4, ("C2", "S1"): 2},
+            qualified={("T1", "S1"), ("T2", "S1")},
+            slots=slots,
+            max_periods=3,
+            block_rules={("C1", "S1"): ([2, 2], "different_days", True, [[0, 1]])},
+        )
+        self.assertEqual(result["status"], "infeasible")
+        codes = {issue["code"] for issue in result["diagnostics"]}
+        self.assertIn("CONFLICT_LESSON_BLOCK", codes)
+        self.assertIn("CONFLICT_WEEKLY_MAXIMUM", codes)
+
 
 if __name__ == "__main__":
     unittest.main()
