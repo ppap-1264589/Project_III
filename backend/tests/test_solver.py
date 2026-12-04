@@ -425,6 +425,29 @@ class SolverTests(unittest.TestCase):
         self.assertIn("CONFLICT_LESSON_BLOCK", codes)
         self.assertIn("CONFLICT_WEEKLY_MAXIMUM", codes)
 
+    def test_teacher_minimum_detects_cross_table_intersection_shortfall(self):
+        slots = [
+            {"id": f"S{p}", "weekday": "Thứ Hai", "session": "Sáng", "period": p} for p in (1, 2, 3)
+        ] + [
+            {"id": f"C{p}", "weekday": "Thứ Hai", "session": "Chiều", "period": p} for p in (1, 2, 3)
+        ]
+        # T1 bận Sáng T1, T2 (còn 4 khung rảnh cá nhân >= min=2), nhưng môn S1 cấm toàn bộ buổi Chiều -> chỉ còn 1 khung thực tế (S3).
+        result = solve_timetable(
+            demands={("C1", "S1"): 2},
+            teacher_subjects={("T1", "S1")},
+            slots=slots,
+            teacher_busy={("T1", "Thứ Hai", "Sáng", 1), ("T1", "Thứ Hai", "Sáng", 2)},
+            subject_busy={("S1", "Thứ Hai", "Chiều", p) for p in (1, 2, 3)},
+            teacher_names={"T1": "GV A"},
+            class_names={"C1": "6A"},
+            subject_names={"S1": "Thể dục"},
+            min_periods=2,
+            workers=1,
+        )
+        self.assertEqual(result["status"], "infeasible")
+        codes = {issue["code"] for issue in result["diagnostics"]}
+        self.assertIn("TEACHER_INSUFFICIENT_USABLE_SLOTS", codes)
+
 
 if __name__ == "__main__":
     unittest.main()

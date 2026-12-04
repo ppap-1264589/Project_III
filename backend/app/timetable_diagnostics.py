@@ -114,7 +114,7 @@ def _check_weekly_totals(data, limits):
 
 
 def _check_teacher_minimum(data, min_periods, names):
-    """Giáo viên chưa có môn hoặc không đủ giờ rảnh để đạt mức tối thiểu."""
+    """Giáo viên chưa có môn hoặc không đủ giờ rảnh thực tế để đạt mức tối thiểu."""
     issues = []
     if min_periods <= 0:
         return issues
@@ -134,6 +134,21 @@ def _check_teacher_minimum(data, min_periods, names):
                 f"nên không thể đạt {min_periods} tiết/tuần.",
                 "Hãy mở thêm giờ dạy hoặc giảm mức tối thiểu.",
             ))
+        else:
+            usable_slots = {
+                slot["id"]
+                for class_id, subject_id in data.demands
+                if teacher_id in data.eligible_teachers(class_id, subject_id)
+                for slot in data.common_free_slots(class_id, subject_id, teacher_id)
+            }
+            if len(usable_slots) < min_periods:
+                issues.append(Diagnostic(
+                    "TEACHER_INSUFFICIENT_USABLE_SLOTS",
+                    f"Giáo viên {name} còn {len(free_slots)} khung giờ rảnh cá nhân, nhưng sau khi gộp giờ bận "
+                    f"của các lớp và giờ cấm của các môn phụ trách chỉ còn {len(usable_slots)} khung thực tế "
+                    f"có thể đứng lớp (thấp hơn mức tối thiểu {min_periods} tiết/tuần).",
+                    "Hãy mở thêm giờ ở bảng giờ bận giáo viên/lớp/môn, bổ sung lớp–môn phụ trách hoặc giảm mức tối thiểu.",
+                ))
     return issues
 
 

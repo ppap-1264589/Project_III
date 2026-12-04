@@ -37,15 +37,38 @@ const periodKey = ({ session, period }) => JSON.stringify([session, period]);
 let schedule;
 let currentGrid;
 
+function subjectEntries() {
+  const fromStats = schedule.stats?.class_subject_matrix?.subjects;
+  if (Array.isArray(fromStats) && fromStats.length) {
+    return fromStats.map((name) => [name, name]);
+  }
+  const seen = new Set();
+  for (const lesson of schedule.lessons || []) {
+    if (lesson.subject) seen.add(lesson.subject);
+  }
+  return [...seen]
+    .sort((a, b) => a.localeCompare(b, "vi", { numeric: true }))
+    .map((name) => [name, name]);
+}
+
 function populateEntities() {
-  const byClass = $("viewSelect").value === "class";
-  const entries = byClass ? Object.entries(schedule.classes) :
-    schedule.teacher_loads.map(({ teacher_id, teacher }) => [teacher_id, teacher]);
-  entries.sort((a, b) => (byClass ? a[1].localeCompare(b[1], "vi", { numeric: true })
-    : a[0].localeCompare(b[0], "vi", { numeric: true })));
-  $("entityLabel").textContent = byClass ? "Lớp" : "Giáo viên";
+  const view = $("viewSelect").value;
+  let entries;
+  if (view === "class") {
+    entries = Object.entries(schedule.classes)
+      .sort((a, b) => a[1].localeCompare(b[1], "vi", { numeric: true }));
+    $("entityLabel").textContent = "Lớp";
+  } else if (view === "subject") {
+    entries = subjectEntries();
+    $("entityLabel").textContent = "Môn";
+  } else {
+    entries = schedule.teacher_loads
+      .map(({ teacher_id, teacher }) => [teacher_id, teacher])
+      .sort((a, b) => a[0].localeCompare(b[0], "vi", { numeric: true }));
+    $("entityLabel").textContent = "Giáo viên";
+  }
   $("entitySelect").replaceChildren(...entries.map(([id, name]) => new Option(
-    byClass ? (id === name ? name : `${name} (${id})`) : formatTeacherLabel(id, name), id,
+    view === "teacher" ? formatTeacherLabel(id, name) : (name || id), id,
   )));
   showWeek();
 }
@@ -53,14 +76,25 @@ function populateEntities() {
 function showGrid(week, lessons) {
   const view = $("viewSelect").value;
   const entity = $("entitySelect").selectedOptions[0];
-  const selected = lessons.filter((lesson) => lesson[`${view}_id`] === entity?.value);
+  const selected = lessons.filter((lesson) => (
+    view === "subject" ? lesson.subject === entity?.value : lesson[`${view}_id`] === entity?.value
+  ));
   const slots = schedule.slots.filter((slot) => slot.day !== null);
   const days = [...new Set(slots.map((slot) => slot.day))].sort((a, b) => a - b);
   const periods = [...new Map(slots.map((slot) => [periodKey(slot), slot])).values()]
     .sort((a, b) => a.session_order - b.session_order ||
       a.session.localeCompare(b.session, "vi") || a.period - b.period);
   const slotIds = new Map(slots.map((slot) => [`${slot.day}:${periodKey(slot)}`, slot.id]));
-  const assigned = new Map(selected.map((lesson) => [lesson.slot_id, lesson]));
+  const assigned = new Map();
+  for (const lesson of selected) {
+    if (!assigned.has(lesson.slot_id)) assigned.set(lesson.slot_id, []);
+    assigned.get(lesson.slot_id).push(lesson);
+  }
+  for (const list of assigned.values()) {
+    if (list.length > 1) {
+      list.sort((a, b) => String(a.class ?? "").localeCompare(String(b.class ?? ""), "vi", { numeric: true }));
+    }
+  }
   const dates = days.map((day) => {
     const date = new Date(`${week.start}T00:00:00Z`);
     date.setUTCDate(date.getUTCDate() + day);
@@ -75,14 +109,20 @@ function showGrid(week, lessons) {
     ...days.map((day, i) => {
       const id = slotIds.get(`${day}:${periodKey(slot)}`);
       if (id === undefined || holidays[i] || dates[i] < schedule.semester.start_date || dates[i] > endDate) return "—";
-      const lesson = assigned.get(id);
-      return lesson ? `${lesson.subject}\n${view === "class" ? lesson.teacher : lesson.class}` : "";
+      const cellLessons = assigned.get(id);
+      if (!cellLessons || !cellLessons.length) return "";
+      if (view === "subject") {
+        return cellLessons.map((lesson) => `${lesson.class} · ${lesson.teacher}`).join("\n");
+      }
+      const lesson = cellLessons[0];
+      return `${lesson.subject}\n${view === "class" ? lesson.teacher : lesson.class}`;
     }),
   ]);
+  const viewTitle = view === "class" ? "lớp" : view === "subject" ? "môn" : "giáo viên";
   $("export").disabled = !entity || !days.length;
   $("weekSummary").textContent = entity ? `${entity.text} · ${selected.length} tiết trong tuần` : "Chưa có đối tượng để xem.";
   currentGrid = {
-    title: `Thời khóa biểu ${view === "class" ? "lớp" : "giáo viên"} ${entity?.text ?? ""}`,
+    title: `Thời khóa biểu ${viewTitle} ${entity?.text ?? ""}`,
     subtitle: `${schedule.semester.name} · Tuần ${week.week} · ${vnDate(week.start)} – ${vnDate(week.end)}`,
     headings,
     rows,
@@ -123,7 +163,7 @@ async function exportWeek() {
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${grid.title} - Tuần ${week}.xlsx`;
+    link.download = `${grid.title.replace(/[\\/:*?"<>|]/g, "-")} - Tuần ${week}.xlsx`;
     document.body.append(link);
     link.click();
     link.remove();

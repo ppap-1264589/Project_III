@@ -30,10 +30,14 @@ def export_weekly_grid(grid: WeeklyGrid) -> Response:
             cell.alignment = Alignment(vertical="center", wrap_text=True)
             if index <= 3:
                 cell.font = Font(bold=True, color="FFFFFF" if index == 3 else "173B5F")
-            if index == 3 or (index > 3 and (column == 1 or "\n" in value)):
+            if index == 3 or (index > 3 and (column == 1 or (value and value != "—"))):
                 color = "173B5F" if index == 3 else "E8F1FA"
                 cell.fill = PatternFill("solid", fgColor=color)
-        sheet.row_dimensions[index].height = 24 if index <= 2 else 38
+        if index <= 2:
+            sheet.row_dimensions[index].height = 24
+        else:
+            max_lines = max((value.count("\n") + 1 for value in values), default=1)
+            sheet.row_dimensions[index].height = max(38, 16 * max_lines + 6)
 
     sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=width)
     sheet.merge_cells(start_row=2, start_column=1, end_row=2, end_column=width)
