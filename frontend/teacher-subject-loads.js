@@ -48,13 +48,41 @@ function teacherStatsTableHtml(teachers, hasTimetable, escapeHtml) {
       "</tr>";
   }).join("");
 
+  let totalPeriods = 0;
+  let totalGaps = 0;
+  let hasGapData = false;
+  for (const teacher of teachers) {
+    totalPeriods += Number(teacher.assigned_periods ?? 0);
+    if (teacher.gaps !== null && teacher.gaps !== undefined) {
+      hasGapData = true;
+      totalGaps += Number(teacher.gaps);
+    }
+  }
+
+  let foot = "";
+  if (hasTimetable) {
+    const totalGapHtml = !hasGapData
+      ? '<span class="muted">—</span>'
+      : totalGaps > 0
+        ? '<span class="stat-pill is-warn">' + totalGaps + "</span>"
+        : "0";
+    foot = "<tfoot><tr>" +
+      '<th scope="row" class="teacher-name-col">Tổng cộng</th>' +
+      '<td class="num total-col">' + totalPeriods + "</td>" +
+      '<td class="subject-col"><span class="muted">—</span></td>' +
+      '<td class="num total-col" title="Tổng số tiết trống xen kẽ của toàn bộ giáo viên">' + totalGapHtml + "</td>" +
+      '<td class="num is-not-summed" title="Chỉ thống kê theo từng giáo viên">—</td>' +
+      "</tr></tfoot>";
+  }
+
+  const gapHeaderTip = "Số tiết rảnh bị kẹp giữa hai tiết dạy trong cùng một buổi (không tính giờ giáo viên đã đánh dấu bận)";
   return '<table class="stats-table teacher-stats-table"><thead><tr>' +
     "<th>Giáo viên</th>" +
     '<th class="num">Tổng tiết/tuần</th>' +
     "<th>Phân công môn dạy</th>" +
-    '<th class="num">Tiết trống</th>' +
+    '<th class="num has-tip" title="' + escapeHtml(gapHeaderTip) + '">Tiết trống xen kẽ</th>' +
     '<th class="num">Số lớp phụ trách</th>' +
-    "</tr></thead><tbody>" + rows + "</tbody></table>";
+    "</tr></thead><tbody>" + rows + "</tbody>" + foot + "</table>";
 }
 
 function classSubjectMatrixHtml(matrix, escapeHtml) {
@@ -142,5 +170,54 @@ function teacherDailyDistributionHtml(dist, escapeHtml) {
       '<td class="summary-col">' + singleHtml + "</td></tr>";
   }).join("");
 
-  return '<table class="stats-matrix teacher-daily-matrix"><thead>' + head + "</thead><tbody>" + body + "</tbody></table>";
+  const dayTotals = Array.isArray(dist.day_totals) && dist.day_totals.length === dist.days.length
+    ? dist.day_totals
+    : dist.days.map((_, dayIndex) => {
+      let total = 0;
+      const bySession = new Map();
+      for (const row of dist.rows) {
+        const cell = row.cells?.[dayIndex];
+        if (!cell) continue;
+        total += Number(cell.total ?? 0);
+        for (const item of cell.sessions || []) {
+          const name = String(item.session ?? "");
+          bySession.set(name, (bySession.get(name) || 0) + Number(item.count ?? 0));
+        }
+      }
+      const sessions = [...bySession.entries()]
+        .filter(([, count]) => count > 0)
+        .map(([session, count]) => ({ session, count }));
+      return { total, sessions };
+    });
+
+  const footerDayCells = dayTotals.map((daySummary, index) => {
+    const total = Number(daySummary?.total ?? 0);
+    if (!total) return '<td class="matrix-zero">—</td>';
+    const dayLabel = dist.days[index]?.label ?? "";
+    const sessions = daySummary.sessions || [];
+    const parts = sessions.map((item) => escapeHtml(shortSessionLabel(item.session) + ":" + item.count));
+    const tipParts = sessions.map((item) => item.session + ": " + item.count + " tiết");
+    const tip = dayLabel + " — Tổng " + total + " tiết" + (tipParts.length ? " (" + tipParts.join(" · ") + ")" : "");
+    return '<td class="daily-cell has-tip" title="' + escapeHtml(tip) + '">' +
+      '<span class="daily-total">' + total + "</span>" +
+      (parts.length ? '<span class="daily-sessions">' + parts.join(" · ") + "</span>" : "") +
+      "</td>";
+  }).join("");
+
+  const totalSingleSessions = dist.total_single_sessions !== null && dist.total_single_sessions !== undefined
+    ? Number(dist.total_single_sessions)
+    : dist.rows.reduce((sum, row) => sum + Number(row.single_period_sessions ?? 0), 0);
+  const totalSingleHtml = totalSingleSessions > 0
+    ? '<span class="stat-pill is-warn">' + totalSingleSessions + "</span>"
+    : "0";
+
+  const foot = '<tfoot><tr><th scope="row" class="teacher-name-col">Tổng cộng</th>' +
+    footerDayCells +
+    '<td class="summary-col is-not-summed" title="Chỉ thống kê theo từng giáo viên">—</td>' +
+    '<td class="summary-col is-not-summed" title="Chỉ thống kê theo từng giáo viên">—</td>' +
+    '<td class="summary-col is-not-summed" title="Chỉ thống kê theo từng giáo viên">—</td>' +
+    '<td class="summary-col total-single-col" title="Tổng số buổi chỉ dạy 1 tiết toàn trường">' + totalSingleHtml + "</td>" +
+    "</tr></tfoot>";
+
+  return '<table class="stats-matrix teacher-daily-matrix"><thead>' + head + "</thead><tbody>" + body + "</tbody>" + foot + "</table>";
 }

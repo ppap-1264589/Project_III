@@ -21,7 +21,7 @@ Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ 
 - **Khung giờ học** là lưới kéo thả theo tuần (khung loại **Tiết học** và **Hoạt động**).
 - **Giờ lớp không thể học** và **Giờ giáo viên không thể dạy** dùng cùng lưới khung giờ để đánh dấu các tiết bị chặn theo tuần.
 - **Cụm tiết liền nhau** hỗ trợ chia số tiết của cặp lớp–môn thành các cụm tiết liên tiếp, chọn phân bổ (cùng buổi / khác buổi / khác ngày) và nhóm giáo viên phụ trách từng cụm.
-- **Hàm mục tiêu** hỗ trợ chọn giữa tìm lịch hợp lệ hoặc tối ưu giảm tổng số tiết trống của giáo viên giữa hai tiết dạy trong cùng một buổi.
+- **Hàm mục tiêu** hỗ trợ chọn giữa tìm lịch hợp lệ hoặc tối ưu giảm tổng số tiết trống xen kẽ của giáo viên giữa hai tiết dạy trong cùng một buổi.
 
 ## Xếp thời khóa biểu và xuất kết quả
 

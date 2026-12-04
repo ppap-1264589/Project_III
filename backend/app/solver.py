@@ -54,8 +54,8 @@ Mô hình hóa bài toán (thuần biến nhị phân 0/1, không dùng mẹo LP
 ---------------------------------------
   - Pha 1 (tìm lịch hợp lệ): giải mô hình chỉ gồm 5 nhóm ràng buộc cứng.
     Nếu `objective_mode == 0`, dừng và trả ngay lịch hợp lệ đầu tiên.
-  - Pha 2 (khi `objective_mode == 1`): tối ưu giảm tổng số tiết trống của giáo viên.
-    Định nghĩa trực tiếp tiết trống tại vị trí rảnh i trong một buổi:
+  - Pha 2 (khi `objective_mode == 1`): tối ưu giảm tổng số tiết trống xen kẽ của giáo viên.
+    Định nghĩa trực tiếp tiết trống xen kẽ tại vị trí rảnh i trong một buổi:
       has_before = max(các tiết dạy trước i)
       has_after  = max(các tiết dạy sau i)
       gap[i] ≥ has_before + has_after − busy[i] − 1
@@ -453,10 +453,10 @@ class _ModelBuilder:
             elif upper < available:
                 self._require(self.model.Add(daily_load <= upper), group)
 
-    # ---- Pha 2: hàm mục tiêu giảm tiết trống giáo viên (định nghĩa trực tiếp) ----
+    # ---- Pha 2: hàm mục tiêu giảm tiết trống xen kẽ giáo viên (định nghĩa trực tiếp) ----
 
     def minimize_teacher_gaps(self) -> list[cp_model.IntVar]:
-        """Một tiết rảnh `i` là tiết trống khi: có dạy trước `i`, có dạy sau `i`, và `i` không dạy."""
+        """Một tiết rảnh `i` là tiết trống xen kẽ khi: có dạy trước `i`, có dạy sau `i`, và `i` không dạy."""
         model = self.model
         gap_vars = []
 
@@ -469,7 +469,7 @@ class _ModelBuilder:
                 for i in range(1, len(session) - 1):
                     slot_id = session[i]["id"]
                     if slot_id not in free_ids:
-                        continue  # Tiết nằm trong GV_Ban không bị tính là tiết trống.
+                        continue  # Tiết nằm trong GV_Ban không bị tính là tiết trống xen kẽ.
 
                     before_vars = [var for var in busy[:i] if not isinstance(var, int)]
                     after_vars = [var for var in busy[i + 1:] if not isinstance(var, int)]
@@ -509,7 +509,7 @@ def _find_conflict(data: PreparedData, limits: Limits, block_rules: dict, time_l
 
 
 # ---------------------------------------------------------------------------
-# Bước 3: đọc kết quả & pha tối ưu tiết trống
+# Bước 3: đọc kết quả & pha tối ưu tiết trống xen kẽ
 # ---------------------------------------------------------------------------
 
 def _read_schedule(solver: cp_model.CpSolver, lessons: list[Lesson], names: Names) -> list[dict]:
@@ -532,7 +532,7 @@ def _read_schedule(solver: cp_model.CpSolver, lessons: list[Lesson], names: Name
 
 
 def _find_teacher_gaps(schedule: list[dict], data: PreparedData) -> dict:
-    """Các khung là tiết trống của từng giáo viên trong lịch đã xếp."""
+    """Các khung là tiết trống xen kẽ của từng giáo viên trong lịch đã xếp."""
     taught_periods = defaultdict(set)  # (teacher_id, (day, session)) -> các số tiết có dạy
     for row in schedule:
         taught_periods[row["teacher_id"], _session_key(row)].add(row["period"])
@@ -558,7 +558,7 @@ def _find_teacher_gaps(schedule: list[dict], data: PreparedData) -> dict:
 
 
 def _count_teacher_loads(schedule: list[dict], data: PreparedData, names: Names, gaps: dict) -> list[dict]:
-    """Tổng số tiết, số tiết từng môn và số tiết trống của mọi giáo viên."""
+    """Tổng số tiết, số tiết từng môn và số tiết trống xen kẽ của mọi giáo viên."""
     loads = Counter(row["teacher_id"] for row in schedule)
     subjects = defaultdict(Counter)
     for row in schedule:
@@ -576,7 +576,7 @@ def _count_teacher_loads(schedule: list[dict], data: PreparedData, names: Names,
 
 
 def _improve_schedule(builder, phase1_solver, gap_count, deadline, workers):
-    """Pha 2: tối ưu giảm tiết trống từ lịch hợp lệ Pha 1 trong thời gian còn lại."""
+    """Pha 2: tối ưu giảm tiết trống xen kẽ từ lịch hợp lệ Pha 1 trong thời gian còn lại."""
     model = builder.model
     gap_vars = builder.minimize_teacher_gaps()
     model.Add(sum(gap_vars) <= gap_count)
@@ -628,7 +628,7 @@ def solve_timetable(
     min_daily_periods=0,        # số tiết tối thiểu mỗi ngày có dạy
     max_daily_periods=None,     # số tiết tối đa mỗi ngày
     block_rules=None,           # {(class_id, subject_id): (sizes, distribution, same_teacher[, teacher_groups])}
-    objective_mode=1,           # 0: chỉ tìm lịch hợp lệ, 1: giảm tiết trống giáo viên
+    objective_mode=1,           # 0: chỉ tìm lịch hợp lệ, 1: giảm tiết trống xen kẽ giáo viên
     time_limit=30.0,
     workers=None,
 ) -> dict:

@@ -386,7 +386,7 @@ class SolverTests(unittest.TestCase):
 
     def test_span_gap_ignores_teacher_busy_slot_and_counts_only_free_holes(self):
         slots = [{"id": f"P{i}", "weekday": "Thứ Hai", "session": "Sáng", "period": i} for i in range(1, 5)]
-        # P2 bị chặn bởi GV_Ban (không phải tiết trống), P3 bị chặn bởi Lop_Ban (GV rảnh -> là tiết trống).
+        # P2 bị chặn bởi GV_Ban (không phải tiết trống xen kẽ), P3 bị chặn bởi Lop_Ban (GV rảnh -> là tiết trống xen kẽ).
         result = self.solve(
             demands={("C1", "S1"): 2},
             qualified={("T1", "S1")},
@@ -398,7 +398,7 @@ class SolverTests(unittest.TestCase):
         self.assertEqual([row["slot_id"] for row in result["schedule"]], ["P1", "P4"])
         self.assertEqual(result["teacher_loads"][0]["gaps"], 1)
 
-        # Khi cả P2 và P3 đều nằm trong GV_Ban thì không tính là tiết trống.
+        # Khi cả P2 và P3 đều nằm trong GV_Ban thì không tính là tiết trống xen kẽ.
         result_no_gap = self.solve(
             demands={("C1", "S1"): 2},
             qualified={("T1", "S1")},

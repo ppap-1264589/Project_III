@@ -1049,6 +1049,15 @@ button.busy-lesson[aria-pressed="true"]:hover:not(:disabled) {
   white-space: nowrap;
 }
 .stats-table tbody tr:hover td { background: #f8fbff; }
+.stats-table tfoot th,
+.stats-table tfoot td {
+  background: #e9f1fa;
+  border-top: 2px solid var(--border-strong);
+  font-weight: 700;
+  color: var(--text-heading);
+}
+.stats-table tfoot th { text-align: left; }
+.stats-table .is-not-summed { color: #94a3b8; font-weight: 500; }
 .stats-table th.num, .stats-table td.num {
   text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
@@ -1170,6 +1179,22 @@ button.busy-lesson[aria-pressed="true"]:hover:not(:disabled) {
 }
 .teacher-daily-matrix thead th.summary-col { background: #e5eef8; }
 .teacher-daily-matrix td.summary-col { font-weight: 600; color: var(--text-heading); }
+.stats-matrix tfoot th,
+.stats-matrix tfoot td {
+  background: #e9f1fa;
+  border-top: 2px solid var(--border-strong);
+  border-bottom: 0;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+.stats-matrix tfoot th {
+  position: sticky; left: 0; z-index: 2;
+  text-align: left; white-space: nowrap;
+  background: #dfeaf6;
+  border-right: 2px solid var(--border-strong);
+}
+.teacher-daily-matrix tfoot td.summary-col { background: #e5eef8; }
+.teacher-daily-matrix tfoot td.is-not-summed { color: #94a3b8; font-weight: 500; }
 
 .timetable-lessons > summary {
   cursor: pointer; width: fit-content; padding: 8px 14px;

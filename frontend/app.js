@@ -35,8 +35,8 @@ async function refreshData() {
 
   const hasSaved = Boolean(stats.has_saved_timetable);
   byId("teacherStatsSource").textContent = hasSaved
-    ? "Tổng hợp theo tuần mẫu của thời khóa biểu đã lưu (rê chuột vào số lớp để xem danh sách lớp)."
-    : "Chưa có thời khóa biểu đã lưu. Thống kê phân công, tiết trống và số lớp sẽ xuất hiện sau khi lưu thời khóa biểu.";
+    ? "Tổng hợp theo tuần mẫu của thời khóa biểu đã lưu (rê chuột vào số lớp để xem danh sách lớp, hoặc tiêu đề cột tiết trống xen kẽ để xem định nghĩa)."
+    : "Chưa có thời khóa biểu đã lưu. Thống kê phân công, tiết trống xen kẽ và số lớp sẽ xuất hiện sau khi lưu thời khóa biểu.";
   byId("teacherStats").innerHTML = teacherStatsTableHtml(stats.teachers || [], hasSaved, escapeHtml);
 
   const classSubjectSection = byId("classSubjectSection");

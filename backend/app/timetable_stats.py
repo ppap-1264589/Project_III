@@ -139,6 +139,8 @@ def build_timetable_stats(
     days = sorted(seen_days)
     daily_rows = []
     total_single_sessions = 0
+    day_period_totals = [0 for _ in days]
+    day_session_totals: list[Counter] = [Counter() for _ in days]
     for item in sorted_loads:
         tid = str(item.get("teacher_id") or "")
         tname = str(item.get("teacher") or tid)
@@ -146,7 +148,7 @@ def build_timetable_stats(
         day_totals = []
         sessions_taught = 0
         single_period_sessions = 0
-        for day in days:
+        for day_idx, day in enumerate(days):
             by_session = teacher_day_sessions.get((tid, day), {})
             ordered_sessions = sorted(
                 by_session.items(),
@@ -160,6 +162,7 @@ def build_timetable_stats(
                 if count <= 0:
                     continue
                 day_total += count
+                day_session_totals[day_idx][session_name] += count
                 sessions_taught += 1
                 if count == 1:
                     single_period_sessions += 1
@@ -170,6 +173,7 @@ def build_timetable_stats(
                 })
             if day_total > 0:
                 day_totals.append(day_total)
+                day_period_totals[day_idx] += day_total
             cells.append({"total": day_total, "sessions": session_entries})
         total_single_sessions += single_period_sessions
         daily_rows.append({
@@ -183,6 +187,20 @@ def build_timetable_stats(
             "cells": cells,
         })
 
+    day_column_totals = [
+        {
+            "total": day_period_totals[idx],
+            "sessions": [
+                {"session": session_name, "count": count}
+                for session_name, count in sorted(
+                    day_session_totals[idx].items(),
+                    key=lambda pair: (session_order(pair[0]), fold(pair[0])),
+                )
+            ],
+        }
+        for idx in range(len(days))
+    ]
+
     return {
         "teachers": teachers_stats,
         "class_subject_matrix": {
@@ -191,10 +209,38 @@ def build_timetable_stats(
         },
         "teacher_daily_distribution": {
             "days": [{"day": day, "label": DAY_LABELS[day]} for day in days],
+            "day_totals": day_column_totals,
             "total_single_sessions": total_single_sessions,
             "rows": daily_rows,
         },
     }
+
+
+def _compute_day_totals_from_rows(days: list[dict], rows: list[dict]) -> list[dict]:
+    totals = [0 for _ in days]
+    session_counts: list[Counter] = [Counter() for _ in days]
+    for row in rows or []:
+        for idx, cell in enumerate(row.get("cells") or []):
+            if idx >= len(days) or not cell:
+                continue
+            totals[idx] += int(cell.get("total") or 0)
+            for entry in cell.get("sessions") or []:
+                count = int(entry.get("count") or 0)
+                if count > 0:
+                    session_counts[idx][str(entry.get("session") or "")] += count
+    return [
+        {
+            "total": totals[idx],
+            "sessions": [
+                {"session": name, "count": count}
+                for name, count in sorted(
+                    session_counts[idx].items(),
+                    key=lambda pair: (session_order(pair[0]), fold(pair[0])),
+                )
+            ],
+        }
+        for idx in range(len(days))
+    ]
 
 
 def build_timetable_stats_from_result(result: dict, subject_order: list[str] | None = None) -> dict:
@@ -206,6 +252,13 @@ def build_timetable_stats_from_result(result: dict, subject_order: list[str] | N
         and "class_subject_matrix" in existing
         and "teacher_daily_distribution" in existing
     ):
+        daily = existing.get("teacher_daily_distribution")
+        if isinstance(daily, dict) and "day_totals" not in daily:
+            enriched_daily = {
+                **daily,
+                "day_totals": _compute_day_totals_from_rows(daily.get("days") or [], daily.get("rows") or []),
+            }
+            return {**existing, "teacher_daily_distribution": enriched_daily}
         return existing
 
     loads = result.get("teacher_loads") or []

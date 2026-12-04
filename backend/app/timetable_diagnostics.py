@@ -368,22 +368,22 @@ def timeout_result(time_limit):
 # ---------------------------------------------------------------------------
 
 def describe_schedule(scheduled_count, teacher_loads, gaps, lower_bound):
-    """Thông báo kết quả và danh sách cảnh báo về tiết trống.
+    """Thông báo kết quả và danh sách cảnh báo về tiết trống xen kẽ.
 
-    lower_bound: cận dưới số tiết trống khi lời giải chưa được chứng minh tối ưu, None nếu đã tối ưu.
+    lower_bound: cận dưới số tiết trống xen kẽ khi lời giải chưa được chứng minh tối ưu, None nếu đã tối ưu.
     """
     total_gaps = sum(row["gaps"] for row in teacher_loads)
-    message = f"Đã xếp {scheduled_count} tiết cho một tuần mẫu, tổng {total_gaps} tiết trống của giáo viên."
+    message = f"Đã xếp {scheduled_count} tiết cho một tuần mẫu, tổng {total_gaps} tiết trống xen kẽ của giáo viên."
     warnings = []
     if lower_bound is None:
         return message, warnings
 
     message += " Lịch đáp ứng toàn bộ ràng buộc bắt buộc."
     if total_gaps > lower_bound:
-        message += f" Bộ giải chưa chứng minh tối ưu. Cận dưới hiện tại là {lower_bound} tiết trống."
-        warnings.append("Có thể dùng lịch này hoặc thử giải lại. Có thể tăng thời gian tìm kiếm nếu cần giảm tiết trống.")
+        message += f" Bộ giải chưa chứng minh tối ưu. Cận dưới hiện tại là {lower_bound} tiết trống xen kẽ."
+        warnings.append("Có thể dùng lịch này hoặc thử giải lại. Có thể tăng thời gian tìm kiếm nếu cần giảm tiết trống xen kẽ.")
     else:
-        message += " Số tiết trống đã đạt cận dưới."
+        message += " Số tiết trống xen kẽ đã đạt cận dưới."
     for teacher in teacher_loads:
         periods_by_session = defaultdict(list)
         for slot in gaps[teacher["teacher_id"]]:

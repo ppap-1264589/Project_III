@@ -114,6 +114,21 @@ class TimetableStatsTests(unittest.TestCase):
         self.assertEqual(rows["T3"]["sessions_taught"], 1)
         self.assertEqual(rows["T3"]["single_period_sessions"], 1)
         self.assertEqual(daily["total_single_sessions"], 2)
+        self.assertEqual(daily["day_totals"], [
+            {
+                "total": 5,
+                "sessions": [
+                    {"session": "Sáng", "count": 4},
+                    {"session": "Chiều", "count": 1},
+                ],
+            },
+            {
+                "total": 1,
+                "sessions": [
+                    {"session": "Sáng", "count": 1},
+                ],
+            },
+        ])
 
     def test_legacy_saved_result_recovers_sample_week_without_precomputed_stats(self):
         sample = self._sample_schedule()
@@ -139,6 +154,27 @@ class TimetableStatsTests(unittest.TestCase):
         self.assertEqual(by_id["T1"]["class_count"], 2)
         self.assertEqual(stats["class_subject_matrix"]["rows"][0]["total_teachers"], 3)
         self.assertEqual(stats["teacher_daily_distribution"]["total_single_sessions"], 2)
+        self.assertEqual([d["total"] for d in stats["teacher_daily_distribution"]["day_totals"]], [5, 1])
+
+    def test_saved_stats_without_day_totals_gets_enriched(self):
+        base = build_timetable_stats(
+            schedule=self._sample_schedule(),
+            teacher_loads=[
+                {"teacher_id": "T1", "teacher": "GV A", "periods": 3, "gaps": 1},
+                {"teacher_id": "T2", "teacher": "GV B", "periods": 2, "gaps": 1},
+                {"teacher_id": "T3", "teacher": "GV C", "periods": 1, "gaps": 0},
+            ],
+            classes={"C1": "6A1", "C2": "6A2"},
+            slots=self._sample_slots(),
+            subject_order=["Toán", "Ngữ văn", "KHTN.L"],
+        )
+        old_daily = {k: v for k, v in base["teacher_daily_distribution"].items() if k != "day_totals"}
+        cached_result = {"stats": {**base, "teacher_daily_distribution": old_daily}}
+        enriched = build_timetable_stats_from_result(cached_result)
+        self.assertEqual(
+            enriched["teacher_daily_distribution"]["day_totals"],
+            base["teacher_daily_distribution"]["day_totals"],
+        )
 
     def test_get_timetable_stats_endpoint_with_and_without_saved_timetable(self):
         engine = create_engine("sqlite://")
@@ -185,7 +221,7 @@ class TimetableStatsTests(unittest.TestCase):
 
         payload = timetable.SavedResult(
             status="optimal",
-            message="Đã xếp 1 tiết cho một tuần mẫu, tổng 0 tiết trống của giáo viên.",
+            message="Đã xếp 1 tiết cho một tuần mẫu, tổng 0 tiết trống xen kẽ của giáo viên.",
             warnings=[],
             semester={"name": "HK1", "start_date": "2026-09-07", "end_date": "2026-09-13", "weeks": 1},
             weeks=[{"week": 1, "start": "2026-09-07", "end": "2026-09-13", "lesson_count": 1, "holidays": []}],
