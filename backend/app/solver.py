@@ -46,7 +46,8 @@ Mô hình hóa bài toán (thuần biến nhị phân 0/1, không dùng mẹo LP
                                  và đặt biến chỉ thị bận `busy[g, k] = tổng số tiết của g ở k`.
   (4) Định mức tuần của giáo viên: min_week ≤ load(g) ≤ max_week (tính gọn từ assign và block_teacher).
   (5) Định mức ngày của giáo viên: daily_load(g, d) = Σ_{k ∈ ngày d} busy[g, k].
-                                   Dùng trực tiếp miền giá trị: daily_load ∈ {0} ∪ [min_day, max_day]
+                                   Dùng biến chỉ thị ngày dạy `work[g, d] ∈ {0, 1}`:
+                                   min_day · work ≤ daily_load ≤ max_day · work
                                    (hoặc nghỉ hẳn cả ngày, hoặc dạy trong [min_day, max_day] tiết).
 
 4. Hàm mục tiêu & chiến lược giải 2 pha
@@ -444,9 +445,11 @@ class _ModelBuilder:
             if upper < min_day or upper == 0:
                 self._require(self.model.Add(daily_load == 0), group)
             elif min_day > 1:
-                # Nghỉ hẳn (0 tiết) HOẶC dạy trong đoạn [min_day, upper] tiết.
-                domain = cp_model.Domain.FromIntervals([[0, 0], [min_day, upper]])
-                self._require(self.model.AddLinearExpressionInDomain(daily_load, domain), group)
+                # Nghỉ hẳn (work = 0 -> 0 tiết) HOẶC dạy trong đoạn [min_day, upper] (work = 1).
+                work_day = self.model.NewBoolVar(f"work_{teacher_id}_{day}")
+                self.decision_vars.append(work_day)
+                self._require(self.model.Add(daily_load >= min_day * work_day), group)
+                self._require(self.model.Add(daily_load <= upper * work_day), group)
             elif upper < available:
                 self._require(self.model.Add(daily_load <= upper), group)
 
