@@ -8,9 +8,9 @@ Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQ
 
 | Page | Purpose |
 | --- | --- |
-| `/` | Saved-data counts, weekly teacher loads, and subject assignments |
+| `/` | Saved-data counts, teacher stats, class–subject teacher matrix, and teacher daily distribution |
 | `/admin` | Data editing, scheduling constraints, and objective settings |
-| `/timetable` | Solve, view, and export the timetable by week |
+| `/timetable` | Solve, view, inspect shared statistics, and export the timetable by week |
 | `/docs` | API documentation |
 
 ## Data and persistence
@@ -35,12 +35,13 @@ Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQ
 ## Solver semantics
 
 - `routes/timetable.py` reads the database and calls `solver.py`. CP-SAT solves one sample week, enforcing teaching limits, teacher qualifications (including per-subject eligible classes `qualified_classes`), lesson blocks, and teacher/class availability.
-- `objective_mode` in `AppSetting` stores the two states of **Hàm mục tiêu**: mode 0 finds a feasible schedule and mode 1 minimizes teacher gaps. Retain the first feasible schedule if optimization times out without a solution.
+- `objective_mode` in `AppSetting` stores the two states of **Hàm mục tiêu**: mode 0 finds a feasible schedule and mode 1 minimizes per-session interleaved teacher gaps (`tiết trống xen kẽ`, excluding `GV_Ban` and never counting across morning/afternoon sessions). Always use the Vietnamese term `tiết trống xen kẽ` consistently across UI, diagnostics, docs, and tests. Retain the first feasible schedule if optimization times out without a solution.
 - `calendar_expand.py` repeats the sample week across the semester and omits lessons on fixed holidays.
 - Run `python -m unittest discover -s tests` from `backend` with the project virtual environment active.
 
-## Weekly results and export
+## Weekly results, shared statistics, and export
 
 - `/api/solve` supports inline and background subprocess execution (`run_id`), SSE events (`/api/solve/{run_id}/events`), and cancellation (`DELETE /api/solve/{run_id}`).
-- `/api/timetable/saved` stores and reloads the single saved SQLite snapshot.
+- `/api/timetable/saved` stores and reloads the single saved SQLite snapshot; `/api/timetable/stats` serves shared sample-week statistics computed by `timetable_stats.py` (including `day_totals` per weekday with automatic backfill for older saved snapshots).
+- `frontend/teacher-subject-loads.js` renders the shared stats tables on both `/` and `/timetable`: the teacher stats table labels gaps as `Tiết trống xen kẽ` with a `<tfoot>` totals row (weekly periods + total interleaved gaps), and the teacher daily distribution table includes a `<tfoot>` row summarizing per-day taught periods (`day_totals`) and `Buổi 1 tiết` while leaving row-only columns (`Ngày dạy`, `Buổi dạy`, `Tiết/ngày`) as `—`.
 - `POST /api/timetable/export` uses `timetable_export.py` to export one displayed weekly grid (class or teacher) to XLSX.
