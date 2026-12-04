@@ -1,7 +1,10 @@
 import { byId, errorText, escapeHtml, fetchJsonWithRetry, readResponse, saveSuccessMessage, showStatus } from "./admin/helpers.js";
 import { columns, issueTitles, labels } from "./admin/labels.js";
 import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js";
-import { renderTeacherSubjects } from "./admin/teacher-subjects.js";
+import {
+  hasUnconfirmedTeacherSubjectDraft, renderTeacherSubjects, resetTeacherSubjectsState,
+  unconfirmedTeacherSubjectLabel,
+} from "./admin/teacher-subjects.js";
 import { renderDemandMatrix } from "./admin/demand-matrix.js";
 import { renderTimeSlots } from "./admin/time-slots.js";
 import { renderBusyEditor } from "./admin/busy-editor.js";
@@ -103,6 +106,7 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     tableColumns = data.columns;
     if (discardDrafts) {
       discardBlockDrafts();
+      resetTeacherSubjectsState();
       loadSettingsRequested = false;
       loadSettingsLoaded = false;
       savedTeachingLimits = {};
@@ -249,7 +253,9 @@ function dirtyObjective() {
 }
 
 function countDirtyItems() {
-  return Object.keys(savedTables).filter(dirtyTable).length
+  const dirtyGridCount = Object.keys(savedTables).filter(dirtyTable).length
+    + Number(!dirtyTable("GV_Mon") && hasUnconfirmedTeacherSubjectDraft());
+  return dirtyGridCount
     + Number(dirtyTeachingLoad("tuần"))
     + Number(dirtyTeachingLoad("ngày"))
     + Number(hasBlockChanges())
@@ -603,6 +609,14 @@ async function saveGridData() {
   const report = (message, style) => showStatus(status, message, style);
   status.hidden = false;
   issues.innerHTML = "";
+  if (activeTable === "GV_Mon" && hasUnconfirmedTeacherSubjectDraft()) {
+    const label = unconfirmedTeacherSubjectLabel();
+    report(
+      `Còn phân công lớp đang chỉnh sửa chưa xác nhận${label ? ` (${label})` : ""}. Hãy bấm “Xác nhận phân công” hoặc bấm lại nút môn để hủy trước khi lưu.`,
+      "bad",
+    );
+    return;
+  }
   const names = [activeTable].filter(dirtyTable);
   if (!names.length) {
     report(saveSuccessMessage, "ok");
@@ -647,6 +661,14 @@ async function saveAllChanges() {
   const report = (message, style) => showStatus(status, message, style);
   status.hidden = false;
   issues.innerHTML = "";
+  if (hasUnconfirmedTeacherSubjectDraft()) {
+    const label = unconfirmedTeacherSubjectLabel();
+    report(
+      `Bảng “Môn giáo viên có thể dạy” còn phân công lớp đang chỉnh sửa chưa xác nhận${label ? ` (${label})` : ""}. Hãy bấm “Xác nhận phân công” hoặc bấm lại nút môn để hủy trước khi lưu.`,
+      "bad",
+    );
+    return;
+  }
 
   const gridNames = Object.keys(savedTables).filter(dirtyTable);
   const dirtyLoadUnits = ["tuần", "ngày"].filter(dirtyTeachingLoad);
