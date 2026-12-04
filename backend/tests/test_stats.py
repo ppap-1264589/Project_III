@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from app import models
 from app.database import Base
 from app.routes import timetable
+from app.timetable_export import WeeklyGrid, export_weekly_grid
 from app.timetable_stats import build_timetable_stats, build_timetable_stats_from_result
 
 
@@ -241,6 +242,27 @@ class TimetableStatsTests(unittest.TestCase):
             self.assertEqual(timetable.save_timetable(legacy_payload), {"saved": True})
             loaded_legacy = timetable.load_saved_timetable()
             self.assertIsNone(loaded_legacy["solve_seconds"])
+
+    def test_export_weekly_grid_highlights_subject_cells_and_expands_multiline_height(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        response = export_weekly_grid(WeeklyGrid(
+            title="Thời khóa biểu môn Toán",
+            subtitle="HK1 · Tuần 1",
+            headings=["Buổi / Tiết", "Thứ Hai\n07/09/26", "Thứ Ba\n08/09/26"],
+            rows=[
+                ["Sáng · Tiết 1", "6A · GV A", "—"],
+                ["Sáng · Tiết 2", "6A · GV A\n6B · GV B\n7A · GV C\n8A · GV D", ""],
+            ],
+        ))
+        wb = load_workbook(BytesIO(response.body))
+        ws = wb.active
+        self.assertEqual(ws.cell(4, 2).fill.fgColor.rgb[-6:], "E8F1FA")
+        self.assertNotEqual(ws.cell(4, 3).fill.fgColor.rgb[-6:], "E8F1FA")
+        self.assertNotEqual(ws.cell(5, 3).fill.fgColor.rgb[-6:], "E8F1FA")
+        self.assertEqual(ws.row_dimensions[4].height, 38)
+        self.assertGreater(ws.row_dimensions[5].height, 38)
 
 
 if __name__ == "__main__":

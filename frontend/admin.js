@@ -35,13 +35,16 @@ let savedObjectiveMode;
 let savedTeachingLimits = {};
 const adminDataUrl = "/api/timetable/admin-data";
 const teachingLoadUrl = "/api/timetable/constraints/teaching-load";
+const busyOption = "busy_slots";
+const busyTables = ["Lop_Ban", "Mon_Ban", "GV_Ban"];
 const blockOption = "lesson_blocks";
 const settingLabels = {
+  [busyOption]: "Hạn chế tiết theo lớp / môn / giáo viên",
   [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
   [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
   [blockOption]: "Cụm tiết liền nhau theo lớp / môn",
 };
-const constraintTables = ["GV_Ban", "Lop_Ban", "Mon_Ban", minimumOption, dailyOption, blockOption];
+const constraintTables = [busyOption, minimumOption, dailyOption, blockOption];
 const lastTableBySection = { data: null, constraints: null };
 
 let dataSet = {};
@@ -51,6 +54,8 @@ let loadingTables = false;
 let tableColumns = {};
 let activeTable = null;
 const busySelection = { GV_Ban: "", Lop_Ban: "", Mon_Ban: "" };
+let activeBusyAxis = sessionStorage.getItem("admin.activeBusyAxis");
+if (!busyTables.includes(activeBusyAxis)) activeBusyAxis = "Lop_Ban";
 let loadSettingsRequested = false;
 let loadSettingsLoaded = false;
 
@@ -116,7 +121,12 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     }
     updateSaveAllBadge();
     if (!discardDrafts) reconcileBlockDrafts(updateSaveAllBadge);
-    const previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
+    let previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
+    if (busyTables.includes(previous)) {
+      activeBusyAxis = previous;
+      sessionStorage.setItem("admin.activeBusyAxis", activeBusyAxis);
+      previous = busyOption;
+    }
     const previousSection = sectionForTable(previous);
     lastTableBySection[previousSection] = previous;
     const section = sessionStorage.getItem("admin.activeSection") === "objectives"
@@ -138,7 +148,7 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
 }
 
 function sectionForTable(table) {
-  return constraintTables.includes(table) ? "constraints" : "data";
+  return constraintTables.includes(table) || busyTables.includes(table) ? "constraints" : "data";
 }
 
 function showSection(section, preferredTable = lastTableBySection[section]) {
@@ -155,9 +165,12 @@ function showSection(section, preferredTable = lastTableBySection[section]) {
     updateSaveAllBadge();
     return;
   }
-  const tables = [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter(
-    (name) => sectionForTable(name) === section,
-  );
+  const available = new Set([...Object.keys(tableColumns), ...Object.keys(settingLabels)]);
+  const tables = section === "constraints"
+    ? constraintTables.filter((name) => available.has(name))
+    : [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter(
+      (name) => sectionForTable(name) === section,
+    );
   tableSelect.innerHTML = tables.map((name) =>
     '<option value="' + escapeHtml(name) + '">' + escapeHtml(settingLabels[name] || labels[name] || name) + "</option>",
   ).join("");
@@ -186,7 +199,7 @@ async function loadTeachingLimits() {
     if (!loadSettings.hidden) saveButton.disabled = false;
     settingMessage.textContent = "";
     updateSaveAllBadge();
-    if (activeTable === "GV_Ban" || activeTable === "Mon_Ban") renderGrid();
+    if (activeTable === busyOption) renderGrid();
   } catch (error) {
     loadSettingsRequested = false;
     settingMessage.classList.add("bad");
@@ -319,7 +332,7 @@ function renderGrid() {
     updateSaveAllBadge();
     return;
   }
-  byId("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban", "Mon_Ban"].includes(activeTable);
+  byId("addRow").hidden = isCustomSetting || activeTable === busyOption || ["GV_Mon", "NhuCau", "KhungGio"].includes(activeTable);
   if (activeTable === blockOption) {
     renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess, updateSaveAllBadge);
   } else if (activeTable === "GV_Mon") {
@@ -328,17 +341,24 @@ function renderGrid() {
     renderDemandMatrix(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "KhungGio") {
     renderTimeSlots(gridWrap, dataSet, updateClearTable);
-  } else if (Object.hasOwn(busySelection, activeTable)) {
-    if ((activeTable === "GV_Ban" || activeTable === "Mon_Ban") && !loadSettingsRequested) loadTeachingLimits();
-    const busyTable = activeTable;
+  } else if (activeTable === busyOption) {
+    if (!loadSettingsRequested) loadTeachingLimits();
+    const busyTable = activeBusyAxis;
     renderBusyEditor(gridWrap, busyTable, dataSet, busySelection[busyTable], (selectedId) => {
       busySelection[busyTable] = selectedId;
       updateSaveAllBadge();
-    }, clearConstraint, currentWeeklyMinimum);
+    }, clearConstraint, currentWeeklyMinimum, (nextTable) => {
+      if (nextTable === activeBusyAxis || !busyTables.includes(nextTable)) return;
+      const scrollY = window.scrollY;
+      activeBusyAxis = nextTable;
+      sessionStorage.setItem("admin.activeBusyAxis", activeBusyAxis);
+      renderGrid();
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+    });
   } else {
     renderTableGrid(gridWrap, activeTable, tableColumns, dataSet[activeTable] || [], updateClearTable);
   }
-  if (!isCustomSetting && !Object.hasOwn(busySelection, activeTable)) updateClearTable();
+  if (!isCustomSetting && activeTable !== busyOption) updateClearTable();
   else updateSaveAllBadge();
 }
 
@@ -617,7 +637,7 @@ async function saveGridData() {
     );
     return;
   }
-  const names = [activeTable].filter(dirtyTable);
+  const names = (activeTable === busyOption ? busyTables : [activeTable]).filter(dirtyTable);
   if (!names.length) {
     report(saveSuccessMessage, "ok");
     return;
@@ -638,6 +658,7 @@ async function saveGridData() {
     if (!outcome) return;
     shouldRerender = !byId("adminTables").hidden && (
       Object.hasOwn(savedTables, activeTable)
+      || activeTable === busyOption
       || (outcome.blockDataChanged && activeTable === blockOption)
     );
     reportGridSaveSuccess(report, outcome);
@@ -709,6 +730,7 @@ async function saveAllChanges() {
       gridSummary = outcome;
       shouldRerender = !byId("adminTables").hidden && (
         Object.hasOwn(savedTables, activeTable)
+        || activeTable === busyOption
         || (outcome.blockDataChanged && activeTable === blockOption)
       );
     }

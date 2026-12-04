@@ -33,13 +33,16 @@ let savedObjectiveMode;
 let savedTeachingLimits = {};
 const adminDataUrl = "/api/timetable/admin-data";
 const teachingLoadUrl = "/api/timetable/constraints/teaching-load";
+const busyOption = "busy_slots";
+const busyTables = ["Lop_Ban", "Mon_Ban", "GV_Ban"];
 const blockOption = "lesson_blocks";
 const settingLabels = {
+    [busyOption]: "Hạn chế tiết theo lớp / môn / giáo viên",
     [minimumOption]: "Số tiết dạy mỗi tuần của mỗi giáo viên",
     [dailyOption]: "Số tiết dạy mỗi ngày của mỗi giáo viên",
     [blockOption]: "Cụm tiết liền nhau theo lớp / môn",
 };
-const constraintTables = ["GV_Ban", "Lop_Ban", "Mon_Ban", minimumOption, dailyOption, blockOption];
+const constraintTables = [busyOption, minimumOption, dailyOption, blockOption];
 const lastTableBySection = { data: null, constraints: null };
 let dataSet = {};
 let savedTables = {};
@@ -48,6 +51,9 @@ let loadingTables = false;
 let tableColumns = {};
 let activeTable = null;
 const busySelection = { GV_Ban: "", Lop_Ban: "", Mon_Ban: "" };
+let activeBusyAxis = sessionStorage.getItem("admin.activeBusyAxis");
+if (!busyTables.includes(activeBusyAxis))
+    activeBusyAxis = "Lop_Ban";
 let loadSettingsRequested = false;
 let loadSettingsLoaded = false;
 const reloadMessage = "Đã tải lại dữ liệu từ cơ sở dữ liệu.";
@@ -111,7 +117,12 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
         updateSaveAllBadge();
         if (!discardDrafts)
             (0, lesson_blocks_js_1.reconcileBlockDrafts)(updateSaveAllBadge);
-        const previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
+        let previous = activeTable ?? sessionStorage.getItem("admin.activeTable");
+        if (busyTables.includes(previous)) {
+            activeBusyAxis = previous;
+            sessionStorage.setItem("admin.activeBusyAxis", activeBusyAxis);
+            previous = busyOption;
+        }
         const previousSection = sectionForTable(previous);
         lastTableBySection[previousSection] = previous;
         const section = sessionStorage.getItem("admin.activeSection") === "objectives"
@@ -134,7 +145,7 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     }
 }
 function sectionForTable(table) {
-    return constraintTables.includes(table) ? "constraints" : "data";
+    return constraintTables.includes(table) || busyTables.includes(table) ? "constraints" : "data";
 }
 function showSection(section, preferredTable = lastTableBySection[section]) {
     sessionStorage.setItem("admin.activeSection", section);
@@ -151,7 +162,10 @@ function showSection(section, preferredTable = lastTableBySection[section]) {
         updateSaveAllBadge();
         return;
     }
-    const tables = [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter((name) => sectionForTable(name) === section);
+    const available = new Set([...Object.keys(tableColumns), ...Object.keys(settingLabels)]);
+    const tables = section === "constraints"
+        ? constraintTables.filter((name) => available.has(name))
+        : [...Object.keys(tableColumns), ...Object.keys(settingLabels)].filter((name) => sectionForTable(name) === section);
     tableSelect.innerHTML = tables.map((name) => '<option value="' + (0, helpers_js_1.escapeHtml)(name) + '">' + (0, helpers_js_1.escapeHtml)(settingLabels[name] || labels_js_1.labels[name] || name) + "</option>").join("");
     tableSelect.value = tables.includes(preferredTable) ? preferredTable : tables[0];
     (0, helpers_js_1.byId)("tableSelectLabel").textContent = section === "constraints" ? "Loại ràng buộc" : "Bảng";
@@ -181,7 +195,7 @@ async function loadTeachingLimits() {
             saveButton.disabled = false;
         settingMessage.textContent = "";
         updateSaveAllBadge();
-        if (activeTable === "GV_Ban" || activeTable === "Mon_Ban")
+        if (activeTable === busyOption)
             renderGrid();
     }
     catch (error) {
@@ -318,7 +332,7 @@ function renderGrid() {
         updateSaveAllBadge();
         return;
     }
-    (0, helpers_js_1.byId)("addRow").hidden = isCustomSetting || ["GV_Mon", "NhuCau", "KhungGio", "GV_Ban", "Lop_Ban", "Mon_Ban"].includes(activeTable);
+    (0, helpers_js_1.byId)("addRow").hidden = isCustomSetting || activeTable === busyOption || ["GV_Mon", "NhuCau", "KhungGio"].includes(activeTable);
     if (activeTable === blockOption) {
         (0, lesson_blocks_js_1.renderLessonBlocks)(gridWrap, saveButton, clearConstraint, showSaveSuccess, updateSaveAllBadge);
     }
@@ -331,19 +345,27 @@ function renderGrid() {
     else if (activeTable === "KhungGio") {
         (0, time_slots_js_1.renderTimeSlots)(gridWrap, dataSet, updateClearTable);
     }
-    else if (Object.hasOwn(busySelection, activeTable)) {
-        if ((activeTable === "GV_Ban" || activeTable === "Mon_Ban") && !loadSettingsRequested)
+    else if (activeTable === busyOption) {
+        if (!loadSettingsRequested)
             loadTeachingLimits();
-        const busyTable = activeTable;
+        const busyTable = activeBusyAxis;
         (0, busy_editor_js_1.renderBusyEditor)(gridWrap, busyTable, dataSet, busySelection[busyTable], (selectedId) => {
             busySelection[busyTable] = selectedId;
             updateSaveAllBadge();
-        }, clearConstraint, currentWeeklyMinimum);
+        }, clearConstraint, currentWeeklyMinimum, (nextTable) => {
+            if (nextTable === activeBusyAxis || !busyTables.includes(nextTable))
+                return;
+            const scrollY = window.scrollY;
+            activeBusyAxis = nextTable;
+            sessionStorage.setItem("admin.activeBusyAxis", activeBusyAxis);
+            renderGrid();
+            window.scrollTo({ top: scrollY, behavior: "instant" });
+        });
     }
     else {
         (0, table_grid_js_1.renderTableGrid)(gridWrap, activeTable, tableColumns, dataSet[activeTable] || [], updateClearTable);
     }
-    if (!isCustomSetting && !Object.hasOwn(busySelection, activeTable))
+    if (!isCustomSetting && activeTable !== busyOption)
         updateClearTable();
     else
         updateSaveAllBadge();
@@ -620,7 +642,7 @@ async function saveGridData() {
         report(`Còn phân công lớp đang chỉnh sửa chưa xác nhận${label ? ` (${label})` : ""}. Hãy bấm “Xác nhận phân công” hoặc bấm lại nút môn để hủy trước khi lưu.`, "bad");
         return;
     }
-    const names = [activeTable].filter(dirtyTable);
+    const names = (activeTable === busyOption ? busyTables : [activeTable]).filter(dirtyTable);
     if (!names.length) {
         report(helpers_js_1.saveSuccessMessage, "ok");
         return;
@@ -641,6 +663,7 @@ async function saveGridData() {
         if (!outcome)
             return;
         shouldRerender = !(0, helpers_js_1.byId)("adminTables").hidden && (Object.hasOwn(savedTables, activeTable)
+            || activeTable === busyOption
             || (outcome.blockDataChanged && activeTable === blockOption));
         reportGridSaveSuccess(report, outcome);
     }
@@ -710,6 +733,7 @@ async function saveAllChanges() {
             savedAny = true;
             gridSummary = outcome;
             shouldRerender = !(0, helpers_js_1.byId)("adminTables").hidden && (Object.hasOwn(savedTables, activeTable)
+                || activeTable === busyOption
                 || (outcome.blockDataChanged && activeTable === blockOption));
         }
         if (teachingLoadChanges) {
@@ -2308,169 +2332,340 @@ const busy_copy_js_1 = require("./busy-copy.js");
 const busy_impact_js_1 = require("./busy-impact.js");
 const time_slot_data_js_1 = require("./time-slot-data.js");
 const weekly_timeline_js_1 = require("./weekly-timeline.js");
+const BUSY_NOTE = "Bấm chuột trái vào ô tiết để xem đầy đủ chi tiết và cấm/bỏ cấm; bấm đúp để cấm/bỏ cấm nhanh; bấm buổi hoặc ngày để chặn cả nhóm.";
+
 const BUSY_CONFIG = {
-    GV_Ban: {
-        mode: "teacher",
-        idField: "giao_vien_id",
-        label: "Giáo viên",
-        copyLabel: "Sao chép cấu hình giáo viên",
-        clearCurrentLabel: "Xóa ràng buộc của giáo viên hiện tại",
-        clearAllLabel: "Xóa ràng buộc của tất cả giáo viên",
-        emptyMessage: "Hãy lưu ít nhất một giáo viên và tạo tiết trong bảng Khung giờ học.",
-        note: "Bấm tiết, buổi hoặc ngày để đổi giữa có thể dạy (xanh) và không thể dạy (đỏ, dấu X). Áp dụng cho mọi tuần.",
-        entities: (tables) => (tables.GiaoVien || [])
-            .filter((row) => row.giao_vien_id)
-            .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }))
-            .map((row) => ({ id: row.giao_vien_id, name: (0, helpers_js_1.formatTeacherLabel)(row.giao_vien_id, row.ten_hien_thi) })),
-        makeRow: (id, slot) => ({
-            giao_vien_id: id, thu: slot.thu, buoi: slot.buoi,
-            tiet_so: Number(slot.tiet_so), ghi_chu: "Đánh dấu trên giao diện",
-        }),
-    },
-    Lop_Ban: {
-        mode: "class",
-        idField: "lop_id",
-        label: "Lớp",
-        copyLabel: "Sao chép cấu hình lớp",
-        clearCurrentLabel: "Xóa ràng buộc của lớp hiện tại",
-        clearAllLabel: "Xóa ràng buộc của tất cả các lớp",
-        emptyMessage: "Hãy lưu ít nhất một lớp và tạo tiết trong bảng Khung giờ học.",
-        note: "Bấm tiết, buổi hoặc ngày để chặn hoặc bỏ chặn hằng tuần. Dấu X đỏ là tiết lớp không thể học.",
-        entities: (tables) => (tables.Lop || [])
-            .filter((row) => row.lop_id)
-            .sort((a, b) => (Number(a.khoi) - Number(b.khoi))
-            || String(a.ten_lop || a.lop_id).localeCompare(String(b.ten_lop || b.lop_id), "vi", { numeric: true }))
-            .map((row) => ({
-            id: row.lop_id,
-            name: row.ten_lop || row.lop_id,
-            grade: String(row.khoi || String(row.ten_lop || row.lop_id).trim().match(/^\d+/)?.[0] || "").trim(),
-        })),
-        makeRow: (id, slot) => ({ lop_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
-    },
-    Mon_Ban: {
-        mode: "subject",
-        idField: "mon_id",
-        label: "Môn học",
-        copyLabel: "Sao chép cấu hình môn",
-        clearCurrentLabel: "Xóa ràng buộc của môn hiện tại",
-        clearAllLabel: "Xóa ràng buộc của tất cả các môn",
-        emptyMessage: "Hãy lưu ít nhất một môn học và tạo tiết trong bảng Khung giờ học.",
-        note: "Bấm tiết, buổi hoặc ngày để cấm hoặc bỏ cấm tổ chức môn hằng tuần. Dấu X đỏ là tiết môn không thể tổ chức.",
-        entities: (tables) => (tables.Mon || [])
-            .filter((row) => row.mon_id)
-            .map((row) => ({ id: row.mon_id, name: row.ten_mon || row.mon_id })),
-        makeRow: (id, slot) => ({ mon_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
-    },
+  GV_Ban: {
+    mode: "teacher",
+    idField: "giao_vien_id",
+    label: "Giáo viên",
+    copyLabel: "Sao chép cấu hình giáo viên",
+    clearCurrentLabel: "Xóa ràng buộc của giáo viên hiện tại",
+    clearAllLabel: "Xóa ràng buộc của tất cả giáo viên",
+    emptyMessage: "Hãy lưu ít nhất một giáo viên và tạo tiết trong bảng Khung giờ học.",
+    note: BUSY_NOTE,
+    entities: (tables) => (tables.GiaoVien || [])
+      .filter((row) => row.giao_vien_id)
+      .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }))
+      .map((row) => ({ id: row.giao_vien_id, name: helpers_js_1.formatTeacherLabel(row.giao_vien_id, row.ten_hien_thi) })),
+    makeRow: (id, slot) => ({
+      giao_vien_id: id, thu: slot.thu, buoi: slot.buoi,
+      tiet_so: Number(slot.tiet_so), ghi_chu: "Đánh dấu trên giao diện",
+    }),
+  },
+  Lop_Ban: {
+    mode: "class",
+    idField: "lop_id",
+    label: "Lớp",
+    copyLabel: "Sao chép cấu hình lớp",
+    clearCurrentLabel: "Xóa ràng buộc của lớp hiện tại",
+    clearAllLabel: "Xóa ràng buộc của tất cả các lớp",
+    emptyMessage: "Hãy lưu ít nhất một lớp và tạo tiết trong bảng Khung giờ học.",
+    note: BUSY_NOTE,
+    entities: (tables) => (tables.Lop || [])
+      .filter((row) => row.lop_id)
+      .sort((a, b) => (Number(a.khoi) - Number(b.khoi))
+        || String(a.ten_lop || a.lop_id).localeCompare(String(b.ten_lop || b.lop_id), "vi", { numeric: true }))
+      .map((row) => ({
+        id: row.lop_id,
+        name: row.ten_lop || row.lop_id,
+        grade: String(row.khoi || String(row.ten_lop || row.lop_id).trim().match(/^\d+/)?.[0] || "").trim(),
+      })),
+    makeRow: (id, slot) => ({ lop_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
+  },
+  Mon_Ban: {
+    mode: "subject",
+    idField: "mon_id",
+    label: "Môn học",
+    copyLabel: "Sao chép cấu hình môn",
+    clearCurrentLabel: "Xóa ràng buộc của môn hiện tại",
+    clearAllLabel: "Xóa ràng buộc của tất cả các môn",
+    emptyMessage: "Hãy lưu ít nhất một môn học và tạo tiết trong bảng Khung giờ học.",
+    note: BUSY_NOTE,
+    entities: (tables) => (tables.Mon || [])
+      .filter((row) => row.mon_id)
+      .map((row) => ({ id: row.mon_id, name: row.ten_mon || row.mon_id })),
+    makeRow: (id, slot) => ({ mon_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
+  },
 };
-function renderBusyEditor(wrap, table, tables, preferredId, onChange, clearAll, getMinWeek = () => 0) {
-    const cfg = BUSY_CONFIG[table];
-    const entities = cfg.entities(tables);
-    const slots = (tables.KhungGio || []).filter((row) => row.thu);
-    const lessons = slots.filter((row) => row.loai_khung === time_slot_data_js_1.LESSON);
-    if (!entities.length || !lessons.length) {
-        wrap.innerHTML = `<p class="status empty-grid">${(0, helpers_js_1.escapeHtml)(cfg.emptyMessage)}</p>`;
-        return;
-    }
-    let selectedId = entities.some((item) => item.id === preferredId) ? preferredId : entities[0].id;
-    const days = (0, weekly_timeline_js_1.timelineDays)(slots.map((row) => row.thu));
-    const groups = [];
-    function groupButton(label, rows, className = "", style = "", content = (0, helpers_js_1.escapeHtml)(label), busyKey = "") {
-        const index = groups.push(rows) - 1;
-        const keyAttr = busyKey ? ` data-busy-key="${(0, helpers_js_1.escapeHtml)(busyKey)}"` : "";
-        return `<button type="button" class="${className}" style="${style}" data-busy-group="${index}"${keyAttr}
-      aria-label="${(0, helpers_js_1.escapeHtml)(label)}" aria-pressed="false"${rows.length ? "" : " disabled"}>${content}</button>`;
-    }
-    function dayHeading(day) {
-        const rows = lessons.filter((row) => row.thu === day);
-        const sessions = ["Sáng", "Chiều"].filter((session) => rows.some((row) => row.buoi === session));
-        const sub = rows.length ? "Cả ngày" : "Không có tiết";
-        return groupButton(`${day} · Cả ngày`, rows, "busy-day", "", `<span>${(0, helpers_js_1.escapeHtml)(day)}</span><small>${sub}</small>`) +
-            '<div class="busy-sessions">' + sessions.map((session) => groupButton(`${day} · ${session}`, rows.filter((row) => row.buoi === session), "secondary", "", (0, helpers_js_1.escapeHtml)(session))).join("") + "</div>";
-    }
-    function daySlots(day) {
-        return slots.filter((row) => row.thu === day).map((row) => {
-            const block = (0, time_slot_data_js_1.blockFromRow)(row, 0);
-            const compact = block.dur < 25 ? " compact" : "";
-            const style = `top:${(0, time_slot_data_js_1.timeTop)(block.start)}px;height:${block.dur * time_slot_data_js_1.PPM}px`;
-            if (row.loai_khung !== time_slot_data_js_1.LESSON) {
-                return `<div class="ts-block busy-activity${compact}" style="${style}">
-          <span class="ts-block-title">${(0, helpers_js_1.escapeHtml)(row.ghi_chu || "Truy bài")}</span>
-          <small>${(0, time_slot_data_js_1.timeRange)(block)}</small></div>`;
-            }
-            const label = `${day} · ${row.buoi} · Tiết ${row.tiet_so}`;
-            return groupButton(label, [row], `ts-block busy-lesson${compact}`, style, `<span class="ts-block-title">Tiết ${(0, helpers_js_1.escapeHtml)(row.tiet_so)}</span>
-         <small>${(0, time_slot_data_js_1.timeRange)(block)}</small>
+
+const AXIS_TABS = [
+  { table: "Lop_Ban", label: "Theo lớp" },
+  { table: "Mon_Ban", label: "Theo môn" },
+  { table: "GV_Ban", label: "Theo giáo viên" },
+];
+
+function renderBusyEditor(
+  wrap, table, tables, preferredId, onChange, clearAll, getMinWeek = () => 0, onSwitchAxis = null,
+) {
+  const cfg = BUSY_CONFIG[table];
+  const entities = cfg.entities(tables);
+  const slots = (tables.KhungGio || []).filter((row) => row.thu);
+  const lessons = slots.filter((row) => row.loai_khung === time_slot_data_js_1.LESSON);
+  if (!entities.length || !lessons.length) {
+    wrap.innerHTML = `<p class="status empty-grid">${helpers_js_1.escapeHtml(cfg.emptyMessage)}</p>`;
+    return;
+  }
+
+  let selectedId = entities.some((item) => item.id === preferredId) ? preferredId : entities[0].id;
+  const entityNameById = new Map(entities.map((item) => [item.id, item.name]));
+  const days = weekly_timeline_js_1.timelineDays(slots.map((row) => row.thu));
+  const groups = [];
+  const slotByKey = new Map();
+
+  function groupButton(label, rows, className = "", style = "", content = helpers_js_1.escapeHtml(label), busyKey = "") {
+    const index = groups.push(rows) - 1;
+    const keyAttr = busyKey ? ` data-busy-key="${helpers_js_1.escapeHtml(busyKey)}"` : "";
+    return `<button type="button" class="${className}" style="${style}" data-busy-group="${index}"${keyAttr}
+      aria-label="${helpers_js_1.escapeHtml(label)}" aria-pressed="false"${rows.length ? "" : " disabled"}>${content}</button>`;
+  }
+
+  function dayHeading(day) {
+    const rows = lessons.filter((row) => row.thu === day);
+    const sessions = ["Sáng", "Chiều"].filter((session) => rows.some((row) => row.buoi === session));
+    const sub = rows.length ? "Cả ngày" : "Không có tiết";
+    return groupButton(`${day} · Cả ngày`, rows, "busy-day", "",
+      `<span>${helpers_js_1.escapeHtml(day)}</span><small>${sub}</small>`) +
+      '<div class="busy-sessions">' + sessions.map((session) => groupButton(`${day} · ${session}`,
+        rows.filter((row) => row.buoi === session), "secondary", "", helpers_js_1.escapeHtml(session))).join("") + "</div>";
+  }
+
+  function daySlots(day) {
+    return slots.filter((row) => row.thu === day).map((row) => {
+      const block = time_slot_data_js_1.blockFromRow(row, 0);
+      const compact = block.dur < 25 ? " compact" : "";
+      const style = `top:${time_slot_data_js_1.timeTop(block.start)}px;height:${block.dur * time_slot_data_js_1.PPM}px`;
+      if (row.loai_khung !== time_slot_data_js_1.LESSON) {
+        return `<div class="ts-block busy-activity${compact}" style="${style}">
+          <span class="ts-block-title">${helpers_js_1.escapeHtml(row.ghi_chu || "Truy bài")}</span>
+          <small>${time_slot_data_js_1.timeRange(block)}</small></div>`;
+      }
+      const key = time_slot_data_js_1.busySlotKey(row);
+      const label = `${day} · ${row.buoi} · Tiết ${row.tiet_so}`;
+      slotByKey.set(key, { row, label, range: time_slot_data_js_1.timeRange(block) });
+      return groupButton(label, [row], `ts-block busy-lesson${compact}`, style,
+        `<span class="ts-block-title">Tiết ${helpers_js_1.escapeHtml(row.tiet_so)}</span>
+         <small>${time_slot_data_js_1.timeRange(block)}</small>
          <span class="busy-mark" aria-hidden="true">X</span>
-         <span class="busy-indirect-mark" aria-hidden="true">!</span>`, (0, time_slot_data_js_1.busySlotKey)(row));
-        }).join("");
-    }
-    wrap.innerHTML = `
+         <span class="busy-indirect-mark" aria-hidden="true">!</span>`,
+        key);
+    }).join("");
+  }
+
+  const axisBar = onSwitchAxis
+    ? `<div class="row busy-axis-bar" role="group" aria-label="Góc nhìn">${AXIS_TABS.map((axis) => {
+      const active = axis.table === table;
+      return `<button type="button" data-busy-axis="${axis.table}" aria-pressed="${active}"${active ? "" : ' class="secondary"'}>${helpers_js_1.escapeHtml(axis.label)}</button>`;
+    }).join("")}</div>`
+    : "";
+
+  wrap.innerHTML = `
+    ${axisBar}
     <div class="ts-tools">
-      <label>${(0, helpers_js_1.escapeHtml)(cfg.label)} <select data-busy-picker>${entities.map((item) => `<option value="${(0, helpers_js_1.escapeHtml)(item.id)}">${(0, helpers_js_1.escapeHtml)(item.name)}</option>`).join("")}</select></label>
-      <button type="button" class="secondary" data-copy-busy>${(0, helpers_js_1.escapeHtml)(cfg.copyLabel)}</button>
-      <button type="button" class="danger" data-clear-busy-current>${(0, helpers_js_1.escapeHtml)(cfg.clearCurrentLabel)}</button>
+      <label>${helpers_js_1.escapeHtml(cfg.label)} <select data-busy-picker>${entities.map((item) =>
+        `<option value="${helpers_js_1.escapeHtml(item.id)}">${helpers_js_1.escapeHtml(item.name)}</option>`).join("")}</select></label>
+      <button type="button" class="secondary" data-copy-busy>${helpers_js_1.escapeHtml(cfg.copyLabel)}</button>
+      <button type="button" class="danger" data-clear-busy-current>${helpers_js_1.escapeHtml(cfg.clearCurrentLabel)}</button>
     </div>
-    <p class="muted matrix-note">${(0, helpers_js_1.escapeHtml)(cfg.note)}</p>
+    <p class="muted matrix-note">${helpers_js_1.escapeHtml(cfg.note)}</p>
     <div class="busy-impact status" data-busy-impact></div>
-    <div class="busy-timeline">${(0, weekly_timeline_js_1.renderWeeklyTimeline)(days, dayHeading, daySlots)}</div>`;
-    const picker = wrap.querySelector("[data-busy-picker]");
-    const board = wrap.querySelector(".ts-board");
-    const impact = wrap.querySelector("[data-busy-impact]");
-    const controls = [...wrap.querySelectorAll("[data-busy-group]:enabled")];
-    picker.value = selectedId;
-    (0, busy_copy_js_1.bindBusyCopy)(wrap, {
-        tables, table, idField: cfg.idField, picker, options: entities,
-        onCopy: () => { onChange(selectedId); update(); },
-    });
-    const updateClear = (0, busy_copy_js_1.bindBusyClear)(wrap, {
-        tables, table, idField: cfg.idField, picker,
-        onClear: () => { update(); onChange(selectedId); },
-        all: clearAll, allLabel: cfg.clearAllLabel,
-    });
-    const blockedKeys = () => new Set((tables[table] || []).filter((row) => row[cfg.idField] === selectedId).map(time_slot_data_js_1.busySlotKey));
-    const fullyBlocked = (rows, keys) => rows.every((row) => keys.has((0, time_slot_data_js_1.busySlotKey)(row)));
-    function update() {
-        updateClear();
-        const keys = blockedKeys();
-        for (const button of controls) {
-            const pressed = fullyBlocked(groups[button.dataset.busyGroup], keys);
-            button.setAttribute("aria-pressed", String(pressed));
-            if (button.classList.contains("busy-day")) {
-                const sub = button.querySelector("small");
-                if (sub)
-                    sub.textContent = pressed ? "Bỏ chặn cả ngày" : "Chặn cả ngày";
-            }
-        }
-        (0, busy_impact_js_1.applyBusyImpact)(board, impact, cfg.mode, selectedId, tables, lessons, getMinWeek());
+    <div class="busy-timeline">${weekly_timeline_js_1.renderWeeklyTimeline(days, dayHeading, daySlots)}</div>
+    <aside class="busy-inspector" data-busy-inspector role="dialog" aria-label="Chi tiết khung giờ" hidden></aside>`;
+
+  if (onSwitchAxis) {
+    for (const axisButton of wrap.querySelectorAll("[data-busy-axis]")) {
+      axisButton.onclick = () => onSwitchAxis(axisButton.dataset.busyAxis);
     }
-    function toggle(rows) {
-        tables[table] ||= [];
-        const keys = blockedKeys();
-        if (fullyBlocked(rows, keys)) {
-            const affected = new Set(rows.map(time_slot_data_js_1.busySlotKey));
-            tables[table] = tables[table].filter((row) => row[cfg.idField] !== selectedId || !affected.has((0, time_slot_data_js_1.busySlotKey)(row)));
-        }
-        else {
-            for (const row of rows) {
-                const key = (0, time_slot_data_js_1.busySlotKey)(row);
-                if (keys.has(key))
-                    continue;
-                tables[table].push(cfg.makeRow(selectedId, row));
-                keys.add(key);
-            }
-        }
-        update();
-        onChange(selectedId);
+  }
+
+  const picker = wrap.querySelector("[data-busy-picker]");
+  const board = wrap.querySelector(".ts-board");
+  const impact = wrap.querySelector("[data-busy-impact]");
+  const inspector = wrap.querySelector("[data-busy-inspector]");
+  const controls = [...wrap.querySelectorAll("[data-busy-group]:enabled")];
+  picker.value = selectedId;
+
+  busy_copy_js_1.bindBusyCopy(wrap, {
+    tables, table, idField: cfg.idField, picker, options: entities,
+    onCopy: () => { onChange(selectedId); update(); },
+  });
+  const updateClear = busy_copy_js_1.bindBusyClear(wrap, {
+    tables, table, idField: cfg.idField, picker,
+    onClear: () => { update(); onChange(selectedId); },
+    all: clearAll, allLabel: cfg.clearAllLabel,
+  });
+
+  const blockedKeys = () => new Set(
+    (tables[table] || []).filter((row) => row[cfg.idField] === selectedId).map(time_slot_data_js_1.busySlotKey),
+  );
+  const fullyBlocked = (rows, keys) => rows.length > 0 && rows.every((row) => keys.has(time_slot_data_js_1.busySlotKey(row)));
+  let currentImpact = { indirect: new Map(), partial: new Map(), details: new Map() };
+  let inspectedKey = null;
+
+  function actionableRows(rows, keys, indirect) {
+    return rows.filter((row) => {
+      const key = time_slot_data_js_1.busySlotKey(row);
+      return keys.has(key) || !indirect.has(key);
+    });
+  }
+
+  function closeInspector() {
+    inspectedKey = null;
+    inspector.hidden = true;
+    for (const cell of board.querySelectorAll("[data-inspecting]")) {
+      delete cell.dataset.inspecting;
     }
-    picker.onchange = () => {
-        selectedId = picker.value;
-        onChange(selectedId);
-        update();
-    };
-    for (const button of controls)
-        button.onclick = () => toggle(groups[button.dataset.busyGroup]);
+  }
+
+  function renderInspector(anchorCell = null) {
+    for (const cell of board.querySelectorAll("[data-inspecting]")) {
+      delete cell.dataset.inspecting;
+    }
+    if (!inspectedKey || !slotByKey.has(inspectedKey)) {
+      inspector.hidden = true;
+      return;
+    }
+    const cell = anchorCell || board.querySelector(`[data-busy-key="${CSS.escape(inspectedKey)}"]`);
+    if (cell) {
+      cell.dataset.inspecting = "true";
+      const rect = cell.getBoundingClientRect();
+      inspector.classList.toggle("is-left", rect.left + rect.width / 2 > window.innerWidth / 2);
+    }
+
+    const meta = slotByKey.get(inspectedKey);
+    const keys = blockedKeys();
+    const isPressed = keys.has(inspectedKey);
+    const isIndirect = currentImpact.indirect.has(inspectedKey);
+    const isPartial = currentImpact.partial.has(inspectedKey);
+    const detail = currentImpact.details.get(inspectedKey) || { headline: "", sections: [] };
+
+    let statusBadge = '<span class="busy-badge is-open">Mở hoàn toàn</span>';
+    if (isPressed) statusBadge = '<span class="busy-badge is-blocked">Đã cấm trực tiếp (X)</span>';
+    else if (isIndirect) statusBadge = '<span class="busy-badge is-indirect">Khóa gián tiếp (!)</span>';
+    else if (isPartial) statusBadge = '<span class="busy-badge is-partial">Hạn chế một phần</span>';
+
+    let actionHtml = "";
+    if (isPressed) {
+      actionHtml = '<button type="button" class="secondary" data-inspector-toggle>Bỏ cấm tiết này</button>';
+    } else if (isIndirect) {
+      actionHtml = '<span class="muted busy-inspector-locked-note">Đã khóa gián tiếp 100% — không thể cấm thêm</span>';
+    } else {
+      actionHtml = '<button type="button" class="danger" data-inspector-toggle>Cấm tiết này</button>';
+    }
+
+    const sectionsHtml = (detail.sections || []).map((sec) => `
+      <div class="busy-inspector-section">
+        <div class="busy-inspector-sec-title">${helpers_js_1.escapeHtml(sec.title)}</div>
+        <div class="busy-inspector-chips">${sec.items.map((item) =>
+          `<span class="busy-chip is-${sec.tone}">${helpers_js_1.escapeHtml(item)}</span>`).join("")}</div>
+      </div>`).join("");
+
+    const entityTitle = `${cfg.label}: ${entityNameById.get(selectedId) || selectedId}`;
+    inspector.innerHTML = `
+      <div class="busy-inspector-head">
+        <div>
+          <div class="busy-inspector-slot">${helpers_js_1.escapeHtml(meta.label)} <small>(${helpers_js_1.escapeHtml(meta.range)})</small></div>
+          <div class="busy-inspector-entity">${helpers_js_1.escapeHtml(entityTitle)}</div>
+        </div>
+        <button type="button" class="secondary busy-inspector-close" data-inspector-close aria-label="Đóng chi tiết">×</button>
+      </div>
+      <div class="busy-inspector-bar">
+        ${statusBadge}
+        ${actionHtml}
+      </div>
+      <p class="busy-inspector-headline">${helpers_js_1.escapeHtml(detail.headline)}</p>
+      ${sectionsHtml}`;
+    inspector.hidden = false;
+
+    const closeBtn = inspector.querySelector("[data-inspector-close]");
+    if (closeBtn) closeBtn.onclick = closeInspector;
+    const toggleBtn = inspector.querySelector("[data-inspector-toggle]");
+    if (toggleBtn) toggleBtn.onclick = () => toggle([meta.row]);
+  }
+
+  function update() {
+    updateClear();
+    const keys = blockedKeys();
+    for (const button of controls) {
+      if (!button.dataset.busyKey) continue;
+      button.setAttribute("aria-pressed", String(keys.has(button.dataset.busyKey)));
+    }
+    currentImpact = busy_impact_js_1.applyBusyImpact(board, impact, cfg.mode, selectedId, tables, lessons, getMinWeek());
+    for (const button of controls) {
+      if (button.dataset.busyKey) continue;
+      const rows = groups[button.dataset.busyGroup];
+      const actionable = actionableRows(rows, keys, currentImpact.indirect);
+      const lockedGroup = actionable.length === 0;
+      const pressed = !lockedGroup && fullyBlocked(actionable, keys);
+      button.setAttribute("aria-pressed", String(pressed));
+      if (lockedGroup) {
+        button.dataset.indirectLocked = "true";
+        button.setAttribute("aria-disabled", "true");
+        button.title = "Tất cả các tiết trong nhóm này đã bị khóa gián tiếp từ bảng ràng buộc khác.";
+      } else {
+        delete button.dataset.indirectLocked;
+        button.removeAttribute("aria-disabled");
+        button.removeAttribute("title");
+      }
+      if (button.classList.contains("busy-day")) {
+        const sub = button.querySelector("small");
+        if (sub) sub.textContent = lockedGroup ? "Đã khóa gián tiếp" : pressed ? "Bỏ chặn cả ngày" : "Chặn cả ngày";
+      }
+    }
+    if (inspectedKey) renderInspector();
+  }
+
+  function toggle(rows) {
+    tables[table] ||= [];
+    const keys = blockedKeys();
+    const actionable = actionableRows(rows, keys, currentImpact.indirect);
+    if (!actionable.length) return;
+    if (fullyBlocked(actionable, keys)) {
+      const affected = new Set(actionable.map(time_slot_data_js_1.busySlotKey));
+      tables[table] = tables[table].filter((row) => row[cfg.idField] !== selectedId || !affected.has(time_slot_data_js_1.busySlotKey(row)));
+    } else {
+      for (const row of actionable) {
+        const key = time_slot_data_js_1.busySlotKey(row);
+        if (keys.has(key) || currentImpact.indirect.has(key)) continue;
+        tables[table].push(cfg.makeRow(selectedId, row));
+        keys.add(key);
+      }
+    }
     update();
+    onChange(selectedId);
+  }
+
+  const onKeyDown = (event) => {
+    if (!inspector.isConnected) {
+      document.removeEventListener("keydown", onKeyDown);
+      return;
+    }
+    if (event.key === "Escape" && !inspector.hidden) closeInspector();
+  };
+  document.addEventListener("keydown", onKeyDown);
+
+  picker.onchange = () => {
+    selectedId = picker.value;
+    onChange(selectedId);
+    update();
+  };
+  for (const button of controls) {
+    if (button.dataset.busyKey) {
+      button.onclick = () => {
+        inspectedKey = button.dataset.busyKey;
+        renderInspector(button);
+      };
+      button.ondblclick = (event) => {
+        event.preventDefault();
+        toggle(groups[button.dataset.busyGroup]);
+      };
+    } else {
+      button.onclick = () => toggle(groups[button.dataset.busyGroup]);
+    }
+  }
+  update();
 }
+
 }],
 "./admin/busy-copy.js": [{"./helpers.js":"./admin/helpers.js","./table-grid.js":"./admin/table-grid.js","./time-slot-data.js":"./admin/time-slot-data.js"}, function (require, exports) {
 "use strict";
@@ -2652,168 +2847,433 @@ exports.applyBusyImpact = applyBusyImpact;
 const helpers_js_1 = require("./helpers.js");
 const time_slot_data_js_1 = require("./time-slot-data.js");
 function keysByOwner(rows, idField) {
-    const map = new Map();
-    for (const row of rows || []) {
-        const id = row[idField];
-        if (!id)
-            continue;
-        if (!map.has(id))
-            map.set(id, new Set());
-        map.get(id).add((0, time_slot_data_js_1.busySlotKey)(row));
-    }
-    return map;
+  const map = new Map();
+  for (const row of rows || []) {
+    const id = row[idField];
+    if (!id) continue;
+    if (!map.has(id)) map.set(id, new Set());
+    map.get(id).add(time_slot_data_js_1.busySlotKey(row));
+  }
+  return map;
 }
+
 const emptySet = new Set();
 const setOf = (map, id) => map.get(id) || emptySet;
-function computeImpact(mode, entityId, tables, lessons, minWeek) {
-    const allKeys = lessons.map(time_slot_data_js_1.busySlotKey);
-    const total = allKeys.length;
-    const teacherBusy = keysByOwner(tables.GV_Ban, "giao_vien_id");
-    const classBusy = keysByOwner(tables.Lop_Ban, "lop_id");
-    const subjectBusy = keysByOwner(tables.Mon_Ban, "mon_id");
-    const subjectName = new Map((tables.Mon || []).map((r) => [r.mon_id, r.ten_mon || r.mon_id]));
-    const className = new Map((tables.Lop || []).map((r) => [r.lop_id, r.ten_lop || r.lop_id]));
-    const teacherLabel = new Map((tables.GiaoVien || []).map((r) => [
-        r.giao_vien_id, (0, helpers_js_1.formatTeacherLabel)(r.giao_vien_id, r.ten_hien_thi),
-    ]));
-    const demands = (tables.NhuCau || []).filter((r) => Number(r.so_tiet_tuan) > 0);
-    const gvMon = tables.GV_Mon || [];
-    const indirect = new Map();
-    const warnings = [];
-    let summary = "";
-    if (mode === "teacher") {
-        const direct = setOf(teacherBusy, entityId);
-        const mySubjects = gvMon.filter((r) => r.giao_vien_id === entityId && subjectName.has(r.mon_id)).map((r) => r.mon_id);
-        if (mySubjects.length) {
-            const names = mySubjects.map((id) => subjectName.get(id));
-            for (const key of allKeys) {
-                if (mySubjects.every((sid) => setOf(subjectBusy, sid).has(key))) {
-                    indirect.set(key, mySubjects.length === 1
-                        ? `Môn ${names[0]} không tổ chức tiết này (từ Giờ môn không thể tổ chức).`
-                        : `Mọi môn giáo viên dạy (${names.join(", ")}) đều không tổ chức tiết này (từ Giờ môn không thể tổ chức).`);
-                }
-            }
-        }
-        const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
-        const indirectOnly = allKeys.filter((k) => !direct.has(k) && indirect.has(k)).length;
-        const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng Môn)` : "";
-        summary = minWeek > 0
-            ? `Tối thiểu ${minWeek} tiết/tuần · còn ${open}/${total} tiết có thể dạy${suffix}.`
-            : `Còn ${open}/${total} tiết có thể dạy${suffix}.`;
-        if (minWeek > 0 && open < minWeek) {
-            warnings.push(`Không đủ khung giờ để đạt mức tối thiểu ${minWeek} tiết/tuần (chỉ còn ${open} tiết mở).`);
-        }
-    }
-    else if (mode === "class") {
-        const direct = setOf(classBusy, entityId);
-        const myDemands = demands.filter((r) => r.lop_id === entityId && subjectName.has(r.mon_id));
-        const totalNeeded = myDemands.reduce((sum, r) => sum + Number(r.so_tiet_tuan), 0);
-        if (myDemands.length) {
-            for (const key of allKeys) {
-                if (myDemands.every((d) => setOf(subjectBusy, d.mon_id).has(key))) {
-                    indirect.set(key, "Mọi môn lớp cần học đều bị cấm ở tiết này (từ Giờ môn không thể tổ chức).");
-                }
-            }
-        }
-        const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
-        if (totalNeeded > 0) {
-            const diff = open - totalNeeded;
-            summary = `Cần ${totalNeeded} tiết/tuần · còn ${open}/${total} tiết mở (${diff >= 0 ? `dư ${diff}` : `thiếu ${-diff}`} tiết).`;
-            if (diff < 0) {
-                warnings.push(`Lớp thiếu ${-diff} khung giờ so với tổng nhu cầu ${totalNeeded} tiết/tuần — sẽ không thể xếp lịch.`);
-            }
-        }
-        else {
-            summary = `Còn ${open}/${total} tiết mở (chưa có nhu cầu tiết học cho lớp này).`;
-        }
-        for (const d of myDemands) {
-            const subBlocked = setOf(subjectBusy, d.mon_id);
-            if (!subBlocked.size)
-                continue;
-            const need = Number(d.so_tiet_tuan);
-            const openForSub = allKeys.filter((k) => !direct.has(k) && !subBlocked.has(k)).length;
-            if (openForSub < need) {
-                warnings.push(`Môn ${subjectName.get(d.mon_id)} cần ${need} tiết/tuần nhưng sau khi gộp giờ bận của lớp và môn chỉ còn ${openForSub} tiết mở.`);
-            }
-        }
-    }
-    else if (mode === "subject") {
-        const direct = setOf(subjectBusy, entityId);
-        const subDemands = demands.filter((r) => r.mon_id === entityId && className.has(r.lop_id));
-        const subTeachers = gvMon.filter((r) => r.mon_id === entityId && teacherLabel.has(r.giao_vien_id));
-        for (const key of allKeys) {
-            const reasons = [];
-            if (subTeachers.length && subTeachers.every((t) => setOf(teacherBusy, t.giao_vien_id).has(key))) {
-                reasons.push("Toàn bộ giáo viên dạy môn này đang bận (từ Giờ giáo viên không thể dạy).");
-            }
-            if (subDemands.length && subDemands.every((d) => setOf(classBusy, d.lop_id).has(key))) {
-                reasons.push("Mọi lớp học môn này đều bận (từ Giờ lớp không thể học).");
-            }
-            if (reasons.length)
-                indirect.set(key, reasons.join(" "));
-        }
-        const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
-        const indirectOnly = allKeys.filter((k) => !direct.has(k) && indirect.has(k)).length;
-        const maxNeed = subDemands.reduce((m, d) => Math.max(m, Number(d.so_tiet_tuan)), 0);
-        const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng lớp/giáo viên)` : "";
-        summary = `${subDemands.length} lớp học${maxNeed ? ` (nhiều nhất ${maxNeed} tiết/tuần/lớp)` : ""} · ${subTeachers.length} giáo viên dạy · còn ${open}/${total} tiết mở${suffix}.`;
-        for (const d of subDemands) {
-            const need = Number(d.so_tiet_tuan);
-            const cBlocked = setOf(classBusy, d.lop_id);
-            const openForClass = allKeys.filter((k) => !direct.has(k) && !cBlocked.has(k)).length;
-            if (openForClass < need) {
-                warnings.push(`Lớp ${className.get(d.lop_id)} cần ${need} tiết/tuần nhưng sau khi gộp giờ bận của lớp và môn chỉ còn ${openForClass} tiết mở.`);
-            }
-        }
-        if (minWeek > 0) {
-            for (const t of subTeachers) {
-                const tid = t.giao_vien_id;
-                const tDirect = setOf(teacherBusy, tid);
-                const tSubjects = gvMon.filter((r) => r.giao_vien_id === tid && subjectName.has(r.mon_id)).map((r) => r.mon_id);
-                const tOpen = allKeys.filter((k) => !tDirect.has(k) && tSubjects.some((sid) => !setOf(subjectBusy, sid).has(k))).length;
-                if (tOpen < minWeek) {
-                    warnings.push(`${teacherLabel.get(tid)} chỉ còn ${tOpen} tiết có thể dạy (thấp hơn mức tối thiểu ${minWeek} tiết/tuần).`);
-                }
-            }
-        }
-    }
-    return { summary, warnings, indirect };
+
+function allowsClass(gvRow, classId) {
+  const allowed = Array.isArray(gvRow.lop_ids) ? gvRow.lop_ids : [];
+  return allowed.length === 0 || allowed.includes(classId);
 }
+
+function teacherPairs(teacherId, demands, gvMon, className, subjectName) {
+  const myRules = gvMon.filter((r) => r.giao_vien_id === teacherId && subjectName.has(r.mon_id));
+  if (!myRules.length) return { myRules, pairs: [] };
+  const pairs = [];
+  for (const d of demands) {
+    if (!className.has(d.lop_id) || !subjectName.has(d.mon_id)) continue;
+    if (myRules.some((r) => r.mon_id === d.mon_id && allowsClass(r, d.lop_id))) {
+      pairs.push(d);
+    }
+  }
+  return { myRules, pairs };
+}
+
+function teacherOpenSlotCount(
+  teacherId, allKeys, teacherBusy, classBusy, subjectBusy, demands, gvMon, className, subjectName,
+) {
+  const tDirect = setOf(teacherBusy, teacherId);
+  const { myRules, pairs } = teacherPairs(teacherId, demands, gvMon, className, subjectName);
+  if (pairs.length) {
+    return allKeys.filter((k) => !tDirect.has(k) && pairs.some(
+      (p) => !setOf(classBusy, p.lop_id).has(k) && !setOf(subjectBusy, p.mon_id).has(k),
+    )).length;
+  }
+  if (myRules.length) {
+    const subjectIds = [...new Set(myRules.map((r) => r.mon_id))];
+    return allKeys.filter((k) => !tDirect.has(k) && subjectIds.some((sid) => !setOf(subjectBusy, sid).has(k))).length;
+  }
+  return allKeys.filter((k) => !tDirect.has(k)).length;
+}
+
+function computeImpact(mode, entityId, tables, lessons, minWeek) {
+  const allKeys = lessons.map(time_slot_data_js_1.busySlotKey);
+  const total = allKeys.length;
+  const teacherBusy = keysByOwner(tables.GV_Ban, "giao_vien_id");
+  const classBusy = keysByOwner(tables.Lop_Ban, "lop_id");
+  const subjectBusy = keysByOwner(tables.Mon_Ban, "mon_id");
+  const subjectName = new Map((tables.Mon || []).map((r) => [r.mon_id, r.ten_mon || r.mon_id]));
+  const className = new Map((tables.Lop || []).map((r) => [r.lop_id, r.ten_lop || r.lop_id]));
+  const teacherLabel = new Map((tables.GiaoVien || []).map((r) => [
+    r.giao_vien_id, helpers_js_1.formatTeacherLabel(r.giao_vien_id, r.ten_hien_thi),
+  ]));
+  const demands = (tables.NhuCau || []).filter((r) => Number(r.so_tiet_tuan) > 0);
+  const gvMon = tables.GV_Mon || [];
+  const indirect = new Map();
+  const partial = new Map();
+  const details = new Map();
+  const warnings = [];
+  let summary = "";
+
+  if (mode === "teacher") {
+    const direct = setOf(teacherBusy, entityId);
+    const { myRules, pairs } = teacherPairs(entityId, demands, gvMon, className, subjectName);
+    const mySubjects = [...new Set(myRules.map((r) => r.mon_id))];
+    const subjectNames = mySubjects.map((id) => subjectName.get(id));
+
+    if (pairs.length) {
+      const pairSubjectIds = [...new Set(pairs.map((p) => p.mon_id))];
+      const pairClassIds = [...new Set(pairs.map((p) => p.lop_id))];
+      for (const key of allKeys) {
+        const openPairs = pairs.filter(
+          (p) => !setOf(classBusy, p.lop_id).has(key) && !setOf(subjectBusy, p.mon_id).has(key),
+        );
+        const openSubNames = [...new Set(openPairs.map((p) => subjectName.get(p.mon_id)))];
+        const blockedSubNames = pairSubjectIds
+          .filter((sid) => setOf(subjectBusy, sid).has(key))
+          .map((sid) => subjectName.get(sid));
+        const openClassNames = pairClassIds
+          .filter((cid) => !setOf(classBusy, cid).has(key))
+          .map((cid) => className.get(cid));
+        const blockedClassNames = pairClassIds
+          .filter((cid) => setOf(classBusy, cid).has(key))
+          .map((cid) => className.get(cid));
+
+        const sections = [];
+        if (openSubNames.length) {
+          sections.push({ title: `Môn có thể dạy (${openSubNames.length}/${pairSubjectIds.length})`, tone: "ok", items: openSubNames });
+        }
+        if (blockedSubNames.length) {
+          sections.push({ title: `Môn bị cấm ở bảng Môn (${blockedSubNames.length}/${pairSubjectIds.length})`, tone: "warn", items: blockedSubNames });
+        }
+        if (openClassNames.length) {
+          sections.push({ title: `Lớp phụ trách đang mở (${openClassNames.length}/${pairClassIds.length})`, tone: "ok", items: openClassNames });
+        }
+        if (blockedClassNames.length) {
+          sections.push({ title: `Lớp phụ trách đang nghỉ ở bảng Lớp (${blockedClassNames.length}/${pairClassIds.length})`, tone: "warn", items: blockedClassNames });
+        }
+
+        let headline = `Mở hoàn toàn (${openPairs.length}/${pairs.length} cặp lớp–môn sẵn sàng).`;
+        if (!openPairs.length) {
+          const allClassBlocked = pairs.every((p) => setOf(classBusy, p.lop_id).has(key));
+          const allSubjectBlocked = pairs.every((p) => setOf(subjectBusy, p.mon_id).has(key));
+          if (allClassBlocked && allSubjectBlocked) {
+            headline = "Mọi lớp và môn giáo viên phụ trách đều bị khóa ở tiết này (từ bảng Lớp và Môn).";
+          } else if (allClassBlocked) {
+            headline = "Mọi lớp giáo viên phụ trách đều không học tiết này (từ Giờ lớp không thể học).";
+          } else if (allSubjectBlocked) {
+            headline = pairSubjectIds.length === 1
+              ? `Môn ${subjectName.get(pairSubjectIds[0])} không tổ chức tiết này (từ Giờ môn không thể tổ chức).`
+              : "Mọi môn giáo viên dạy đều không tổ chức tiết này (từ Giờ môn không thể tổ chức).";
+          } else {
+            headline = "Không còn cặp lớp–môn nào giáo viên phụ trách mở ở tiết này (kết hợp từ bảng Lớp và Môn).";
+          }
+          indirect.set(key, headline);
+        } else if (openPairs.length < pairs.length) {
+          headline = `Hạn chế một phần: còn ${openPairs.length}/${pairs.length} cặp lớp–môn có thể dạy.`;
+          partial.set(key, headline);
+        }
+        details.set(key, { headline, sections });
+      }
+    } else if (mySubjects.length) {
+      for (const key of allKeys) {
+        const blocked = mySubjects.filter((sid) => setOf(subjectBusy, sid).has(key));
+        const openIds = mySubjects.filter((sid) => !setOf(subjectBusy, sid).has(key));
+        const sections = [];
+        if (openIds.length) {
+          sections.push({ title: `Môn có thể dạy (${openIds.length}/${mySubjects.length})`, tone: "ok", items: openIds.map((id) => subjectName.get(id)) });
+        }
+        if (blocked.length) {
+          sections.push({ title: `Môn bị cấm ở bảng Môn (${blocked.length}/${mySubjects.length})`, tone: "warn", items: blocked.map((id) => subjectName.get(id)) });
+        }
+        let headline = "Mở hoàn toàn (chưa có nhu cầu lớp–môn cụ thể cho giáo viên này).";
+        if (blocked.length === mySubjects.length) {
+          headline = mySubjects.length === 1
+            ? `Môn ${subjectNames[0]} không tổ chức tiết này (từ Giờ môn không thể tổ chức).`
+            : "Mọi môn giáo viên dạy đều không tổ chức tiết này (từ Giờ môn không thể tổ chức).";
+          indirect.set(key, headline);
+        } else if (blocked.length > 0) {
+          headline = `Hạn chế một phần: còn ${openIds.length}/${mySubjects.length} môn có thể dạy.`;
+          partial.set(key, headline);
+        }
+        details.set(key, { headline, sections });
+      }
+    } else {
+      for (const key of allKeys) {
+        details.set(key, {
+          headline: "Giáo viên chưa được khai báo môn phụ trách trong bảng GV_Mon.",
+          sections: [],
+        });
+      }
+    }
+
+    const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
+    const indirectOnly = allKeys.filter((k) => !direct.has(k) && indirect.has(k)).length;
+    const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng Lớp/Môn)` : "";
+    summary = minWeek > 0
+      ? `Tối thiểu ${minWeek} tiết/tuần · còn ${open}/${total} tiết có thể dạy${suffix}.`
+      : `Còn ${open}/${total} tiết có thể dạy${suffix}.`;
+    if (minWeek > 0 && open < minWeek) {
+      warnings.push(`Không đủ khung giờ thực tế để đạt mức tối thiểu ${minWeek} tiết/tuần (chỉ còn ${open} tiết mở).`);
+    }
+  } else if (mode === "class") {
+    const direct = setOf(classBusy, entityId);
+    const myDemands = demands.filter((r) => r.lop_id === entityId && subjectName.has(r.mon_id));
+    const totalNeeded = myDemands.reduce((sum, r) => sum + Number(r.so_tiet_tuan), 0);
+    const demandInfo = myDemands.map((d) => ({
+      demand: d,
+      teachers: gvMon
+        .filter((r) => r.mon_id === d.mon_id && teacherLabel.has(r.giao_vien_id) && allowsClass(r, entityId))
+        .map((r) => r.giao_vien_id),
+    }));
+
+    if (demandInfo.length) {
+      for (const key of allKeys) {
+        const openItems = [];
+        const blockedBySubject = [];
+        const blockedByTeachers = [];
+        for (const item of demandInfo) {
+          const { demand, teachers } = item;
+          const name = subjectName.get(demand.mon_id);
+          const subOff = setOf(subjectBusy, demand.mon_id).has(key);
+          const allTeachersOff = teachers.length > 0 && teachers.every((tid) => setOf(teacherBusy, tid).has(key));
+          if (!subOff && !allTeachersOff) {
+            openItems.push(name);
+          } else {
+            if (subOff) blockedBySubject.push(name);
+            if (allTeachersOff) blockedByTeachers.push(name);
+          }
+        }
+        const sections = [];
+        if (openItems.length) {
+          sections.push({ title: `Môn có thể xếp (${openItems.length}/${demandInfo.length})`, tone: "ok", items: openItems });
+        }
+        if (blockedBySubject.length) {
+          sections.push({ title: `Bị cấm ở bảng Môn (${blockedBySubject.length})`, tone: "warn", items: blockedBySubject });
+        }
+        if (blockedByTeachers.length) {
+          sections.push({ title: `Toàn bộ GV dạy môn đều bận (${blockedByTeachers.length})`, tone: "warn", items: blockedByTeachers });
+        }
+
+        let headline = `Mở hoàn toàn (${openItems.length}/${demandInfo.length} môn của lớp đều xếp được).`;
+        if (!openItems.length) {
+          const allSubBlocked = blockedBySubject.length === demandInfo.length;
+          const allTeacherBlocked = blockedByTeachers.length === demandInfo.length;
+          if (allSubBlocked && allTeacherBlocked) {
+            headline = "Mọi môn lớp cần học đều bị cấm và toàn bộ giáo viên đều bận ở tiết này (từ bảng Môn và Giáo viên).";
+          } else if (allSubBlocked) {
+            headline = "Mọi môn lớp cần học đều bị cấm ở tiết này (từ Giờ môn không thể tổ chức).";
+          } else if (allTeacherBlocked) {
+            headline = "Toàn bộ giáo viên dạy các môn của lớp đều đang bận ở tiết này (từ Giờ giáo viên không thể dạy).";
+          } else {
+            headline = "Không còn môn nào của lớp có thể học ở tiết này (kết hợp từ bảng Môn và Giáo viên).";
+          }
+          indirect.set(key, headline);
+        } else if (openItems.length < demandInfo.length) {
+          headline = `Hạn chế một phần: còn ${openItems.length}/${demandInfo.length} môn có thể xếp ở tiết này.`;
+          partial.set(key, headline);
+        }
+        details.set(key, { headline, sections });
+      }
+    } else {
+      for (const key of allKeys) {
+        details.set(key, {
+          headline: "Lớp này chưa có nhu cầu tiết học trong bảng NhuCau.",
+          sections: [],
+        });
+      }
+    }
+
+    const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
+    const indirectOnly = allKeys.filter((k) => !direct.has(k) && indirect.has(k)).length;
+    const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng Môn/Giáo viên)` : "";
+    if (totalNeeded > 0) {
+      const diff = open - totalNeeded;
+      summary = `Cần ${totalNeeded} tiết/tuần · còn ${open}/${total} tiết mở (${diff >= 0 ? `dư ${diff}` : `thiếu ${-diff}`} tiết)${suffix}.`;
+      if (diff < 0) {
+        warnings.push(`Lớp thiếu ${-diff} khung giờ so với tổng nhu cầu ${totalNeeded} tiết/tuần — sẽ không thể xếp lịch.`);
+      }
+    } else {
+      summary = `Còn ${open}/${total} tiết mở (chưa có nhu cầu tiết học cho lớp này).`;
+    }
+
+    for (const { demand, teachers } of demandInfo) {
+      const subBlocked = setOf(subjectBusy, demand.mon_id);
+      const need = Number(demand.so_tiet_tuan);
+      const openForSub = allKeys.filter((k) =>
+        !direct.has(k)
+        && !subBlocked.has(k)
+        && (!teachers.length || teachers.some((tid) => !setOf(teacherBusy, tid).has(k))),
+      ).length;
+      if (openForSub < need) {
+        warnings.push(`Môn ${subjectName.get(demand.mon_id)} cần ${need} tiết/tuần nhưng sau khi gộp giờ bận liên quan chỉ còn ${openForSub} tiết mở.`);
+      }
+    }
+  } else if (mode === "subject") {
+    const direct = setOf(subjectBusy, entityId);
+    const subDemands = demands.filter((r) => r.mon_id === entityId && className.has(r.lop_id));
+    const subTeachers = gvMon.filter((r) => r.mon_id === entityId && teacherLabel.has(r.giao_vien_id));
+    const validPairs = [];
+    for (const d of subDemands) {
+      for (const t of subTeachers) {
+        if (allowsClass(t, d.lop_id)) validPairs.push({ classId: d.lop_id, teacherId: t.giao_vien_id });
+      }
+    }
+
+    const teacherIds = [...new Set((validPairs.length ? validPairs.map((p) => p.teacherId) : subTeachers.map((t) => t.giao_vien_id)))];
+    const classIds = [...new Set((validPairs.length ? validPairs.map((p) => p.classId) : subDemands.map((d) => d.lop_id)))];
+
+    for (const key of allKeys) {
+      const freeTeachers = teacherIds.filter((tid) => !setOf(teacherBusy, tid).has(key)).map((tid) => teacherLabel.get(tid));
+      const busyTeachers = teacherIds.filter((tid) => setOf(teacherBusy, tid).has(key)).map((tid) => teacherLabel.get(tid));
+      const openClasses = classIds.filter((cid) => !setOf(classBusy, cid).has(key)).map((cid) => className.get(cid));
+      const busyClasses = classIds.filter((cid) => setOf(classBusy, cid).has(key)).map((cid) => className.get(cid));
+
+      const sections = [];
+      if (freeTeachers.length) {
+        sections.push({ title: `Giáo viên rảnh (${freeTeachers.length}/${teacherIds.length})`, tone: "ok", items: freeTeachers });
+      }
+      if (busyTeachers.length) {
+        sections.push({ title: `Giáo viên bận ở bảng Giáo viên (${busyTeachers.length}/${teacherIds.length})`, tone: "warn", items: busyTeachers });
+      }
+      if (openClasses.length) {
+        sections.push({ title: `Lớp đang mở (${openClasses.length}/${classIds.length})`, tone: "ok", items: openClasses });
+      }
+      if (busyClasses.length) {
+        sections.push({ title: `Lớp đang nghỉ ở bảng Lớp (${busyClasses.length}/${classIds.length})`, tone: "warn", items: busyClasses });
+      }
+
+      let headline = "Mở hoàn toàn (toàn bộ lớp và giáo viên liên quan đều rảnh).";
+      if (validPairs.length) {
+        const openPairs = validPairs.filter(
+          ({ classId, teacherId }) => !setOf(classBusy, classId).has(key) && !setOf(teacherBusy, teacherId).has(key),
+        );
+        if (!openPairs.length) {
+          const allTeacherBlocked = busyTeachers.length === teacherIds.length;
+          const allClassBlocked = busyClasses.length === classIds.length;
+          if (allTeacherBlocked && allClassBlocked) {
+            headline = "Toàn bộ giáo viên dạy môn này đang bận và mọi lớp học môn này đều bận (từ bảng Giáo viên và Lớp).";
+          } else if (allTeacherBlocked) {
+            headline = "Toàn bộ giáo viên dạy môn này đang bận (từ Giờ giáo viên không thể dạy).";
+          } else if (allClassBlocked) {
+            headline = "Mọi lớp học môn này đều không học tiết này (từ Giờ lớp không thể học).";
+          } else {
+            headline = "Không còn cặp lớp–giáo viên nào cùng rảnh cho môn này (kết hợp từ bảng Lớp và Giáo viên).";
+          }
+          indirect.set(key, headline);
+        } else if (openPairs.length < validPairs.length) {
+          headline = `Hạn chế một phần: còn ${freeTeachers.length}/${teacherIds.length} GV rảnh · ${openClasses.length}/${classIds.length} lớp mở.`;
+          partial.set(key, headline);
+        }
+      } else {
+        const reasons = [];
+        if (teacherIds.length && busyTeachers.length === teacherIds.length) {
+          reasons.push("Toàn bộ giáo viên dạy môn này đang bận (từ Giờ giáo viên không thể dạy).");
+        }
+        if (classIds.length && busyClasses.length === classIds.length) {
+          reasons.push("Mọi lớp học môn này đều không học tiết này (từ Giờ lớp không thể học).");
+        }
+        if (reasons.length) {
+          headline = reasons.join(" ");
+          indirect.set(key, headline);
+        } else if (busyTeachers.length || busyClasses.length) {
+          headline = "Hạn chế một phần do có giáo viên hoặc lớp bận ở tiết này.";
+          partial.set(key, headline);
+        }
+      }
+      details.set(key, { headline, sections });
+    }
+
+    const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
+    const indirectOnly = allKeys.filter((k) => !direct.has(k) && indirect.has(k)).length;
+    const maxNeed = subDemands.reduce((m, d) => Math.max(m, Number(d.so_tiet_tuan)), 0);
+    const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng Lớp/Giáo viên)` : "";
+    summary = `${subDemands.length} lớp học${maxNeed ? ` (nhiều nhất ${maxNeed} tiết/tuần/lớp)` : ""} · ${subTeachers.length} giáo viên dạy · còn ${open}/${total} tiết mở${suffix}.`;
+
+    for (const d of subDemands) {
+      const need = Number(d.so_tiet_tuan);
+      const cBlocked = setOf(classBusy, d.lop_id);
+      const eligible = subTeachers.filter((t) => allowsClass(t, d.lop_id)).map((t) => t.giao_vien_id);
+      const openForClass = allKeys.filter((k) =>
+        !direct.has(k)
+        && !cBlocked.has(k)
+        && (!eligible.length || eligible.some((tid) => !setOf(teacherBusy, tid).has(k))),
+      ).length;
+      if (openForClass < need) {
+        warnings.push(`Lớp ${className.get(d.lop_id)} cần ${need} tiết/tuần nhưng sau khi gộp giờ bận liên quan chỉ còn ${openForClass} tiết mở.`);
+      }
+    }
+    if (minWeek > 0) {
+      for (const t of subTeachers) {
+        const tid = t.giao_vien_id;
+        const tOpen = teacherOpenSlotCount(
+          tid, allKeys, teacherBusy, classBusy, subjectBusy, demands, gvMon, className, subjectName,
+        );
+        if (tOpen < minWeek) {
+          warnings.push(`${teacherLabel.get(tid)} chỉ còn ${tOpen} tiết thực tế có thể dạy (thấp hơn mức tối thiểu ${minWeek} tiết/tuần).`);
+        }
+      }
+    }
+  }
+
+  return { summary, warnings, indirect, partial, details };
+}
+
 function applyBusyImpact(board, panel, mode, entityId, tables, lessons, minWeek = 0) {
-    if (!panel)
-        return;
-    const { summary, warnings, indirect } = computeImpact(mode, entityId, tables, lessons, minWeek);
+  const { summary, warnings, indirect, partial, details } = computeImpact(mode, entityId, tables, lessons, minWeek);
+  if (panel) {
     const shown = warnings.slice(0, 6);
     const extra = warnings.length - shown.length;
-    let html = `<div class="busy-impact-summary">${(0, helpers_js_1.escapeHtml)(summary)}</div>`;
+    let html = `<div class="busy-impact-summary">${helpers_js_1.escapeHtml(summary)}</div>`;
     if (shown.length) {
-        html += '<ul class="busy-impact-warnings">' +
-            shown.map((msg) => `<li>${(0, helpers_js_1.escapeHtml)(msg)}</li>`).join("") +
-            (extra > 0 ? `<li>…và ${extra} cảnh báo khác.</li>` : "") +
-            "</ul>";
+      html += '<ul class="busy-impact-warnings">' +
+        shown.map((msg) => `<li>${helpers_js_1.escapeHtml(msg)}</li>`).join("") +
+        (extra > 0 ? `<li>…và ${extra} cảnh báo khác.</li>` : "") +
+        "</ul>";
     }
-    const indirectOnlyCount = board
-        ? [...board.querySelectorAll("[data-busy-key]")].filter((cell) => cell.getAttribute("aria-pressed") !== "true" && indirect.has(cell.dataset.busyKey)).length
-        : 0;
-    if (indirectOnlyCount > 0) {
-        html += '<div class="busy-impact-legend muted">Ô viền vàng (!) bị khóa gián tiếp từ bảng ràng buộc khác — rê chuột vào ô để xem lý do.</div>';
-    }
+    html += '<div class="busy-legend muted">' +
+      '<span><i class="busy-swatch is-open"></i>Mở hoàn toàn</span>' +
+      '<span><i class="busy-swatch is-partial"></i>Hạn chế một phần</span>' +
+      '<span><i class="busy-swatch is-indirect"></i>Khóa gián tiếp (!)</span>' +
+      '<span><i class="busy-swatch is-blocked"></i>Đã cấm (X)</span>' +
+      "</div>";
     panel.className = warnings.length ? "busy-impact status bad" : "busy-impact status";
     panel.innerHTML = html;
-    if (!board)
-        return;
+  }
+
+  if (board) {
     for (const cell of board.querySelectorAll("[data-busy-key]")) {
-        const reason = indirect.get(cell.dataset.busyKey);
-        if (reason) {
-            cell.dataset.indirectBusy = "true";
-            cell.title = reason;
+      const key = cell.dataset.busyKey;
+      const indirectReason = indirect.get(key);
+      const partialReason = partial.get(key);
+      const isPressed = cell.getAttribute("aria-pressed") === "true";
+      if (indirectReason) {
+        cell.dataset.indirectBusy = "true";
+        delete cell.dataset.partialBusy;
+        if (isPressed) {
+          delete cell.dataset.indirectLocked;
+          cell.removeAttribute("aria-disabled");
+        } else {
+          cell.dataset.indirectLocked = "true";
+          cell.setAttribute("aria-disabled", "true");
         }
-        else {
-            delete cell.dataset.indirectBusy;
-            cell.removeAttribute("title");
-        }
+      } else if (partialReason) {
+        delete cell.dataset.indirectBusy;
+        delete cell.dataset.indirectLocked;
+        cell.removeAttribute("aria-disabled");
+        cell.dataset.partialBusy = "true";
+      } else {
+        delete cell.dataset.indirectBusy;
+        delete cell.dataset.indirectLocked;
+        delete cell.dataset.partialBusy;
+        cell.removeAttribute("aria-disabled");
+      }
+      cell.title = "Bấm chuột trái để xem chi tiết · Bấm đúp để cấm/bỏ cấm nhanh";
     }
+  }
+
+  return { indirect, partial, details };
 }
+
 }],
 "./admin/lesson-blocks.js": [{"./helpers.js":"./admin/helpers.js","./table-grid.js":"./admin/table-grid.js","./lesson-block-matrix.js":"./admin/lesson-block-matrix.js"}, function (require, exports) {
 "use strict";

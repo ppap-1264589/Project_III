@@ -46,16 +46,21 @@
         <h2>Thời khóa biểu theo tuần</h2>
         <button id="export" class="secondary">Tải Excel tuần này</button>
       </div>
-      <div class="admin-controls">
-        <label for="weekSelect">Tuần</label>
-        <select id="weekSelect"></select>
-        <label for="viewSelect">Xem theo</label>
-        <select id="viewSelect">
-          <option value="class">Lớp</option>
-          <option value="teacher">Giáo viên</option>
-        </select>
-        <label id="entityLabel" for="entitySelect">Lớp</label>
-        <select id="entitySelect"></select>
+      <div class="timetable-filters">
+        <div class="admin-controls">
+          <label for="weekSelect">Tuần</label>
+          <select id="weekSelect"></select>
+        </div>
+        <div class="admin-controls">
+          <label for="viewSelect">Xem theo</label>
+          <select id="viewSelect">
+            <option value="class">Lớp</option>
+            <option value="subject">Môn</option>
+            <option value="teacher">Giáo viên</option>
+          </select>
+          <label id="entityLabel" for="entitySelect">Lớp</label>
+          <select id="entitySelect"></select>
+        </div>
       </div>
       <p id="weekSummary" class="muted" aria-live="polite"></p>
       <p id="exportStatus" class="status bad" role="status" hidden></p>
