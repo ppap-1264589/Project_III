@@ -18,16 +18,17 @@ STATIC_DIR = FRONTEND_DIR
 
 
 LEGACY_COLUMN_RENAMES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
-    ("classes", (("lop_id", "id"), ("ten_lop", "name"), ("khoi", "grade"))),
-    ("subjects", (("mon_id", "id"), ("ten_mon", "name"))),
-    ("teachers", (("giao_vien_id", "id"), ("ten_hien_thi", "display_name"))),
+    ("classes", (("lop_id", "class_id"), ("id", "class_id"), ("ten_lop", "name"), ("khoi", "grade"))),
+    ("subjects", (("mon_id", "subject_id"), ("id", "subject_id"), ("ten_mon", "name"))),
+    ("teachers", (("giao_vien_id", "teacher_id"), ("id", "teacher_id"), ("ten_hien_thi", "display_name"))),
     ("semester_config", (
-        ("hoc_ky_id", "id"), ("ten_hoc_ky", "name"), ("ngay_bat_dau", "start_date"), ("so_tuan", "duration_weeks"),
+        ("hoc_ky_id", "semester_id"), ("id", "semester_id"), ("ten_hoc_ky", "name"),
+        ("ngay_bat_dau", "start_date"), ("so_tuan", "duration_weeks"),
     )),
-    ("school_holidays", (("ngay_nghi_id", "id"), ("ngay", "date"), ("ten_ngay_nghi", "name"))),
+    ("school_holidays", (("ngay_nghi_id", "holiday_id"), ("id", "holiday_id"), ("ngay", "date"), ("ten_ngay_nghi", "name"))),
     ("time_slots", (
-        ("khung_gio_id", "id"), ("thu", "weekday"), ("buoi", "session"), ("tiet_so", "period_number"),
-        ("gio_bat_dau", "start_time"), ("thoi_luong_phut", "duration_minutes"),
+        ("khung_gio_id", "time_slot_id"), ("id", "time_slot_id"), ("thu", "weekday"), ("buoi", "session"),
+        ("tiet_so", "period_number"), ("gio_bat_dau", "start_time"), ("thoi_luong_phut", "duration_minutes"),
         ("nghi_sau_tiet_phut", "break_after_minutes"), ("loai_khung", "slot_type"),
     )),
     ("teacher_unavailable_slots", (("thu", "weekday"), ("buoi", "session"), ("tiet_so", "period_number"))),
@@ -49,6 +50,8 @@ def initialize_database() -> None:
             for old_name, new_name in pairs:
                 if old_name in existing and new_name not in existing:
                     connection.execute(text(f"ALTER TABLE {table} RENAME COLUMN {old_name} TO {new_name}"))
+                    existing.remove(old_name)
+                    existing.add(new_name)
         for table, removed_columns in DROPPED_COLUMNS:
             existing = {column[1] for column in connection.execute(text(f"PRAGMA table_info({table})"))}
             for removed_column in removed_columns:

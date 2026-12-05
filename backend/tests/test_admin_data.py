@@ -183,9 +183,9 @@ class AdminDataTests(unittest.TestCase):
             cols = {row[1] for row in conn.execute(text("PRAGMA table_info(teacher_subjects)"))}
             self.assertIn("class_ids", cols)
             teacher_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(teachers)"))}
-            self.assertEqual(teacher_cols, {"id", "display_name"})
+            self.assertEqual(teacher_cols, {"teacher_id", "display_name"})
             subject_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(subjects)"))}
-            self.assertEqual(subject_cols, {"id", "name"})
+            self.assertEqual(subject_cols, {"subject_id", "name"})
         with sessions() as session:
             row = session.get(models.TeacherSubject, ("TCH-01", "SUB-01"))
             self.assertEqual(row.class_ids, [])
@@ -233,13 +233,13 @@ class AdminDataTests(unittest.TestCase):
         with engine.connect() as conn:
             self.assertEqual(conn.execute(text("PRAGMA foreign_key_check")).fetchall(), [])
             expected_columns = {
-                "classes": ["id", "name", "grade"],
-                "subjects": ["id", "name"],
-                "teachers": ["id", "display_name"],
-                "semester_config": ["id", "name", "start_date", "duration_weeks"],
-                "school_holidays": ["id", "date", "name"],
+                "classes": ["class_id", "name", "grade"],
+                "subjects": ["subject_id", "name"],
+                "teachers": ["teacher_id", "display_name"],
+                "semester_config": ["semester_id", "name", "start_date", "duration_weeks"],
+                "school_holidays": ["holiday_id", "date", "name"],
                 "time_slots": [
-                    "id", "weekday", "session", "period_number", "start_time",
+                    "time_slot_id", "weekday", "session", "period_number", "start_time",
                     "duration_minutes", "break_after_minutes", "slot_type",
                 ],
                 "teacher_unavailable_slots": ["teacher_id", "weekday", "session", "period_number"],
