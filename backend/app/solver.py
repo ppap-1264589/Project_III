@@ -409,9 +409,10 @@ class _ModelBuilder:
         for vars_at_slot in self.class_slot_vars.values():
             self.model.Add(sum(vars_at_slot) <= 1)
 
-        # (3) Mỗi khung giờ, một giáo viên chỉ dạy tối đa 1 lớp; lưu biến 0/1 `is_teaching` để dùng lại.
+        # (3) Không trùng giờ giáo viên: vì `is_teaching` là biến 0/1,
+        # đặt `is_teaching == sum(vars_at_slot)` tự động ép `sum(vars_at_slot) <= 1`
+        # (giáo viên dạy tối đa 1 lớp ở mỗi khung), đồng thời lưu biến 0/1 để dùng lại.
         for (teacher_id, slot_id), vars_at_slot in self.teacher_slot_vars.items():
-            self.model.Add(sum(vars_at_slot) <= 1)
             is_teaching = self.model.NewBoolVar(f"teaching_{teacher_id}_{slot_id}")
             self.model.Add(is_teaching == sum(vars_at_slot))
             self.teacher_teaching_at[teacher_id, slot_id] = is_teaching
