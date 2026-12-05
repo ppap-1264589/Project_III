@@ -20,10 +20,7 @@ const BUSY_CONFIG = {
       .filter((row) => row.giao_vien_id)
       .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }))
       .map((row) => ({ id: row.giao_vien_id, name: formatTeacherLabel(row.giao_vien_id, row.ten_hien_thi) })),
-    makeRow: (id, slot) => ({
-      giao_vien_id: id, thu: slot.thu, buoi: slot.buoi,
-      tiet_so: Number(slot.tiet_so), ghi_chu: "Đánh dấu trên giao diện",
-    }),
+    makeRow: (id, slot) => ({ giao_vien_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
   },
   Lop_Ban: {
     mode: "class",
@@ -109,7 +106,7 @@ export function renderBusyEditor(
       const style = `top:${timeTop(block.start)}px;height:${block.dur * PPM}px`;
       if (row.loai_khung !== LESSON) {
         return `<div class="ts-block busy-activity${compact}" style="${style}">
-          <span class="ts-block-title">${escapeHtml(row.ghi_chu || "Truy bài")}</span>
+          <span class="ts-block-title">Truy bài</span>
           <small>${timeRange(block)}</small></div>`;
       }
       const key = busySlotKey(row);

@@ -24,7 +24,7 @@ export function startSlotDrag(event, board, options) {
       const dragged = moved && origin !== minute;
       const start = dragged ? Math.min(origin, minute) : origin;
       const dur = dragged ? Math.abs(origin - minute) : duration;
-      return [{ day: lane.dataset.day, start, dur, type, note: "" }];
+      return [{ day: lane.dataset.day, start, dur, type }];
     }
     if (handle && group.length === 1) {
       const end = block.start + block.dur;

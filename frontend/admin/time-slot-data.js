@@ -23,7 +23,7 @@ export function blockFromRow(row, uid) {
   const type = row.loai_khung === ACTIVITY ? ACTIVITY : LESSON;
   return {
     uid, type, day: row.thu, start: toMin(row.gio_bat_dau),
-    dur: Number(row.thoi_luong_phut) || DEFAULT_DURATION[type], note: row.ghi_chu || "",
+    dur: Number(row.thoi_luong_phut) || DEFAULT_DURATION[type],
   };
 }
 
@@ -47,7 +47,7 @@ export function numbering(blocks, days) {
 }
 
 export function blockTitle(block, info) {
-  return block.type === LESSON ? "Tiết " + info.number : block.note || "Truy bài";
+  return block.type === LESSON ? "Tiết " + info.number : "Truy bài";
 }
 
 export function toRows(blocks, days) {
@@ -63,7 +63,7 @@ export function toRows(blocks, days) {
         thu: day, buoi: session, tiet_so: number,
         gio_bat_dau: toHHMM(block.start), thoi_luong_phut: block.dur,
         nghi_sau_tiet_phut: next ? Math.max(0, next.start - block.start - block.dur) : 0,
-        loai_khung: block.type, ghi_chu: block.note,
+        loai_khung: block.type,
       });
     }
   });

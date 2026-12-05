@@ -19,7 +19,7 @@ export const columns = {
   so_tiet_tuan: "Số tiết/tuần",
   khung_gio_id: "Mã khung giờ", thu: "Thứ", buoi: "Buổi", tiet_so: "Tiết",
   gio_bat_dau: "Giờ bắt đầu", thoi_luong_phut: "Thời lượng (phút)",
-  nghi_sau_tiet_phut: "Nghỉ sau tiết (phút)", loai_khung: "Loại khung", ghi_chu: "Ghi chú",
+  nghi_sau_tiet_phut: "Nghỉ sau tiết (phút)", loai_khung: "Loại khung",
   hoc_ky_id: "Mã học kỳ", ten_hoc_ky: "Tên học kỳ", ngay_bat_dau: "Ngày bắt đầu",
   so_tuan: "Số tuần", ngay_nghi_id: "Mã ngày nghỉ", ngay: "Ngày nghỉ", ten_ngay_nghi: "Tên ngày nghỉ",
 };

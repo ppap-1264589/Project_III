@@ -33,7 +33,7 @@ class AdminDataTests(unittest.TestCase):
                     slot_type="Tiết học",
                 ),
                 models.TeacherUnavailableSlot(
-                    teacher_id="TCH-01", weekday="Thứ Hai", session="Sáng", period_number=1, note="Họp",
+                    teacher_id="TCH-01", weekday="Thứ Hai", session="Sáng", period_number=1,
                 ),
                 models.ClassUnavailableSlot(
                     class_id="CLS-01", weekday="Thứ Hai", session="Sáng", period_number=1,
@@ -182,9 +182,78 @@ class AdminDataTests(unittest.TestCase):
             self.assertNotIn("lesson_options", tables)
             cols = {row[1] for row in conn.execute(text("PRAGMA table_info(teacher_subjects)"))}
             self.assertIn("class_ids", cols)
+            teacher_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(teachers)"))}
+            self.assertEqual(teacher_cols, {"id", "display_name"})
+            subject_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(subjects)"))}
+            self.assertEqual(subject_cols, {"id", "name"})
         with sessions() as session:
             row = session.get(models.TeacherSubject, ("TCH-01", "SUB-01"))
             self.assertEqual(row.class_ids, [])
+
+    def test_initialize_database_migrates_vietnamese_columns_and_drops_teacher_busy_note(self):
+        engine = create_engine("sqlite://")
+        event.listen(engine, "connect", _configure_sqlite)
+        self.addCleanup(engine.dispose)
+        sessions = sessionmaker(bind=engine)
+        with engine.begin() as conn:
+            conn.execute(text("CREATE TABLE classes (lop_id VARCHAR(40) PRIMARY KEY, ten_lop VARCHAR(80) NOT NULL, khoi INTEGER NOT NULL)"))
+            conn.execute(text("CREATE TABLE subjects (mon_id VARCHAR(40) PRIMARY KEY, ten_mon VARCHAR(100) NOT NULL)"))
+            conn.execute(text("CREATE TABLE teachers (giao_vien_id VARCHAR(40) PRIMARY KEY, ten_hien_thi VARCHAR(100) NOT NULL)"))
+            conn.execute(text(
+                "CREATE TABLE semester_config (hoc_ky_id VARCHAR(50) PRIMARY KEY, ten_hoc_ky VARCHAR(100) NOT NULL, "
+                "ngay_bat_dau DATE NOT NULL, so_tuan INTEGER NOT NULL)"
+            ))
+            conn.execute(text(
+                "CREATE TABLE school_holidays (ngay_nghi_id VARCHAR(50) PRIMARY KEY, ngay DATE NOT NULL, ten_ngay_nghi VARCHAR(100) NOT NULL)"
+            ))
+            conn.execute(text(
+                "CREATE TABLE time_slots (khung_gio_id VARCHAR(60) PRIMARY KEY, thu VARCHAR(20) NOT NULL, buoi VARCHAR(20) NOT NULL, "
+                "tiet_so INTEGER NOT NULL, gio_bat_dau VARCHAR(5) NOT NULL, thoi_luong_phut INTEGER NOT NULL, "
+                "nghi_sau_tiet_phut INTEGER NOT NULL, loai_khung VARCHAR(30) NOT NULL, ghi_chu VARCHAR(300) NOT NULL, "
+                "CONSTRAINT uq_slot_day_session_kind_period UNIQUE (thu, buoi, loai_khung, tiet_so))"
+            ))
+            conn.execute(text(
+                "CREATE TABLE teacher_unavailable_slots (teacher_id VARCHAR(40) NOT NULL, thu VARCHAR(20) NOT NULL, "
+                "buoi VARCHAR(20) NOT NULL, tiet_so INTEGER NOT NULL, ghi_chu VARCHAR(300) NOT NULL, "
+                "PRIMARY KEY (teacher_id, thu, buoi, tiet_so), "
+                "FOREIGN KEY(teacher_id) REFERENCES teachers (giao_vien_id) ON DELETE CASCADE)"
+            ))
+            conn.execute(text("INSERT INTO classes VALUES ('CLS-01', '6A', 6)"))
+            conn.execute(text("INSERT INTO subjects VALUES ('SUB-01', 'Toán')"))
+            conn.execute(text("INSERT INTO teachers VALUES ('TCH-01', 'GV 1')"))
+            conn.execute(text("INSERT INTO semester_config VALUES ('HK1', 'Học kỳ 1', '2026-09-07', 18)"))
+            conn.execute(text("INSERT INTO school_holidays VALUES ('NN1', '2026-09-02', 'Quốc khánh')"))
+            conn.execute(text("INSERT INTO time_slots VALUES ('T2-S-T1', 'Thứ Hai', 'Sáng', 1, '07:00', 45, 5, 'Tiết học', '')"))
+            conn.execute(text("INSERT INTO teacher_unavailable_slots VALUES ('TCH-01', 'Thứ Hai', 'Sáng', 1, 'Họp')"))
+
+        with patch.object(main, "engine", engine), patch.object(main, "SessionLocal", sessions):
+            main.initialize_database()
+            main.initialize_database()  # idempotent on already-migrated DB
+
+        with engine.connect() as conn:
+            self.assertEqual(conn.execute(text("PRAGMA foreign_key_check")).fetchall(), [])
+            expected_columns = {
+                "classes": ["id", "name", "grade"],
+                "subjects": ["id", "name"],
+                "teachers": ["id", "display_name"],
+                "semester_config": ["id", "name", "start_date", "duration_weeks"],
+                "school_holidays": ["id", "date", "name"],
+                "time_slots": [
+                    "id", "weekday", "session", "period_number", "start_time",
+                    "duration_minutes", "break_after_minutes", "slot_type",
+                ],
+                "teacher_unavailable_slots": ["teacher_id", "weekday", "session", "period_number"],
+            }
+            for table, cols in expected_columns.items():
+                actual = [row[1] for row in conn.execute(text(f"PRAGMA table_info({table})"))]
+                self.assertEqual(actual, cols)
+
+        with patch.object(data, "SessionLocal", sessions):
+            admin_data = data.get_admin_data()
+            self.assertEqual(admin_data["tables"]["GV_Ban"], [
+                {"giao_vien_id": "TCH-01", "thu": "Thứ Hai", "buoi": "Sáng", "tiet_so": 1},
+            ])
+            self.assertEqual(admin_data["columns"]["GV_Ban"], ["giao_vien_id", "thu", "buoi", "tiet_so"])
 
 
 if __name__ == "__main__":

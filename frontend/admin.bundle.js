@@ -936,7 +936,7 @@ exports.columns = {
     so_tiet_tuan: "Số tiết/tuần",
     khung_gio_id: "Mã khung giờ", thu: "Thứ", buoi: "Buổi", tiet_so: "Tiết",
     gio_bat_dau: "Giờ bắt đầu", thoi_luong_phut: "Thời lượng (phút)",
-    nghi_sau_tiet_phut: "Nghỉ sau tiết (phút)", loai_khung: "Loại khung", ghi_chu: "Ghi chú",
+    nghi_sau_tiet_phut: "Nghỉ sau tiết (phút)", loai_khung: "Loại khung",
     hoc_ky_id: "Mã học kỳ", ten_hoc_ky: "Tên học kỳ", ngay_bat_dau: "Ngày bắt đầu",
     so_tuan: "Số tuần", ngay_nghi_id: "Mã ngày nghỉ", ngay: "Ngày nghỉ", ten_ngay_nghi: "Tên ngày nghỉ",
 };
@@ -2087,7 +2087,6 @@ function renderTimeSlots(wrap, tables, onChange) {
           <label>Loại <select name="type">${blockOptions(block)}</select></label>
           <label>Bắt đầu <input name="start" type="time" value="${(0, time_slot_data_js_1.toHHMM)(block.start)}"></label>
           <label>Thời lượng <input name="duration" type="number" min="1" value="${block.dur}"> phút</label>
-          <label>Ghi chú <input name="note" type="text" value="${(0, helpers_js_1.escapeHtml)(block.note)}"></label>
           <p class="ts-context-error" role="status"></p>
           <button type="button" data-action="confirm-edit">Áp dụng</button>
           <button type="button" class="secondary" data-action="close">Hủy</button>`);
@@ -2095,7 +2094,7 @@ function renderTimeSlots(wrap, tables, onChange) {
             if (action === "confirm-edit") {
                 const value = (name) => menu.querySelector(`[name="${name}"]`).value;
                 const edited = { ...block, type: value("type"), start: (0, time_slot_data_js_1.toMin)(value("start")),
-                    dur: Number(value("duration")), note: value("note") };
+                    dur: Number(value("duration")) };
                 const error = Number.isInteger(edited.dur) && edited.dur > 0
                     ? (0, time_slot_data_js_1.placementError)([edited], blocks, new Set([block.uid])) : "Thời lượng phải là số nguyên dương.";
                 if (error) {
@@ -2140,7 +2139,7 @@ function startSlotDrag(event, board, options) {
             const dragged = moved && origin !== minute;
             const start = dragged ? Math.min(origin, minute) : origin;
             const dur = dragged ? Math.abs(origin - minute) : duration;
-            return [{ day: lane.dataset.day, start, dur, type, note: "" }];
+            return [{ day: lane.dataset.day, start, dur, type }];
         }
         if (handle && group.length === 1) {
             const end = block.start + block.dur;
@@ -2236,7 +2235,7 @@ function blockFromRow(row, uid) {
     const type = row.loai_khung === exports.ACTIVITY ? exports.ACTIVITY : exports.LESSON;
     return {
         uid, type, day: row.thu, start: toMin(row.gio_bat_dau),
-        dur: Number(row.thoi_luong_phut) || exports.DEFAULT_DURATION[type], note: row.ghi_chu || "",
+        dur: Number(row.thoi_luong_phut) || exports.DEFAULT_DURATION[type],
     };
 }
 function numbering(blocks, days) {
@@ -2258,7 +2257,7 @@ function numbering(blocks, days) {
     return info;
 }
 function blockTitle(block, info) {
-    return block.type === exports.LESSON ? "Tiết " + info.number : block.note || "Truy bài";
+    return block.type === exports.LESSON ? "Tiết " + info.number : "Truy bài";
 }
 function toRows(blocks, days) {
     const info = numbering(blocks, days);
@@ -2273,7 +2272,7 @@ function toRows(blocks, days) {
                 thu: day, buoi: session, tiet_so: number,
                 gio_bat_dau: toHHMM(block.start), thoi_luong_phut: block.dur,
                 nghi_sau_tiet_phut: next ? Math.max(0, next.start - block.start - block.dur) : 0,
-                loai_khung: block.type, ghi_chu: block.note,
+                loai_khung: block.type,
             });
         }
     });
@@ -2348,10 +2347,7 @@ const BUSY_CONFIG = {
       .filter((row) => row.giao_vien_id)
       .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }))
       .map((row) => ({ id: row.giao_vien_id, name: helpers_js_1.formatTeacherLabel(row.giao_vien_id, row.ten_hien_thi) })),
-    makeRow: (id, slot) => ({
-      giao_vien_id: id, thu: slot.thu, buoi: slot.buoi,
-      tiet_so: Number(slot.tiet_so), ghi_chu: "Đánh dấu trên giao diện",
-    }),
+    makeRow: (id, slot) => ({ giao_vien_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
   },
   Lop_Ban: {
     mode: "class",
@@ -2437,7 +2433,7 @@ function renderBusyEditor(
       const style = `top:${time_slot_data_js_1.timeTop(block.start)}px;height:${block.dur * time_slot_data_js_1.PPM}px`;
       if (row.loai_khung !== time_slot_data_js_1.LESSON) {
         return `<div class="ts-block busy-activity${compact}" style="${style}">
-          <span class="ts-block-title">${helpers_js_1.escapeHtml(row.ghi_chu || "Truy bài")}</span>
+          <span class="ts-block-title">Truy bài</span>
           <small>${time_slot_data_js_1.timeRange(block)}</small></div>`;
       }
       const key = time_slot_data_js_1.busySlotKey(row);

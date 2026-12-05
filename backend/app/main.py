@@ -17,19 +17,53 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 STATIC_DIR = FRONTEND_DIR
 
 
+LEGACY_COLUMN_RENAMES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    ("classes", (("lop_id", "id"), ("ten_lop", "name"), ("khoi", "grade"))),
+    ("subjects", (("mon_id", "id"), ("ten_mon", "name"))),
+    ("teachers", (("giao_vien_id", "id"), ("ten_hien_thi", "display_name"))),
+    ("semester_config", (
+        ("hoc_ky_id", "id"), ("ten_hoc_ky", "name"), ("ngay_bat_dau", "start_date"), ("so_tuan", "duration_weeks"),
+    )),
+    ("school_holidays", (("ngay_nghi_id", "id"), ("ngay", "date"), ("ten_ngay_nghi", "name"))),
+    ("time_slots", (
+        ("khung_gio_id", "id"), ("thu", "weekday"), ("buoi", "session"), ("tiet_so", "period_number"),
+        ("gio_bat_dau", "start_time"), ("thoi_luong_phut", "duration_minutes"),
+        ("nghi_sau_tiet_phut", "break_after_minutes"), ("loai_khung", "slot_type"),
+    )),
+    ("teacher_unavailable_slots", (("thu", "weekday"), ("buoi", "session"), ("tiet_so", "period_number"))),
+)
+
+DROPPED_COLUMNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("teacher_unavailable_slots", ("ghi_chu", "note")),
+    ("time_slots", ("ghi_chu", "note")),
+)
+
+
 def initialize_database() -> None:
-    Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
         connection.execute(text("BEGIN IMMEDIATE"))
-        columns = connection.execute(text("PRAGMA table_info(lesson_block_rules)"))
-        if "teacher_groups" not in {column[1] for column in columns}:
+        for table, pairs in LEGACY_COLUMN_RENAMES:
+            existing = {column[1] for column in connection.execute(text(f"PRAGMA table_info({table})"))}
+            if not existing:
+                continue
+            for old_name, new_name in pairs:
+                if old_name in existing and new_name not in existing:
+                    connection.execute(text(f"ALTER TABLE {table} RENAME COLUMN {old_name} TO {new_name}"))
+        for table, removed_columns in DROPPED_COLUMNS:
+            existing = {column[1] for column in connection.execute(text(f"PRAGMA table_info({table})"))}
+            for removed_column in removed_columns:
+                if removed_column in existing:
+                    connection.execute(text(f"ALTER TABLE {table} DROP COLUMN {removed_column}"))
+        lbr_columns = {column[1] for column in connection.execute(text("PRAGMA table_info(lesson_block_rules)"))}
+        if lbr_columns and "teacher_groups" not in lbr_columns:
             connection.execute(text("ALTER TABLE lesson_block_rules ADD COLUMN teacher_groups JSON"))
-        ts_columns = connection.execute(text("PRAGMA table_info(teacher_subjects)"))
-        if "class_ids" not in {column[1] for column in ts_columns}:
+        ts_columns = {column[1] for column in connection.execute(text("PRAGMA table_info(teacher_subjects)"))}
+        if ts_columns and "class_ids" not in ts_columns:
             connection.execute(text("ALTER TABLE teacher_subjects ADD COLUMN class_ids JSON NOT NULL DEFAULT '[]'"))
         connection.execute(text("DROP TABLE IF EXISTS teaching_assignments"))
         connection.execute(text("DROP TABLE IF EXISTS lesson_options"))
         connection.execute(text("DROP TABLE IF EXISTS fixed_lessons"))
+    Base.metadata.create_all(bind=engine)
     with SessionLocal.begin() as session:
         if session.get(models.AppSetting, MINIMUM_KEY) is None:
             session.add(models.AppSetting(key=MINIMUM_KEY, value=str(DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK)))

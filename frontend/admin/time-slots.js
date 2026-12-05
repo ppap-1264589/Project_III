@@ -271,7 +271,6 @@ export function renderTimeSlots(wrap, tables, onChange) {
           <label>Loại <select name="type">${blockOptions(block)}</select></label>
           <label>Bắt đầu <input name="start" type="time" value="${toHHMM(block.start)}"></label>
           <label>Thời lượng <input name="duration" type="number" min="1" value="${block.dur}"> phút</label>
-          <label>Ghi chú <input name="note" type="text" value="${escapeHtml(block.note)}"></label>
           <p class="ts-context-error" role="status"></p>
           <button type="button" data-action="confirm-edit">Áp dụng</button>
           <button type="button" class="secondary" data-action="close">Hủy</button>`);
@@ -279,7 +278,7 @@ export function renderTimeSlots(wrap, tables, onChange) {
       if (action === "confirm-edit") {
         const value = (name) => menu.querySelector(`[name="${name}"]`).value;
         const edited = { ...block, type: value("type"), start: toMin(value("start")),
-          dur: Number(value("duration")), note: value("note") };
+          dur: Number(value("duration")) };
         const error = Number.isInteger(edited.dur) && edited.dur > 0
           ? placementError([edited], blocks, new Set([block.uid])) : "Thời lượng phải là số nguyên dương.";
         if (error) {

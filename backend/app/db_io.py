@@ -24,10 +24,9 @@ TABLES = {
     "KhungGio": (models.TimeSlot, {
         "khung_gio_id": "id", "thu": "weekday", "buoi": "session", "tiet_so": "period_number",
         "gio_bat_dau": "start_time", "thoi_luong_phut": "duration_minutes",
-        "nghi_sau_tiet_phut": "break_after_minutes", "loai_khung": "slot_type", "ghi_chu": "note"}),
+        "nghi_sau_tiet_phut": "break_after_minutes", "loai_khung": "slot_type"}),
     "GV_Ban": (models.TeacherUnavailableSlot, {
-        "giao_vien_id": "teacher_id", "thu": "weekday", "buoi": "session",
-        "tiet_so": "period_number", "ghi_chu": "note"}),
+        "giao_vien_id": "teacher_id", "thu": "weekday", "buoi": "session", "tiet_so": "period_number"}),
     "Lop_Ban": (models.ClassUnavailableSlot, {
         "lop_id": "class_id", "thu": "weekday", "buoi": "session", "tiet_so": "period_number"}),
     "Mon_Ban": (models.SubjectUnavailableSlot, {
