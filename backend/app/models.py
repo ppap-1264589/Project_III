@@ -41,9 +41,8 @@ class ClassSubjectDemand(Base):
 
 class LessonBlockRule(Base):
     __tablename__ = "lesson_block_rules"
-    # Input writes prune rules whose class or subject has been deleted.
-    class_id: Mapped[str] = mapped_column(String(40), primary_key=True)
-    subject_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    class_id: Mapped[str] = mapped_column(ForeignKey("classes.class_id", ondelete="CASCADE"), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.subject_id", ondelete="CASCADE"), primary_key=True)
     sizes: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     distribution: Mapped[str] = mapped_column(String(20), nullable=False)
     same_teacher: Mapped[bool] = mapped_column(nullable=False)

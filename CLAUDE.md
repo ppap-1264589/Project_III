@@ -15,7 +15,7 @@ Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQ
 
 ## Data and persistence
 
-- `main.py` registers pages, migrates legacy Vietnamese SQLite column names to English (and drops `ghi_chu`/`note` from `teacher_unavailable_slots` and `time_slots`), migrates `teacher_subjects.class_ids`, drops retired tables (`teaching_assignments`, `lesson_options`, `fixed_lessons`), and creates missing SQLite tables at startup. `backend/data/timetable.db` is the primary data store.
+- `main.py` registers pages, creates missing SQLite tables from `models.py` (all child tables including `lesson_block_rules` declare `ON DELETE CASCADE` foreign keys), and seeds the default weekly minimum setting at startup. `backend/data/timetable.db` is the primary data store.
 - `routes/data.py` serves admin load, save, clear, settings, and summary. The admin save path writes the normalized result from validation, which skips completely blank rows. Validation errors identify the affected table and field.
 - `input_schema.py` and `input_validation.py` define and validate table data.
 - `db_io.py` maps tables to SQLAlchemy models and writes changes in a single transaction. `GV_Mon` stores `(giao_vien_id, mon_id, lop_ids)` where empty `lop_ids` means the teacher can teach that subject for all classes, and a non-empty list restricts them to the selected classes. Class blocks use `class_unavailable_slots`, teacher blocks use `teacher_unavailable_slots` (`GV_Ban`), and subject blocks use `subject_unavailable_slots` (`Mon_Ban`) with the same time coordinates.

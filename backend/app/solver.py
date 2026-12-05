@@ -410,7 +410,6 @@ class _ModelBuilder:
             if len(teacher_vars) == 1:
                 self.teacher_busy_vars[teacher_id, slot_id] = teacher_vars[0]
             else:
-                self.model.Add(sum(teacher_vars) <= 1)
                 busy = self.model.NewBoolVar(f"busy_{teacher_id}_{slot_id}")
                 self.model.Add(busy == sum(teacher_vars))
                 self.teacher_busy_vars[teacher_id, slot_id] = busy

@@ -11,10 +11,9 @@ from .. import models
 from ..database import SessionLocal
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY,
-    OBJECTIVE_MODE_KEY, apply_table_changes, get_maximum, get_minimum, get_objective_mode,
-    get_optional_limit, read_all, replace_all,
+    OBJECTIVE_MODE_KEY, apply_table_changes, clear_all, get_maximum, get_minimum, get_objective_mode,
+    get_optional_limit, read_all,
 )
-from ..helpers import natural_sort_key, teacher_subject_periods
 from ..input_schema import SHEETS
 from ..input_validation import validate_tables
 from .data_storage import prune_removed_references
@@ -136,23 +135,6 @@ def data_summary() -> dict:
         }
 
 
-@router.get("/teachers")
-def list_teachers() -> list[dict]:
-    """Số tiết trong tuần mẫu của thời khóa biểu đã lưu."""
-    with SessionLocal() as session:
-        saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
-        if saved is not None:
-            loads = sorted(saved.result["teacher_loads"], key=lambda item: natural_sort_key(item["teacher_id"]))
-            subjects = teacher_subject_periods(saved.result)
-            return [
-                {"id": t["teacher_id"], "name": t["teacher"], "assigned_periods": t["periods"],
-                 "subject_periods": subjects[t["teacher_id"]]}
-                for t in loads
-            ]
-        teachers = sorted(session.scalars(select(models.Teacher)), key=lambda t: natural_sort_key(t.id))
-        return [{"id": t.id, "name": t.display_name, "assigned_periods": 0} for t in teachers]
-
-
 # ---------- Sửa dữ liệu trên lưới (/admin) ----------
 
 @router.get(ADMIN_DATA_PATH)
@@ -248,7 +230,7 @@ def save_admin_changes(payload: dict) -> dict:
 def clear_all_data() -> dict:
     """Xóa sạch dữ liệu đầu vào và các ràng buộc cụm theo lớp–môn."""
     with SessionLocal.begin() as session:
-        replace_all(session, {name: [] for name in SHEETS})
+        clear_all(session)
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None:
             session.delete(saved)

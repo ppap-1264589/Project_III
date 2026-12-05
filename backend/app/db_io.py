@@ -56,17 +56,10 @@ def _to_json(value):
     return value.isoformat() if isinstance(value, dt.date) else value
 
 
-def replace_all(session: Session, data: dict[str, list[dict]]) -> None:
-    """Xóa hết dữ liệu đầu vào rồi ghi lại từ `data` (cùng 1 transaction). Cài đặt app được giữ nguyên."""
+def clear_all(session: Session) -> None:
+    """Xóa hết dữ liệu đầu vào (cùng 1 transaction). Cài đặt app được giữ nguyên."""
     for model, _ in reversed(TABLES.values()):
         session.execute(delete(model))
-    for sheet, (model, columns) in TABLES.items():
-        session.add_all(
-            model(**{attr: _to_python(model, attr, row[col]) for col, attr in columns.items()})
-            for row in data[sheet]
-        )
-        session.flush()  # ghi bảng cha trước khi ghi bảng con
-    prune_lesson_rules(session)
 
 
 def apply_table_changes(session: Session, before: dict, after: dict) -> set[str]:
@@ -110,17 +103,7 @@ def apply_table_changes(session: Session, before: dict, after: dict) -> set[str]
                 setattr(row, attr, value)
         session.add_all(model(**values) for values in added)
         session.flush()
-    if changes.keys() & {"Lop", "Mon"}:
-        prune_lesson_rules(session)
     return set(changes)
-
-
-def prune_lesson_rules(session: Session) -> None:
-    rules = models.LessonBlockRule
-    session.execute(delete(rules).where(
-        ~rules.class_id.in_(select(models.SchoolClass.id))
-        | ~rules.subject_id.in_(select(models.Subject.id))
-    ))
 
 
 def read_all(session: Session, sheets: set[str] | None = None) -> dict[str, list[dict]]:

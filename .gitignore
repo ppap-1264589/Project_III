@@ -16,3 +16,4 @@ Desktop.ini
 *.db-shm
 
 /docs/
+/tests/
