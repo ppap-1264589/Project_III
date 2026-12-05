@@ -2,10 +2,6 @@ function formatTeacherLabel(id, name) {
   return name && name !== id ? name + " (" + id + ")" : String(id ?? "");
 }
 
-function teacherSubjectLoadsHtml(teachers, escapeHtml) {
-  return teacherStatsTableHtml(teachers, true, escapeHtml);
-}
-
 function teacherStatsTableHtml(teachers, hasTimetable, escapeHtml) {
   if (!teachers || !teachers.length) {
     return '<p class="muted empty-grid">Chưa có giáo viên trong cơ sở dữ liệu.</p>';

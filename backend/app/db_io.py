@@ -62,7 +62,7 @@ def clear_all(session: Session) -> None:
         session.execute(delete(model))
 
 
-def apply_table_changes(session: Session, before: dict, after: dict) -> set[str]:
+def apply_table_changes(session: Session, before: dict, after: dict) -> None:
     """Ghi các dòng đã thay đổi, theo thứ tự khóa ngoại."""
     changes = {}
     for sheet, (model, columns) in TABLES.items():
@@ -103,7 +103,6 @@ def apply_table_changes(session: Session, before: dict, after: dict) -> set[str]
                 setattr(row, attr, value)
         session.add_all(model(**values) for values in added)
         session.flush()
-    return set(changes)
 
 
 def read_all(session: Session, sheets: set[str] | None = None) -> dict[str, list[dict]]:

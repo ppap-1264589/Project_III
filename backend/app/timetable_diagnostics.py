@@ -52,12 +52,12 @@ class Names(NamedTuple):
         return self.subjects.get(subject_id, subject_id)
 
 
-def _named(block_rules=None, limits=None, names=None):
+def _named(block_rules, limits, names):
     """Chuyển tuple thường thành BlockRule/Limits/Names (tuple có tên giữ nguyên)."""
     return (
         {pair: BlockRule(*rule) for pair, rule in (block_rules or {}).items()},
-        Limits(*limits) if limits is not None else None,
-        Names(*names) if names is not None else None,
+        Limits(*limits),
+        Names(*names),
     )
 
 
@@ -394,11 +394,8 @@ def describe_schedule(scheduled_count, teacher_loads, gaps, lower_bound):
         return message, warnings
 
     message += " Lịch đáp ứng toàn bộ ràng buộc bắt buộc."
-    if total_gaps > lower_bound:
-        message += f" Bộ giải chưa chứng minh tối ưu. Cận dưới hiện tại là {lower_bound} tiết trống xen kẽ."
-        warnings.append("Có thể dùng lịch này hoặc thử giải lại. Có thể tăng thời gian tìm kiếm nếu cần giảm tiết trống xen kẽ.")
-    else:
-        message += " Số tiết trống xen kẽ đã đạt cận dưới."
+    message += f" Bộ giải chưa chứng minh tối ưu. Cận dưới hiện tại là {lower_bound} tiết trống xen kẽ."
+    warnings.append("Có thể dùng lịch này hoặc thử giải lại. Có thể tăng thời gian tìm kiếm nếu cần giảm tiết trống xen kẽ.")
     for teacher in teacher_loads:
         periods_by_session = defaultdict(list)
         for slot in gaps[teacher["teacher_id"]]:

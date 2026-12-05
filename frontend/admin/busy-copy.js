@@ -104,7 +104,7 @@ export function bindClassTargetSelection(form, targetSelector, sameGrade) {
   for (const input of targets) input.onchange = sync;
 }
 
-export function bindConfigurationCopy(wrap, { options, picker, isClass, sourceLabel, preview, onCopy }) {
+function bindConfigurationCopy(wrap, { options, picker, isClass, sourceLabel, preview, onCopy }) {
   const button = wrap.querySelector("[data-copy-busy]");
   const dialog = document.createElement("dialog");
   dialog.className = "block-matrix-dialog";

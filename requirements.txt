@@ -1,7 +1,6 @@
 fastapi
 uvicorn[standard]
 openpyxl
-python-multipart
 pydantic
 sqlalchemy
 ortools

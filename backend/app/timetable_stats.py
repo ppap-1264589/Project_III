@@ -1,7 +1,7 @@
 """Tính toán các bảng thống kê dùng chung cho Trang chủ và trang Xếp lịch."""
 from collections import Counter, defaultdict
 
-from .helpers import fold, natural_sort_key, session_order, teacher_subject_periods, weekday_index
+from .helpers import fold, natural_sort_key, session_order, weekday_index
 
 DAY_LABELS = [
     "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật",
@@ -261,15 +261,9 @@ def build_timetable_stats_from_result(result: dict, subject_order: list[str] | N
             return {**existing, "teacher_daily_distribution": enriched_daily}
         return existing
 
-    loads = result.get("teacher_loads") or []
-    subjects = teacher_subject_periods(result) if loads and "lessons" in result else {}
-    enriched_loads = [
-        {**teacher, "subject_periods": subjects.get(teacher.get("teacher_id"), teacher.get("subject_periods"))}
-        for teacher in loads
-    ]
     return build_timetable_stats(
         schedule=extract_sample_week(result),
-        teacher_loads=enriched_loads,
+        teacher_loads=result.get("teacher_loads") or [],
         classes=result.get("classes") or {},
         slots=result.get("slots") or [],
         subject_order=subject_order,

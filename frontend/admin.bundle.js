@@ -2670,7 +2670,6 @@ exports.bindBusyClear = bindBusyClear;
 exports.renderCopyPreviewList = renderCopyPreviewList;
 exports.bindBusyCopy = bindBusyCopy;
 exports.bindClassTargetSelection = bindClassTargetSelection;
-exports.bindConfigurationCopy = bindConfigurationCopy;
 const helpers_js_1 = require("./helpers.js");
 const table_grid_js_1 = require("./table-grid.js");
 const time_slot_data_js_1 = require("./time-slot-data.js");

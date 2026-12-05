@@ -22,23 +22,15 @@ def rule_data(rule):
 
 class BlockChoice(BaseModel):
     class_id: str
+    subject_id: str
     sizes: list[PositiveSize] = Field(max_length=40)
     same_teacher: bool = False
     teacher_groups: list[list[Annotated[int, Field(strict=True, ge=0)]]] | None = None
     distribution: Distribution | None = None
 
 
-class BlockUpdate(BaseModel):
-    subject_id: str
-    classes: list[BlockChoice] = Field(min_length=1)
-
-
-class ScopedBlockChoice(BlockChoice):
-    subject_id: str
-
-
 class BlockBatchUpdate(BaseModel):
-    rules: list[ScopedBlockChoice] = Field(min_length=1)
+    rules: list[BlockChoice] = Field(min_length=1)
 
 
 def _rule_values(choice):
@@ -83,10 +75,8 @@ def read_block_editor() -> dict:
 
 
 @router.put("")
-def save_block_rules(payload: BlockUpdate | BlockBatchUpdate) -> dict:
-    choices = payload.rules if isinstance(payload, BlockBatchUpdate) else [
-        ScopedBlockChoice(subject_id=payload.subject_id, **choice.model_dump()) for choice in payload.classes
-    ]
+def save_block_rules(payload: BlockBatchUpdate) -> dict:
+    choices = payload.rules
     if len({(choice.class_id, choice.subject_id) for choice in choices}) != len(choices):
         raise HTTPException(422, "Danh sách có cặp lớp và môn bị trùng.")
     saved_rules = []

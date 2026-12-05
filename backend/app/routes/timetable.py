@@ -204,9 +204,7 @@ def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
     try:
         output, _ = process.communicate()
         if process.returncode == 0:
-            status_code, result = json.loads(output)
-            if status_code != 200:
-                result = {"detail": result}
+            status_code, result = 200, json.loads(output)
         else:
             status_code, result = 500, {"detail": "Bộ giải đã kết thúc mà chưa trả kết quả."}
     except Exception:
@@ -346,8 +344,4 @@ if __name__ == "__main__":
     # stdout chứa JSON trả về cho tiến trình cha, log đi qua stderr.
     log_config_path = Path(__file__).resolve().parents[2] / "uvicorn-log.json"
     dictConfig(json.loads(log_config_path.read_text(encoding="utf-8")))
-    try:
-        response = (200, _solve_timetable_request(int(sys.argv[1])))
-    except HTTPException as error:
-        response = (error.status_code, error.detail)
-    print(json.dumps(response))
+    print(json.dumps(_solve_timetable_request(int(sys.argv[1]))))

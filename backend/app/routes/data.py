@@ -113,7 +113,6 @@ def data_summary() -> dict:
 
         semester = session.scalars(select(models.SemesterConfig)).first()
         saved_exists = has_saved_timetable(session)
-        holiday_count = count(models.SchoolHoliday)
         return {
             "counts": {
                 "classes": count(models.SchoolClass), "subjects": count(models.Subject),
@@ -123,14 +122,13 @@ def data_summary() -> dict:
                 "teacher_unavailable_slots": count(models.TeacherUnavailableSlot),
                 "class_unavailable_slots": count(models.ClassUnavailableSlot),
                 "subject_unavailable_slots": count(models.SubjectUnavailableSlot),
-                "school_holidays": holiday_count,
+                "school_holidays": count(models.SchoolHoliday),
             },
             "semester": None if semester is None else {
                 "id": semester.id, "name": semester.name,
                 "start_date": semester.start_date.isoformat(), "duration_weeks": semester.duration_weeks,
                 "end_date": (semester.start_date + timedelta(days=semester.duration_weeks * 7 - 1)).isoformat(),
             },
-            "holiday_count": holiday_count,
             "has_saved_timetable": saved_exists,
         }
 

@@ -12,8 +12,7 @@ from .db_io import MINIMUM_KEY
 from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
 from .routes import data, lesson_blocks, timetable
 
-FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
-STATIC_DIR = FRONTEND_DIR
+STATIC_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
 def initialize_database() -> None:
