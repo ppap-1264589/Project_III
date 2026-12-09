@@ -1,3 +1,4 @@
+import "./number-wheel.js";
 import {
   byId, errorText, escapeHtml, fetchJsonWithRetry, readResponse, saveSuccessMessage, sendJson, showStatus,
 } from "./admin/helpers.js";

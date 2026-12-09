@@ -1,4 +1,5 @@
 // Trang /timetable: chạy bộ giải và xem thời khóa biểu từng tuần của học kỳ.
+import "./number-wheel.js";
 import { byId as $, escapeHtml as esc, formatTeacherLabel, readResponse, vnDate, wait } from "./admin/helpers.js";
 import {
   classSubjectMatrixHtml, teacherDailyDistributionHtml, teacherStatsTableHtml,

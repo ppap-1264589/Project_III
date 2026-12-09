@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -10,6 +10,7 @@ from . import models
 from .database import Base, SessionLocal, checkpoint_database, engine
 from .db_io import MINIMUM_KEY
 from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
+from .js_bundle import serve_bundle
 from .routes import data, lesson_blocks, timetable
 
 STATIC_DIR = Path(__file__).resolve().parents[2] / "frontend"
@@ -63,6 +64,11 @@ def make_page(filename: str):
 
 for url, filename in PAGES.items():
     app.add_api_route(url, make_page(filename), include_in_schema=False)
+
+
+@app.get("/bundles/{entry}", include_in_schema=False)
+def bundled_script(entry: str, request: Request):
+    return serve_bundle(STATIC_DIR, entry, request)
 
 
 @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
