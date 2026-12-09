@@ -327,9 +327,20 @@ def build_bundle(static_dir: Path, entry: str) -> tuple[bytes, str]:
     return content, etag
 
 
+def _etag_matches(header_value: str | None, etag: str) -> bool:
+    if not header_value:
+        return False
+    target = etag.removeprefix("W/").strip()
+    for part in header_value.split(","):
+        token = part.strip()
+        if token == "*" or token.removeprefix("W/").strip() == target:
+            return True
+    return False
+
+
 def serve_bundle(static_dir: Path, entry: str, request: Request) -> Response:
     content, etag = build_bundle(static_dir, entry)
     headers = {"Cache-Control": "no-cache", "ETag": etag}
-    if request.headers.get("if-none-match") == etag:
+    if _etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
     return Response(content=content, media_type="application/javascript; charset=utf-8", headers=headers)
