@@ -5,10 +5,11 @@ export const formatTeacherLabel = (id, name) =>
 export const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
 }[char]));
+export const vnDate = (iso) => String(iso ?? "").split("-").reverse().join("/");
 
 const gatewayStatuses = new Set([502, 503, 504]);
 const retryableStatuses = new Set([408, 429, 502, 503, 504]);
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function readResponse(response) {
   const body = await response.text();
@@ -57,6 +58,17 @@ export async function fetchJsonWithRetry(url, { retries = 3, timeoutMs = 20_000,
     }
   }
   throw lastError;
+}
+
+export async function sendJson(url, method, payload, fallbackError) {
+  const response = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const result = await readResponse(response);
+  if (!response.ok) throw new Error(errorText(result, fallbackError));
+  return result;
 }
 
 export function errorText(result, fallback) {

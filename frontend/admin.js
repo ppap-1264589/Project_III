@@ -1,4 +1,6 @@
-import { byId, errorText, escapeHtml, fetchJsonWithRetry, readResponse, saveSuccessMessage, showStatus } from "./admin/helpers.js";
+import {
+  byId, errorText, escapeHtml, fetchJsonWithRetry, readResponse, saveSuccessMessage, sendJson, showStatus,
+} from "./admin/helpers.js";
 import { columns, issueTitles, labels } from "./admin/labels.js";
 import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js";
 import {
@@ -53,6 +55,12 @@ let savingTables = false;
 let loadingTables = false;
 let tableColumns = {};
 let activeTable = null;
+let activeGridCleanup = null;
+
+function cleanupActiveGrid() {
+  activeGridCleanup?.();
+  activeGridCleanup = null;
+}
 const busySelection = { GV_Ban: "", Lop_Ban: "", Mon_Ban: "" };
 let activeBusyAxis = sessionStorage.getItem("admin.activeBusyAxis");
 if (!busyTables.includes(activeBusyAxis)) activeBusyAxis = "Lop_Ban";
@@ -161,6 +169,7 @@ function showSection(section, preferredTable = lastTableBySection[section]) {
     button.classList.toggle("secondary", name !== section);
   }
   if (section === "objectives") {
+    cleanupActiveGrid();
     if (!objectivesLoaded) updateObjectives();
     updateSaveAllBadge();
     return;
@@ -207,6 +216,24 @@ async function loadTeachingLimits() {
   }
 }
 
+async function persistTeachingLimits(changes, inputsToSync) {
+  const settings = await sendJson(teachingLoadUrl, "PATCH", changes, "Không lưu được mức tiết dạy.");
+  savedTeachingLimits = settings;
+  for (const input of inputsToSync) input.value = settings[input.id] ?? "";
+  settingMessage.textContent = "";
+  return settings;
+}
+
+async function persistObjectiveMode(objectiveMode) {
+  const settings = await sendJson(
+    "/api/timetable/objective", "PUT", { objective_mode: objectiveMode }, "Không cập nhật được hàm mục tiêu.",
+  );
+  savedObjectiveMode = settings.objective_mode;
+  optimizeGaps.checked = Boolean(settings.objective_mode);
+  objectivesLoaded = true;
+  return settings;
+}
+
 async function saveTeachingLimits() {
   const group = loadSettings.querySelector("[data-load-unit]:not([hidden])");
   const inputs = [...group.querySelectorAll("input")];
@@ -224,18 +251,7 @@ async function saveTeachingLimits() {
   saveButton.disabled = true;
   loadControls.forEach((control) => { control.disabled = true; });
   try {
-    const response = await fetch(teachingLoadUrl, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(changes),
-    });
-    const settings = await readResponse(response);
-    if (!response.ok) {
-      throw new Error(errorText(settings, "Không lưu được mức tiết dạy."));
-    }
-    savedTeachingLimits = settings;
-    for (const input of inputs) input.value = settings[input.id] ?? "";
-    settingMessage.textContent = "";
+    await persistTeachingLimits(changes, inputs);
     updateSaveAllBadge();
     showSaveSuccess();
   } catch (error) {
@@ -302,6 +318,7 @@ function currentWeeklyMinimum() {
 }
 
 function renderGrid() {
+  cleanupActiveGrid();
   if (byId("status").textContent === reloadMessage) setStatus("");
   activeTable = tableSelect.value;
   lastTableBySection[sectionForTable(activeTable)] = activeTable;
@@ -336,7 +353,7 @@ function renderGrid() {
   if (activeTable === blockOption) {
     renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess, updateSaveAllBadge);
   } else if (activeTable === "GV_Mon") {
-    renderTeacherSubjects(gridWrap, dataSet, updateClearTable);
+    activeGridCleanup = renderTeacherSubjects(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "NhuCau") {
     renderDemandMatrix(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === "KhungGio") {
@@ -344,7 +361,7 @@ function renderGrid() {
   } else if (activeTable === busyOption) {
     if (!loadSettingsRequested) loadTeachingLimits();
     const busyTable = activeBusyAxis;
-    renderBusyEditor(gridWrap, busyTable, dataSet, busySelection[busyTable], (selectedId) => {
+    activeGridCleanup = renderBusyEditor(gridWrap, busyTable, dataSet, busySelection[busyTable], (selectedId) => {
       busySelection[busyTable] = selectedId;
       updateSaveAllBadge();
     }, clearConstraint, currentWeeklyMinimum, (nextTable) => {
@@ -406,27 +423,21 @@ async function updateObjectives(save = false, explicitReload = false) {
   objectiveChoices.disabled = saveObjectives.disabled = reloadObjectives.disabled = true;
   showStatus(objectiveStatus, save ? "Đang lưu hàm mục tiêu..." : "Đang tải hàm mục tiêu...", "");
   try {
-    let response, settings;
     if (save) {
-      response = await fetch("/api/timetable/objective", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ objective_mode }),
-      });
-      settings = await readResponse(response);
+      await persistObjectiveMode(objective_mode);
     } else {
-      ({ response, result: settings } = await fetchJsonWithRetry("/api/timetable/objective", {
+      const { response, result: settings } = await fetchJsonWithRetry("/api/timetable/objective", {
         onRetry: (attempt, total) => showStatus(
           objectiveStatus,
           `Kết nối máy chủ đang chậm, đang thử tải lại hàm mục tiêu (lần ${attempt}/${total})...`,
           "warn",
         ),
-      }));
+      });
+      if (!response.ok) throw new Error(errorText(settings, "Không cập nhật được hàm mục tiêu."));
+      optimizeGaps.checked = Boolean(settings.objective_mode);
+      savedObjectiveMode = settings.objective_mode;
+      objectivesLoaded = true;
     }
-    if (!response.ok) throw new Error(errorText(settings, "Không cập nhật được hàm mục tiêu."));
-    optimizeGaps.checked = Boolean(settings.objective_mode);
-    savedObjectiveMode = settings.objective_mode;
-    objectivesLoaded = true;
     updateSaveAllBadge();
     const message = save ? objectiveSavedMessage : explicitReload ? reloadMessage : "";
     showStatus(objectiveStatus, message, message ? "ok" : "");
@@ -625,6 +636,43 @@ function reportGridSaveSuccess(report, summary) {
   report(saveSuccessMessage + (notes.length ? " " + notes.join(" ") : ""), notes.length ? "warn" : "ok");
 }
 
+function unconfirmedTeacherSubjectError(includeTablePrefix = false) {
+  const label = unconfirmedTeacherSubjectLabel();
+  const prefix = includeTablePrefix
+    ? "Bảng “Môn giáo viên có thể dạy” còn phân công lớp đang chỉnh sửa chưa xác nhận"
+    : "Còn phân công lớp đang chỉnh sửa chưa xác nhận";
+  return `${prefix}${label ? ` (${label})` : ""}. Hãy bấm “Xác nhận phân công” hoặc bấm lại nút môn để hủy trước khi lưu.`;
+}
+
+function hasInvalidDemandValues(names) {
+  return names.includes("NhuCau") && dataSet.NhuCau.some(({ so_tiet_tuan }) => {
+    const count = Number(so_tiet_tuan);
+    return !Number.isInteger(count) || count < 1 || count > 40;
+  });
+}
+
+function shouldRerenderAfterGridSave(outcome) {
+  return !byId("adminTables").hidden && (
+    Object.hasOwn(savedTables, activeTable)
+    || activeTable === busyOption
+    || (outcome.blockDataChanged && activeTable === blockOption)
+  );
+}
+
+async function runWithAdminSaveLock(task) {
+  savingTables = saveAllButton.disabled = true;
+  byId("adminTables").inert = objectiveForm.inert = byId("destructiveActions").inert = true;
+  let shouldRerender = false;
+  try {
+    shouldRerender = Boolean(await task());
+  } finally {
+    savingTables = saveAllButton.disabled = false;
+    byId("adminTables").inert = objectiveForm.inert = byId("destructiveActions").inert = false;
+    if (shouldRerender) renderGrid();
+    updateSaveAllBadge();
+  }
+}
+
 async function saveGridData() {
   if (adminWritePending()) return;
   captureVisibleInputs(gridWrap, dataSet[activeTable]);
@@ -634,11 +682,7 @@ async function saveGridData() {
   status.hidden = false;
   issues.innerHTML = "";
   if (activeTable === "GV_Mon" && hasUnconfirmedTeacherSubjectDraft()) {
-    const label = unconfirmedTeacherSubjectLabel();
-    report(
-      `Còn phân công lớp đang chỉnh sửa chưa xác nhận${label ? ` (${label})` : ""}. Hãy bấm “Xác nhận phân công” hoặc bấm lại nút môn để hủy trước khi lưu.`,
-      "bad",
-    );
+    report(unconfirmedTeacherSubjectError(false), "bad");
     return;
   }
   const candidateNames = activeTable === busyOption
@@ -651,34 +695,22 @@ async function saveGridData() {
     report(saveSuccessMessage, "ok");
     return;
   }
-  if (names.includes("NhuCau") && dataSet.NhuCau.some(({ so_tiet_tuan }) => {
-    const count = Number(so_tiet_tuan);
-    return !Number.isInteger(count) || count < 1 || count > 40;
-  })) {
+  if (hasInvalidDemandValues(names)) {
     report("Hãy sửa các ô viền đỏ trong bảng Nhu cầu tiết học. Số tiết phải là số nguyên từ 0 đến 40.", "bad");
     return;
   }
-  savingTables = saveAllButton.disabled = true;
-  byId("adminTables").inert = objectiveForm.inert = byId("destructiveActions").inert = true;
   report("Đang kiểm tra và lưu bảng hiện tại...");
-  let shouldRerender = false;
-  try {
-    const outcome = await saveGridBatch(names, issues, report);
-    if (!outcome) return;
-    shouldRerender = !byId("adminTables").hidden && (
-      Object.hasOwn(savedTables, activeTable)
-      || activeTable === busyOption
-      || (outcome.blockDataChanged && activeTable === blockOption)
-    );
-    reportGridSaveSuccess(report, outcome);
-  } catch (error) {
-    report(error.message, "bad");
-  } finally {
-    savingTables = saveAllButton.disabled = false;
-    byId("adminTables").inert = objectiveForm.inert = byId("destructiveActions").inert = false;
-    if (shouldRerender) renderGrid();
-    updateSaveAllBadge();
-  }
+  await runWithAdminSaveLock(async () => {
+    try {
+      const outcome = await saveGridBatch(names, issues, report);
+      if (!outcome) return false;
+      reportGridSaveSuccess(report, outcome);
+      return shouldRerenderAfterGridSave(outcome);
+    } catch (error) {
+      report(error.message, "bad");
+      return false;
+    }
+  });
 }
 
 saveAllButton.addEventListener("click", saveAllChanges);
@@ -692,11 +724,7 @@ async function saveAllChanges() {
   status.hidden = false;
   issues.innerHTML = "";
   if (hasUnconfirmedTeacherSubjectDraft()) {
-    const label = unconfirmedTeacherSubjectLabel();
-    report(
-      `Bảng “Môn giáo viên có thể dạy” còn phân công lớp đang chỉnh sửa chưa xác nhận${label ? ` (${label})` : ""}. Hãy bấm “Xác nhận phân công” hoặc bấm lại nút môn để hủy trước khi lưu.`,
-      "bad",
-    );
+    report(unconfirmedTeacherSubjectError(true), "bad");
     return;
   }
 
@@ -709,10 +737,7 @@ async function saveAllChanges() {
     report(saveSuccessMessage, "ok");
     return;
   }
-  if (gridNames.includes("NhuCau") && dataSet.NhuCau.some(({ so_tiet_tuan }) => {
-    const count = Number(so_tiet_tuan);
-    return !Number.isInteger(count) || count < 1 || count > 40;
-  })) {
+  if (hasInvalidDemandValues(gridNames)) {
     report("Hãy sửa các ô viền đỏ trong bảng Nhu cầu tiết học. Số tiết phải là số nguyên từ 0 đến 40.", "bad");
     return;
   }
@@ -725,65 +750,37 @@ async function saveAllChanges() {
     return;
   }
 
-  savingTables = saveAllButton.disabled = true;
-  byId("adminTables").inert = objectiveForm.inert = byId("destructiveActions").inert = true;
   report("Đang kiểm tra và lưu tất cả thay đổi...");
-  let savedAny = false;
-  let gridSummary = null;
-  let shouldRerender = false;
-  try {
-    if (gridNames.length) {
-      const outcome = await saveGridBatch(gridNames, issues, report);
-      if (!outcome) return;
-      savedAny = true;
-      gridSummary = outcome;
-      shouldRerender = !byId("adminTables").hidden && (
-        Object.hasOwn(savedTables, activeTable)
-        || activeTable === busyOption
-        || (outcome.blockDataChanged && activeTable === blockOption)
-      );
-    }
-    if (teachingLoadChanges) {
-      const response = await fetch(teachingLoadUrl, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(teachingLoadChanges),
-      });
-      const settings = await readResponse(response);
-      if (!response.ok) throw new Error(errorText(settings, "Không lưu được mức tiết dạy."));
-      savedTeachingLimits = settings;
-      for (const unit of dirtyLoadUnits) {
-        for (const input of teachingLoadInputs(unit)) input.value = settings[input.id] ?? "";
+  await runWithAdminSaveLock(async () => {
+    let savedAny = false;
+    let gridSummary = null;
+    let shouldRerender = false;
+    try {
+      if (gridNames.length) {
+        const outcome = await saveGridBatch(gridNames, issues, report);
+        if (!outcome) return false;
+        savedAny = true;
+        gridSummary = outcome;
+        shouldRerender = shouldRerenderAfterGridSave(outcome);
       }
-      settingMessage.textContent = "";
-      savedAny = true;
+      if (teachingLoadChanges) {
+        await persistTeachingLimits(teachingLoadChanges, dirtyLoadUnits.flatMap(teachingLoadInputs));
+        savedAny = true;
+      }
+      if (blocksDirty && await saveBlockDrafts()) {
+        savedAny = true;
+      }
+      if (objectiveDirty) {
+        await persistObjectiveMode(Number(optimizeGaps.checked));
+        showStatus(objectiveStatus, "");
+        savedAny = true;
+      }
+      reportGridSaveSuccess(report, gridSummary);
+    } catch (error) {
+      report(savedAny ? "Đã lưu một phần thay đổi, nhưng còn lỗi: " + error.message : error.message, "bad");
     }
-    if (blocksDirty) {
-      if (await saveBlockDrafts()) savedAny = true;
-    }
-    if (objectiveDirty) {
-      const objective_mode = Number(optimizeGaps.checked);
-      const response = await fetch("/api/timetable/objective", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ objective_mode }),
-      });
-      const settings = await readResponse(response);
-      if (!response.ok) throw new Error(errorText(settings, "Không cập nhật được hàm mục tiêu."));
-      savedObjectiveMode = settings.objective_mode;
-      optimizeGaps.checked = Boolean(settings.objective_mode);
-      showStatus(objectiveStatus, "");
-      savedAny = true;
-    }
-    reportGridSaveSuccess(report, gridSummary);
-  } catch (error) {
-    report(savedAny ? "Đã lưu một phần thay đổi, nhưng còn lỗi: " + error.message : error.message, "bad");
-  } finally {
-    savingTables = saveAllButton.disabled = false;
-    byId("adminTables").inert = objectiveForm.inert = byId("destructiveActions").inert = false;
-    if (shouldRerender) renderGrid();
-    updateSaveAllBadge();
-  }
+    return shouldRerender;
+  });
 }
 
 

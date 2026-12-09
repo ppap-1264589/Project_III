@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from typing import NamedTuple
 
-from .helpers import slot_sort_key
+from .helpers import resolve_teacher_groups, slot_sort_key
 
 
 class BlockRule(NamedTuple):
@@ -23,9 +23,7 @@ class BlockRule(NamedTuple):
 
     @property
     def groups(self):
-        if self.teacher_groups is not None:
-            return self.teacher_groups
-        return [list(range(len(self.sizes)))] if self.same_teacher else []
+        return resolve_teacher_groups(self.sizes, self.same_teacher, self.teacher_groups)
 
 
 class Limits(NamedTuple):

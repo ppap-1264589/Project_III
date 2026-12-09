@@ -1,15 +1,9 @@
 """Xử lý tham chiếu khi thay đổi dữ liệu đầu vào."""
 
-from ..input_validation import LESSON, _integer, cell_text
+from ..input_validation import LESSON, cell_text, row_key
+
 
 def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
-    def key(row, columns):
-        return tuple(
-            str(period) if column == "tiet_so" and (period := _integer(row.get(column))) is not None
-            else cell_text(row.get(column))
-            for column in columns
-        )
-
     dependencies = [
         ("Lop", ("lop_id",), ("NhuCau", "Lop_Ban")),
         ("Mon", ("mon_id",), ("GV_Mon", "NhuCau", "Mon_Ban")),
@@ -20,7 +14,7 @@ def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
     filters = {}
     for source, columns, dependents in dependencies:
         def keys(rows):
-            return {key(row, columns) for row in rows
+            return {row_key(row, columns) for row in rows
                     if source != "KhungGio" or cell_text(row.get("loai_khung")) == LESSON}
 
         removed = keys(before[source]) - keys(tables[source])
@@ -29,7 +23,7 @@ def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
         for sheet in dependents:
             filters.setdefault(sheet, []).append({"columns": columns, "keys": sorted(removed)})
             rows = tables[sheet]
-            tables[sheet] = [row for row in rows if key(row, columns) not in removed]
+            tables[sheet] = [row for row in rows if row_key(row, columns) not in removed]
             count = len(rows) - len(tables[sheet])
             if count:
                 counts[sheet] = counts.get(sheet, 0) + count

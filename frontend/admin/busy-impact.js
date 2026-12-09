@@ -20,6 +20,50 @@ function allowsClass(gvRow, classId) {
   return allowed.length === 0 || allowed.includes(classId);
 }
 
+function pushSection(sections, title, tone, items) {
+  if (items.length) sections.push({ title, tone, items });
+}
+
+function partitionByBusy(ids, busyMap, key, nameMap) {
+  const open = [];
+  const blocked = [];
+  for (const id of ids) {
+    (setOf(busyMap, id).has(key) ? blocked : open).push(nameMap.get(id));
+  }
+  return { open, blocked };
+}
+
+function indirectHeadline(allA, allB, messages) {
+  if (allA && allB) return messages.both;
+  if (allA) return messages.onlyA;
+  if (allB) return messages.onlyB;
+  return messages.mixed;
+}
+
+function fillUniformDetails(allKeys, details, headline) {
+  for (const key of allKeys) details.set(key, { headline, sections: [] });
+}
+
+function countAvailability(allKeys, direct, indirect, sourceLabel) {
+  let open = 0;
+  let indirectOnly = 0;
+  for (const key of allKeys) {
+    if (direct.has(key)) continue;
+    if (indirect.has(key)) indirectOnly++;
+    else open++;
+  }
+  const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng ${sourceLabel})` : "";
+  return { open, indirectOnly, suffix };
+}
+
+function openSlotsForDemand(allKeys, classBlocked, subjectBlocked, teacherIds, teacherBusy) {
+  return allKeys.filter((k) =>
+    !classBlocked.has(k)
+    && !subjectBlocked.has(k)
+    && (!teacherIds.length || teacherIds.some((tid) => !setOf(teacherBusy, tid).has(k))),
+  ).length;
+}
+
 function teacherPairs(teacherId, demands, gvMon, className, subjectName) {
   const myRules = gvMon.filter((r) => r.giao_vien_id === teacherId && subjectName.has(r.mon_id));
   if (!myRules.length) return { myRules, pairs: [] };
@@ -50,327 +94,280 @@ function teacherOpenSlotCount(
   return allKeys.filter((k) => !tDirect.has(k)).length;
 }
 
-function computeImpact(mode, entityId, tables, lessons, minWeek) {
-  const allKeys = lessons.map(busySlotKey);
-  const total = allKeys.length;
-  const teacherBusy = keysByOwner(tables.GV_Ban, "giao_vien_id");
-  const classBusy = keysByOwner(tables.Lop_Ban, "lop_id");
-  const subjectBusy = keysByOwner(tables.Mon_Ban, "mon_id");
-  const subjectName = new Map((tables.Mon || []).map((r) => [r.mon_id, r.ten_mon || r.mon_id]));
-  const className = new Map((tables.Lop || []).map((r) => [r.lop_id, r.ten_lop || r.lop_id]));
-  const teacherLabel = new Map((tables.GiaoVien || []).map((r) => [
-    r.giao_vien_id, formatTeacherLabel(r.giao_vien_id, r.ten_hien_thi),
-  ]));
-  const demands = (tables.NhuCau || []).filter((r) => Number(r.so_tiet_tuan) > 0);
-  const gvMon = tables.GV_Mon || [];
+function computeTeacherImpact(ctx, entityId, minWeek) {
+  const { allKeys, teacherBusy, classBusy, subjectBusy, subjectName, className, demands, gvMon } = ctx;
+  const direct = setOf(teacherBusy, entityId);
+  const { myRules, pairs } = teacherPairs(entityId, demands, gvMon, className, subjectName);
+  const mySubjects = [...new Set(myRules.map((r) => r.mon_id))];
   const indirect = new Map();
   const partial = new Map();
   const details = new Map();
   const warnings = [];
-  let summary = "";
 
-  if (mode === "teacher") {
-    const direct = setOf(teacherBusy, entityId);
-    const { myRules, pairs } = teacherPairs(entityId, demands, gvMon, className, subjectName);
-    const mySubjects = [...new Set(myRules.map((r) => r.mon_id))];
-    const subjectNames = mySubjects.map((id) => subjectName.get(id));
-
-    if (pairs.length) {
-      const pairSubjectIds = [...new Set(pairs.map((p) => p.mon_id))];
-      const pairClassIds = [...new Set(pairs.map((p) => p.lop_id))];
-      for (const key of allKeys) {
-        const openPairs = pairs.filter(
-          (p) => !setOf(classBusy, p.lop_id).has(key) && !setOf(subjectBusy, p.mon_id).has(key),
-        );
-        const openSubNames = [...new Set(openPairs.map((p) => subjectName.get(p.mon_id)))];
-        const blockedSubNames = pairSubjectIds
-          .filter((sid) => setOf(subjectBusy, sid).has(key))
-          .map((sid) => subjectName.get(sid));
-        const openClassNames = pairClassIds
-          .filter((cid) => !setOf(classBusy, cid).has(key))
-          .map((cid) => className.get(cid));
-        const blockedClassNames = pairClassIds
-          .filter((cid) => setOf(classBusy, cid).has(key))
-          .map((cid) => className.get(cid));
-
-        const sections = [];
-        if (openSubNames.length) {
-          sections.push({ title: `Môn có thể dạy (${openSubNames.length}/${pairSubjectIds.length})`, tone: "ok", items: openSubNames });
-        }
-        if (blockedSubNames.length) {
-          sections.push({ title: `Môn bị cấm ở bảng Môn (${blockedSubNames.length}/${pairSubjectIds.length})`, tone: "warn", items: blockedSubNames });
-        }
-        if (openClassNames.length) {
-          sections.push({ title: `Lớp phụ trách đang mở (${openClassNames.length}/${pairClassIds.length})`, tone: "ok", items: openClassNames });
-        }
-        if (blockedClassNames.length) {
-          sections.push({ title: `Lớp phụ trách đang nghỉ ở bảng Lớp (${blockedClassNames.length}/${pairClassIds.length})`, tone: "warn", items: blockedClassNames });
-        }
-
-        let headline = `Mở hoàn toàn (${openPairs.length}/${pairs.length} cặp lớp–môn sẵn sàng).`;
-        if (!openPairs.length) {
-          const allClassBlocked = pairs.every((p) => setOf(classBusy, p.lop_id).has(key));
-          const allSubjectBlocked = pairs.every((p) => setOf(subjectBusy, p.mon_id).has(key));
-          if (allClassBlocked && allSubjectBlocked) {
-            headline = "Mọi lớp và môn giáo viên phụ trách đều bị khóa ở tiết này (từ bảng Lớp và Môn).";
-          } else if (allClassBlocked) {
-            headline = "Mọi lớp giáo viên phụ trách đều không học tiết này (từ Giờ lớp không thể học).";
-          } else if (allSubjectBlocked) {
-            headline = pairSubjectIds.length === 1
-              ? `Môn ${subjectName.get(pairSubjectIds[0])} không tổ chức tiết này (từ Giờ môn không thể tổ chức).`
-              : "Mọi môn giáo viên dạy đều không tổ chức tiết này (từ Giờ môn không thể tổ chức).";
-          } else {
-            headline = "Không còn cặp lớp–môn nào giáo viên phụ trách mở ở tiết này (kết hợp từ bảng Lớp và Môn).";
-          }
-          indirect.set(key, headline);
-        } else if (openPairs.length < pairs.length) {
-          headline = `Hạn chế một phần: còn ${openPairs.length}/${pairs.length} cặp lớp–môn có thể dạy.`;
-          partial.set(key, headline);
-        }
-        details.set(key, { headline, sections });
-      }
-    } else if (mySubjects.length) {
-      for (const key of allKeys) {
-        const blocked = mySubjects.filter((sid) => setOf(subjectBusy, sid).has(key));
-        const openIds = mySubjects.filter((sid) => !setOf(subjectBusy, sid).has(key));
-        const sections = [];
-        if (openIds.length) {
-          sections.push({ title: `Môn có thể dạy (${openIds.length}/${mySubjects.length})`, tone: "ok", items: openIds.map((id) => subjectName.get(id)) });
-        }
-        if (blocked.length) {
-          sections.push({ title: `Môn bị cấm ở bảng Môn (${blocked.length}/${mySubjects.length})`, tone: "warn", items: blocked.map((id) => subjectName.get(id)) });
-        }
-        let headline = "Mở hoàn toàn (chưa có nhu cầu lớp–môn cụ thể cho giáo viên này).";
-        if (blocked.length === mySubjects.length) {
-          headline = mySubjects.length === 1
-            ? `Môn ${subjectNames[0]} không tổ chức tiết này (từ Giờ môn không thể tổ chức).`
-            : "Mọi môn giáo viên dạy đều không tổ chức tiết này (từ Giờ môn không thể tổ chức).";
-          indirect.set(key, headline);
-        } else if (blocked.length > 0) {
-          headline = `Hạn chế một phần: còn ${openIds.length}/${mySubjects.length} môn có thể dạy.`;
-          partial.set(key, headline);
-        }
-        details.set(key, { headline, sections });
-      }
-    } else {
-      for (const key of allKeys) {
-        details.set(key, {
-          headline: "Giáo viên chưa được khai báo môn phụ trách trong bảng GV_Mon.",
-          sections: [],
-        });
-      }
-    }
-
-    const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
-    const indirectOnly = allKeys.filter((k) => !direct.has(k) && indirect.has(k)).length;
-    const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng Lớp/Môn)` : "";
-    summary = minWeek > 0
-      ? `Tối thiểu ${minWeek} tiết/tuần · còn ${open}/${total} tiết có thể dạy${suffix}.`
-      : `Còn ${open}/${total} tiết có thể dạy${suffix}.`;
-    if (minWeek > 0 && open < minWeek) {
-      warnings.push(`Không đủ khung giờ thực tế để đạt mức tối thiểu ${minWeek} tiết/tuần (chỉ còn ${open} tiết mở).`);
-    }
-  } else if (mode === "class") {
-    const direct = setOf(classBusy, entityId);
-    const myDemands = demands.filter((r) => r.lop_id === entityId && subjectName.has(r.mon_id));
-    const totalNeeded = myDemands.reduce((sum, r) => sum + Number(r.so_tiet_tuan), 0);
-    const demandInfo = myDemands.map((d) => ({
-      demand: d,
-      teachers: gvMon
-        .filter((r) => r.mon_id === d.mon_id && teacherLabel.has(r.giao_vien_id) && allowsClass(r, entityId))
-        .map((r) => r.giao_vien_id),
-    }));
-
-    if (demandInfo.length) {
-      for (const key of allKeys) {
-        const openItems = [];
-        const blockedBySubject = [];
-        const blockedByTeachers = [];
-        for (const item of demandInfo) {
-          const { demand, teachers } = item;
-          const name = subjectName.get(demand.mon_id);
-          const subOff = setOf(subjectBusy, demand.mon_id).has(key);
-          const allTeachersOff = teachers.length > 0 && teachers.every((tid) => setOf(teacherBusy, tid).has(key));
-          if (!subOff && !allTeachersOff) {
-            openItems.push(name);
-          } else {
-            if (subOff) blockedBySubject.push(name);
-            if (allTeachersOff) blockedByTeachers.push(name);
-          }
-        }
-        const sections = [];
-        if (openItems.length) {
-          sections.push({ title: `Môn có thể xếp (${openItems.length}/${demandInfo.length})`, tone: "ok", items: openItems });
-        }
-        if (blockedBySubject.length) {
-          sections.push({ title: `Bị cấm ở bảng Môn (${blockedBySubject.length})`, tone: "warn", items: blockedBySubject });
-        }
-        if (blockedByTeachers.length) {
-          sections.push({ title: `Toàn bộ GV dạy môn đều bận (${blockedByTeachers.length})`, tone: "warn", items: blockedByTeachers });
-        }
-
-        let headline = `Mở hoàn toàn (${openItems.length}/${demandInfo.length} môn của lớp đều xếp được).`;
-        if (!openItems.length) {
-          const allSubBlocked = blockedBySubject.length === demandInfo.length;
-          const allTeacherBlocked = blockedByTeachers.length === demandInfo.length;
-          if (allSubBlocked && allTeacherBlocked) {
-            headline = "Mọi môn lớp cần học đều bị cấm và toàn bộ giáo viên đều bận ở tiết này (từ bảng Môn và Giáo viên).";
-          } else if (allSubBlocked) {
-            headline = "Mọi môn lớp cần học đều bị cấm ở tiết này (từ Giờ môn không thể tổ chức).";
-          } else if (allTeacherBlocked) {
-            headline = "Toàn bộ giáo viên dạy các môn của lớp đều đang bận ở tiết này (từ Giờ giáo viên không thể dạy).";
-          } else {
-            headline = "Không còn môn nào của lớp có thể học ở tiết này (kết hợp từ bảng Môn và Giáo viên).";
-          }
-          indirect.set(key, headline);
-        } else if (openItems.length < demandInfo.length) {
-          headline = `Hạn chế một phần: còn ${openItems.length}/${demandInfo.length} môn có thể xếp ở tiết này.`;
-          partial.set(key, headline);
-        }
-        details.set(key, { headline, sections });
-      }
-    } else {
-      for (const key of allKeys) {
-        details.set(key, {
-          headline: "Lớp này chưa có nhu cầu tiết học trong bảng NhuCau.",
-          sections: [],
-        });
-      }
-    }
-
-    const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
-    const indirectOnly = allKeys.filter((k) => !direct.has(k) && indirect.has(k)).length;
-    const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng Môn/Giáo viên)` : "";
-    if (totalNeeded > 0) {
-      const diff = open - totalNeeded;
-      summary = `Cần ${totalNeeded} tiết/tuần · còn ${open}/${total} tiết mở (${diff >= 0 ? `dư ${diff}` : `thiếu ${-diff}`} tiết)${suffix}.`;
-      if (diff < 0) {
-        warnings.push(`Lớp thiếu ${-diff} khung giờ so với tổng nhu cầu ${totalNeeded} tiết/tuần — sẽ không thể xếp lịch.`);
-      }
-    } else {
-      summary = `Còn ${open}/${total} tiết mở (chưa có nhu cầu tiết học cho lớp này).`;
-    }
-
-    for (const { demand, teachers } of demandInfo) {
-      const subBlocked = setOf(subjectBusy, demand.mon_id);
-      const need = Number(demand.so_tiet_tuan);
-      const openForSub = allKeys.filter((k) =>
-        !direct.has(k)
-        && !subBlocked.has(k)
-        && (!teachers.length || teachers.some((tid) => !setOf(teacherBusy, tid).has(k))),
-      ).length;
-      if (openForSub < need) {
-        warnings.push(`Môn ${subjectName.get(demand.mon_id)} cần ${need} tiết/tuần nhưng sau khi gộp giờ bận liên quan chỉ còn ${openForSub} tiết mở.`);
-      }
-    }
-  } else if (mode === "subject") {
-    const direct = setOf(subjectBusy, entityId);
-    const subDemands = demands.filter((r) => r.mon_id === entityId && className.has(r.lop_id));
-    const subTeachers = gvMon.filter((r) => r.mon_id === entityId && teacherLabel.has(r.giao_vien_id));
-    const validPairs = [];
-    for (const d of subDemands) {
-      for (const t of subTeachers) {
-        if (allowsClass(t, d.lop_id)) validPairs.push({ classId: d.lop_id, teacherId: t.giao_vien_id });
-      }
-    }
-
-    const teacherIds = [...new Set((validPairs.length ? validPairs.map((p) => p.teacherId) : subTeachers.map((t) => t.giao_vien_id)))];
-    const classIds = [...new Set((validPairs.length ? validPairs.map((p) => p.classId) : subDemands.map((d) => d.lop_id)))];
-
+  if (pairs.length) {
+    const pairSubjectIds = [...new Set(pairs.map((p) => p.mon_id))];
+    const pairClassIds = [...new Set(pairs.map((p) => p.lop_id))];
     for (const key of allKeys) {
-      const freeTeachers = teacherIds.filter((tid) => !setOf(teacherBusy, tid).has(key)).map((tid) => teacherLabel.get(tid));
-      const busyTeachers = teacherIds.filter((tid) => setOf(teacherBusy, tid).has(key)).map((tid) => teacherLabel.get(tid));
-      const openClasses = classIds.filter((cid) => !setOf(classBusy, cid).has(key)).map((cid) => className.get(cid));
-      const busyClasses = classIds.filter((cid) => setOf(classBusy, cid).has(key)).map((cid) => className.get(cid));
+      const openPairs = pairs.filter(
+        (p) => !setOf(classBusy, p.lop_id).has(key) && !setOf(subjectBusy, p.mon_id).has(key),
+      );
+      const openSubNames = [...new Set(openPairs.map((p) => subjectName.get(p.mon_id)))];
+      const subjects = partitionByBusy(pairSubjectIds, subjectBusy, key, subjectName);
+      const classes = partitionByBusy(pairClassIds, classBusy, key, className);
 
       const sections = [];
-      if (freeTeachers.length) {
-        sections.push({ title: `Giáo viên rảnh (${freeTeachers.length}/${teacherIds.length})`, tone: "ok", items: freeTeachers });
-      }
-      if (busyTeachers.length) {
-        sections.push({ title: `Giáo viên bận ở bảng Giáo viên (${busyTeachers.length}/${teacherIds.length})`, tone: "warn", items: busyTeachers });
-      }
-      if (openClasses.length) {
-        sections.push({ title: `Lớp đang mở (${openClasses.length}/${classIds.length})`, tone: "ok", items: openClasses });
-      }
-      if (busyClasses.length) {
-        sections.push({ title: `Lớp đang nghỉ ở bảng Lớp (${busyClasses.length}/${classIds.length})`, tone: "warn", items: busyClasses });
-      }
+      pushSection(sections, `Môn có thể dạy (${openSubNames.length}/${pairSubjectIds.length})`, "ok", openSubNames);
+      pushSection(sections, `Môn bị cấm ở bảng Môn (${subjects.blocked.length}/${pairSubjectIds.length})`, "warn", subjects.blocked);
+      pushSection(sections, `Lớp phụ trách đang mở (${classes.open.length}/${pairClassIds.length})`, "ok", classes.open);
+      pushSection(sections, `Lớp phụ trách đang nghỉ ở bảng Lớp (${classes.blocked.length}/${pairClassIds.length})`, "warn", classes.blocked);
 
-      let headline = "Mở hoàn toàn (toàn bộ lớp và giáo viên liên quan đều rảnh).";
-      if (validPairs.length) {
-        const openPairs = validPairs.filter(
-          ({ classId, teacherId }) => !setOf(classBusy, classId).has(key) && !setOf(teacherBusy, teacherId).has(key),
+      let headline = `Mở hoàn toàn (${openPairs.length}/${pairs.length} cặp lớp–môn sẵn sàng).`;
+      if (!openPairs.length) {
+        headline = indirectHeadline(
+          pairs.every((p) => setOf(classBusy, p.lop_id).has(key)),
+          pairs.every((p) => setOf(subjectBusy, p.mon_id).has(key)),
+          {
+            both: "Mọi lớp và môn giáo viên phụ trách đều bị khóa ở tiết này (từ bảng Lớp và Môn).",
+            onlyA: "Mọi lớp giáo viên phụ trách đều không học tiết này (từ Giờ lớp không thể học).",
+            onlyB: pairSubjectIds.length === 1
+              ? `Môn ${subjectName.get(pairSubjectIds[0])} không tổ chức tiết này (từ Giờ môn không thể tổ chức).`
+              : "Mọi môn giáo viên dạy đều không tổ chức tiết này (từ Giờ môn không thể tổ chức).",
+            mixed: "Không còn cặp lớp–môn nào giáo viên phụ trách mở ở tiết này (kết hợp từ bảng Lớp và Môn).",
+          },
         );
-        if (!openPairs.length) {
-          const allTeacherBlocked = busyTeachers.length === teacherIds.length;
-          const allClassBlocked = busyClasses.length === classIds.length;
-          if (allTeacherBlocked && allClassBlocked) {
-            headline = "Toàn bộ giáo viên dạy môn này đang bận và mọi lớp học môn này đều bận (từ bảng Giáo viên và Lớp).";
-          } else if (allTeacherBlocked) {
-            headline = "Toàn bộ giáo viên dạy môn này đang bận (từ Giờ giáo viên không thể dạy).";
-          } else if (allClassBlocked) {
-            headline = "Mọi lớp học môn này đều không học tiết này (từ Giờ lớp không thể học).";
-          } else {
-            headline = "Không còn cặp lớp–giáo viên nào cùng rảnh cho môn này (kết hợp từ bảng Lớp và Giáo viên).";
-          }
-          indirect.set(key, headline);
-        } else if (openPairs.length < validPairs.length) {
-          headline = `Hạn chế một phần: còn ${freeTeachers.length}/${teacherIds.length} GV rảnh · ${openClasses.length}/${classIds.length} lớp mở.`;
-          partial.set(key, headline);
-        }
-      } else {
-        const reasons = [];
-        if (teacherIds.length && busyTeachers.length === teacherIds.length) {
-          reasons.push("Toàn bộ giáo viên dạy môn này đang bận (từ Giờ giáo viên không thể dạy).");
-        }
-        if (classIds.length && busyClasses.length === classIds.length) {
-          reasons.push("Mọi lớp học môn này đều không học tiết này (từ Giờ lớp không thể học).");
-        }
-        if (reasons.length) {
-          headline = reasons.join(" ");
-          indirect.set(key, headline);
-        } else if (busyTeachers.length || busyClasses.length) {
-          headline = "Hạn chế một phần do có giáo viên hoặc lớp bận ở tiết này.";
-          partial.set(key, headline);
-        }
+        indirect.set(key, headline);
+      } else if (openPairs.length < pairs.length) {
+        headline = `Hạn chế một phần: còn ${openPairs.length}/${pairs.length} cặp lớp–môn có thể dạy.`;
+        partial.set(key, headline);
       }
       details.set(key, { headline, sections });
     }
+  } else if (mySubjects.length) {
+    for (const key of allKeys) {
+      const subjects = partitionByBusy(mySubjects, subjectBusy, key, subjectName);
+      const sections = [];
+      pushSection(sections, `Môn có thể dạy (${subjects.open.length}/${mySubjects.length})`, "ok", subjects.open);
+      pushSection(sections, `Môn bị cấm ở bảng Môn (${subjects.blocked.length}/${mySubjects.length})`, "warn", subjects.blocked);
 
-    const open = allKeys.filter((k) => !direct.has(k) && !indirect.has(k)).length;
-    const indirectOnly = allKeys.filter((k) => !direct.has(k) && indirect.has(k)).length;
-    const maxNeed = subDemands.reduce((m, d) => Math.max(m, Number(d.so_tiet_tuan)), 0);
-    const suffix = indirectOnly ? ` (${indirectOnly} tiết bị khóa gián tiếp từ bảng Lớp/Giáo viên)` : "";
-    summary = `${subDemands.length} lớp học${maxNeed ? ` (nhiều nhất ${maxNeed} tiết/tuần/lớp)` : ""} · ${subTeachers.length} giáo viên dạy · còn ${open}/${total} tiết mở${suffix}.`;
-
-    for (const d of subDemands) {
-      const need = Number(d.so_tiet_tuan);
-      const cBlocked = setOf(classBusy, d.lop_id);
-      const eligible = subTeachers.filter((t) => allowsClass(t, d.lop_id)).map((t) => t.giao_vien_id);
-      const openForClass = allKeys.filter((k) =>
-        !direct.has(k)
-        && !cBlocked.has(k)
-        && (!eligible.length || eligible.some((tid) => !setOf(teacherBusy, tid).has(k))),
-      ).length;
-      if (openForClass < need) {
-        warnings.push(`Lớp ${className.get(d.lop_id)} cần ${need} tiết/tuần nhưng sau khi gộp giờ bận liên quan chỉ còn ${openForClass} tiết mở.`);
+      let headline = "Mở hoàn toàn (chưa có nhu cầu lớp–môn cụ thể cho giáo viên này).";
+      if (!subjects.open.length) {
+        headline = mySubjects.length === 1
+          ? `Môn ${subjectName.get(mySubjects[0])} không tổ chức tiết này (từ Giờ môn không thể tổ chức).`
+          : "Mọi môn giáo viên dạy đều không tổ chức tiết này (từ Giờ môn không thể tổ chức).";
+        indirect.set(key, headline);
+      } else if (subjects.blocked.length) {
+        headline = `Hạn chế một phần: còn ${subjects.open.length}/${mySubjects.length} môn có thể dạy.`;
+        partial.set(key, headline);
       }
+      details.set(key, { headline, sections });
     }
-    if (minWeek > 0) {
-      for (const t of subTeachers) {
-        const tid = t.giao_vien_id;
-        const tOpen = teacherOpenSlotCount(
-          tid, allKeys, teacherBusy, classBusy, subjectBusy, demands, gvMon, className, subjectName,
-        );
-        if (tOpen < minWeek) {
-          warnings.push(`${teacherLabel.get(tid)} chỉ còn ${tOpen} tiết thực tế có thể dạy (thấp hơn mức tối thiểu ${minWeek} tiết/tuần).`);
+  } else {
+    fillUniformDetails(allKeys, details, "Giáo viên chưa được khai báo môn phụ trách trong bảng GV_Mon.");
+  }
+
+  const { open, suffix } = countAvailability(allKeys, direct, indirect, "Lớp/Môn");
+  const summary = minWeek > 0
+    ? `Tối thiểu ${minWeek} tiết/tuần · còn ${open}/${allKeys.length} tiết có thể dạy${suffix}.`
+    : `Còn ${open}/${allKeys.length} tiết có thể dạy${suffix}.`;
+  if (minWeek > 0 && open < minWeek) {
+    warnings.push(`Không đủ khung giờ thực tế để đạt mức tối thiểu ${minWeek} tiết/tuần (chỉ còn ${open} tiết mở).`);
+  }
+  return { summary, warnings, indirect, partial, details };
+}
+
+function computeClassImpact(ctx, entityId) {
+  const { allKeys, teacherBusy, classBusy, subjectBusy, subjectName, teacherLabel, demands, gvMon } = ctx;
+  const direct = setOf(classBusy, entityId);
+  const myDemands = demands.filter((r) => r.lop_id === entityId && subjectName.has(r.mon_id));
+  const totalNeeded = myDemands.reduce((sum, r) => sum + Number(r.so_tiet_tuan), 0);
+  const demandInfo = myDemands.map((demand) => ({
+    demand,
+    teachers: gvMon
+      .filter((r) => r.mon_id === demand.mon_id && teacherLabel.has(r.giao_vien_id) && allowsClass(r, entityId))
+      .map((r) => r.giao_vien_id),
+  }));
+  const indirect = new Map();
+  const partial = new Map();
+  const details = new Map();
+  const warnings = [];
+
+  if (demandInfo.length) {
+    for (const key of allKeys) {
+      const openItems = [];
+      const blockedBySubject = [];
+      const blockedByTeachers = [];
+      for (const { demand, teachers } of demandInfo) {
+        const name = subjectName.get(demand.mon_id);
+        const subOff = setOf(subjectBusy, demand.mon_id).has(key);
+        const allTeachersOff = teachers.length > 0 && teachers.every((tid) => setOf(teacherBusy, tid).has(key));
+        if (!subOff && !allTeachersOff) {
+          openItems.push(name);
+        } else {
+          if (subOff) blockedBySubject.push(name);
+          if (allTeachersOff) blockedByTeachers.push(name);
         }
       }
+      const sections = [];
+      pushSection(sections, `Môn có thể xếp (${openItems.length}/${demandInfo.length})`, "ok", openItems);
+      pushSection(sections, `Bị cấm ở bảng Môn (${blockedBySubject.length})`, "warn", blockedBySubject);
+      pushSection(sections, `Toàn bộ GV dạy môn đều bận (${blockedByTeachers.length})`, "warn", blockedByTeachers);
+
+      let headline = `Mở hoàn toàn (${openItems.length}/${demandInfo.length} môn của lớp đều xếp được).`;
+      if (!openItems.length) {
+        headline = indirectHeadline(
+          blockedBySubject.length === demandInfo.length,
+          blockedByTeachers.length === demandInfo.length,
+          {
+            both: "Mọi môn lớp cần học đều bị cấm và toàn bộ giáo viên đều bận ở tiết này (từ bảng Môn và Giáo viên).",
+            onlyA: "Mọi môn lớp cần học đều bị cấm ở tiết này (từ Giờ môn không thể tổ chức).",
+            onlyB: "Toàn bộ giáo viên dạy các môn của lớp đều đang bận ở tiết này (từ Giờ giáo viên không thể dạy).",
+            mixed: "Không còn môn nào của lớp có thể học ở tiết này (kết hợp từ bảng Môn và Giáo viên).",
+          },
+        );
+        indirect.set(key, headline);
+      } else if (openItems.length < demandInfo.length) {
+        headline = `Hạn chế một phần: còn ${openItems.length}/${demandInfo.length} môn có thể xếp ở tiết này.`;
+        partial.set(key, headline);
+      }
+      details.set(key, { headline, sections });
+    }
+  } else {
+    fillUniformDetails(allKeys, details, "Lớp này chưa có nhu cầu tiết học trong bảng NhuCau.");
+  }
+
+  const { open, suffix } = countAvailability(allKeys, direct, indirect, "Môn/Giáo viên");
+  let summary = `Còn ${open}/${allKeys.length} tiết mở (chưa có nhu cầu tiết học cho lớp này).`;
+  if (totalNeeded > 0) {
+    const diff = open - totalNeeded;
+    summary = `Cần ${totalNeeded} tiết/tuần · còn ${open}/${allKeys.length} tiết mở (${diff >= 0 ? `dư ${diff}` : `thiếu ${-diff}`} tiết)${suffix}.`;
+    if (diff < 0) {
+      warnings.push(`Lớp thiếu ${-diff} khung giờ so với tổng nhu cầu ${totalNeeded} tiết/tuần — sẽ không thể xếp lịch.`);
     }
   }
 
+  for (const { demand, teachers } of demandInfo) {
+    const need = Number(demand.so_tiet_tuan);
+    const openForSub = openSlotsForDemand(allKeys, direct, setOf(subjectBusy, demand.mon_id), teachers, teacherBusy);
+    if (openForSub < need) {
+      warnings.push(`Môn ${subjectName.get(demand.mon_id)} cần ${need} tiết/tuần nhưng sau khi gộp giờ bận liên quan chỉ còn ${openForSub} tiết mở.`);
+    }
+  }
   return { summary, warnings, indirect, partial, details };
+}
+
+function computeSubjectImpact(ctx, entityId, minWeek) {
+  const { allKeys, teacherBusy, classBusy, subjectBusy, subjectName, className, teacherLabel, demands, gvMon } = ctx;
+  const direct = setOf(subjectBusy, entityId);
+  const subDemands = demands.filter((r) => r.mon_id === entityId && className.has(r.lop_id));
+  const subTeachers = gvMon.filter((r) => r.mon_id === entityId && teacherLabel.has(r.giao_vien_id));
+  const validPairs = [];
+  for (const d of subDemands) {
+    for (const t of subTeachers) {
+      if (allowsClass(t, d.lop_id)) validPairs.push({ classId: d.lop_id, teacherId: t.giao_vien_id });
+    }
+  }
+
+  const teacherIds = [...new Set((validPairs.length ? validPairs.map((p) => p.teacherId) : subTeachers.map((t) => t.giao_vien_id)))];
+  const classIds = [...new Set((validPairs.length ? validPairs.map((p) => p.classId) : subDemands.map((d) => d.lop_id)))];
+  const indirect = new Map();
+  const partial = new Map();
+  const details = new Map();
+  const warnings = [];
+
+  for (const key of allKeys) {
+    const teachers = partitionByBusy(teacherIds, teacherBusy, key, teacherLabel);
+    const classes = partitionByBusy(classIds, classBusy, key, className);
+
+    const sections = [];
+    pushSection(sections, `Giáo viên rảnh (${teachers.open.length}/${teacherIds.length})`, "ok", teachers.open);
+    pushSection(sections, `Giáo viên bận ở bảng Giáo viên (${teachers.blocked.length}/${teacherIds.length})`, "warn", teachers.blocked);
+    pushSection(sections, `Lớp đang mở (${classes.open.length}/${classIds.length})`, "ok", classes.open);
+    pushSection(sections, `Lớp đang nghỉ ở bảng Lớp (${classes.blocked.length}/${classIds.length})`, "warn", classes.blocked);
+
+    let headline = "Mở hoàn toàn (toàn bộ lớp và giáo viên liên quan đều rảnh).";
+    if (validPairs.length) {
+      const openPairs = validPairs.filter(
+        ({ classId, teacherId }) => !setOf(classBusy, classId).has(key) && !setOf(teacherBusy, teacherId).has(key),
+      );
+      if (!openPairs.length) {
+        headline = indirectHeadline(
+          teachers.blocked.length === teacherIds.length,
+          classes.blocked.length === classIds.length,
+          {
+            both: "Toàn bộ giáo viên dạy môn này đang bận và mọi lớp học môn này đều bận (từ bảng Giáo viên và Lớp).",
+            onlyA: "Toàn bộ giáo viên dạy môn này đang bận (từ Giờ giáo viên không thể dạy).",
+            onlyB: "Mọi lớp học môn này đều không học tiết này (từ Giờ lớp không thể học).",
+            mixed: "Không còn cặp lớp–giáo viên nào cùng rảnh cho môn này (kết hợp từ bảng Lớp và Giáo viên).",
+          },
+        );
+        indirect.set(key, headline);
+      } else if (openPairs.length < validPairs.length) {
+        headline = `Hạn chế một phần: còn ${teachers.open.length}/${teacherIds.length} GV rảnh · ${classes.open.length}/${classIds.length} lớp mở.`;
+        partial.set(key, headline);
+      }
+    } else {
+      const reasons = [];
+      if (teacherIds.length && !teachers.open.length) {
+        reasons.push("Toàn bộ giáo viên dạy môn này đang bận (từ Giờ giáo viên không thể dạy).");
+      }
+      if (classIds.length && !classes.open.length) {
+        reasons.push("Mọi lớp học môn này đều không học tiết này (từ Giờ lớp không thể học).");
+      }
+      if (reasons.length) {
+        headline = reasons.join(" ");
+        indirect.set(key, headline);
+      } else if (teachers.blocked.length || classes.blocked.length) {
+        headline = "Hạn chế một phần do có giáo viên hoặc lớp bận ở tiết này.";
+        partial.set(key, headline);
+      }
+    }
+    details.set(key, { headline, sections });
+  }
+
+  const { open, suffix } = countAvailability(allKeys, direct, indirect, "Lớp/Giáo viên");
+  const maxNeed = subDemands.reduce((m, d) => Math.max(m, Number(d.so_tiet_tuan)), 0);
+  const summary = `${subDemands.length} lớp học${maxNeed ? ` (nhiều nhất ${maxNeed} tiết/tuần/lớp)` : ""} · ${subTeachers.length} giáo viên dạy · còn ${open}/${allKeys.length} tiết mở${suffix}.`;
+
+  for (const d of subDemands) {
+    const need = Number(d.so_tiet_tuan);
+    const eligible = subTeachers.filter((t) => allowsClass(t, d.lop_id)).map((t) => t.giao_vien_id);
+    const openForClass = openSlotsForDemand(allKeys, setOf(classBusy, d.lop_id), direct, eligible, teacherBusy);
+    if (openForClass < need) {
+      warnings.push(`Lớp ${className.get(d.lop_id)} cần ${need} tiết/tuần nhưng sau khi gộp giờ bận liên quan chỉ còn ${openForClass} tiết mở.`);
+    }
+  }
+  if (minWeek > 0) {
+    for (const t of subTeachers) {
+      const tid = t.giao_vien_id;
+      const tOpen = teacherOpenSlotCount(
+        tid, allKeys, teacherBusy, classBusy, subjectBusy, demands, gvMon, className, subjectName,
+      );
+      if (tOpen < minWeek) {
+        warnings.push(`${teacherLabel.get(tid)} chỉ còn ${tOpen} tiết thực tế có thể dạy (thấp hơn mức tối thiểu ${minWeek} tiết/tuần).`);
+      }
+    }
+  }
+  return { summary, warnings, indirect, partial, details };
+}
+
+function computeImpact(mode, entityId, tables, lessons, minWeek) {
+  const ctx = {
+    allKeys: lessons.map(busySlotKey),
+    teacherBusy: keysByOwner(tables.GV_Ban, "giao_vien_id"),
+    classBusy: keysByOwner(tables.Lop_Ban, "lop_id"),
+    subjectBusy: keysByOwner(tables.Mon_Ban, "mon_id"),
+    subjectName: new Map((tables.Mon || []).map((r) => [r.mon_id, r.ten_mon || r.mon_id])),
+    className: new Map((tables.Lop || []).map((r) => [r.lop_id, r.ten_lop || r.lop_id])),
+    teacherLabel: new Map((tables.GiaoVien || []).map((r) => [
+      r.giao_vien_id, formatTeacherLabel(r.giao_vien_id, r.ten_hien_thi),
+    ])),
+    demands: (tables.NhuCau || []).filter((r) => Number(r.so_tiet_tuan) > 0),
+    gvMon: tables.GV_Mon || [],
+  };
+  if (mode === "teacher") return computeTeacherImpact(ctx, entityId, minWeek);
+  if (mode === "class") return computeClassImpact(ctx, entityId);
+  if (mode === "subject") return computeSubjectImpact(ctx, entityId, minWeek);
+  return { summary: "", warnings: [], indirect: new Map(), partial: new Map(), details: new Map() };
 }
 
 export function applyBusyImpact(board, panel, mode, entityId, tables, lessons, minWeek = 0) {
@@ -396,32 +393,20 @@ export function applyBusyImpact(board, panel, mode, entityId, tables, lessons, m
   }
 
   if (board) {
+    const setFlag = (el, key, on) => {
+      if (on) el.dataset[key] = "true";
+      else delete el.dataset[key];
+    };
     for (const cell of board.querySelectorAll("[data-busy-key]")) {
       const key = cell.dataset.busyKey;
-      const indirectReason = indirect.get(key);
-      const partialReason = partial.get(key);
-      const isPressed = cell.getAttribute("aria-pressed") === "true";
-      if (indirectReason) {
-        cell.dataset.indirectBusy = "true";
-        delete cell.dataset.partialBusy;
-        if (isPressed) {
-          delete cell.dataset.indirectLocked;
-          cell.removeAttribute("aria-disabled");
-        } else {
-          cell.dataset.indirectLocked = "true";
-          cell.setAttribute("aria-disabled", "true");
-        }
-      } else if (partialReason) {
-        delete cell.dataset.indirectBusy;
-        delete cell.dataset.indirectLocked;
-        cell.removeAttribute("aria-disabled");
-        cell.dataset.partialBusy = "true";
-      } else {
-        delete cell.dataset.indirectBusy;
-        delete cell.dataset.indirectLocked;
-        delete cell.dataset.partialBusy;
-        cell.removeAttribute("aria-disabled");
-      }
+      const isIndirect = indirect.has(key);
+      const isPartial = !isIndirect && partial.has(key);
+      const isLocked = isIndirect && cell.getAttribute("aria-pressed") !== "true";
+      setFlag(cell, "indirectBusy", isIndirect);
+      setFlag(cell, "partialBusy", isPartial);
+      setFlag(cell, "indirectLocked", isLocked);
+      if (isLocked) cell.setAttribute("aria-disabled", "true");
+      else cell.removeAttribute("aria-disabled");
       cell.title = "Bấm chuột trái để xem chi tiết · Bấm đúp để cấm/bỏ cấm nhanh";
     }
   }

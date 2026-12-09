@@ -50,7 +50,8 @@ export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
       const locked = isReadonly(table, col);
       html += '<td><input type="' + inputType + '" aria-label="' + escapeHtml(columns[col] || col) + '" data-row="' + rowIndex +
         '" data-column="' + escapeHtml(col) + '"' +
-        (col === "so_tuan" ? ' min="1"' : "") +
+        (col === "khoi" ? ' min="1"' : "") +
+        (col === "so_tuan" ? ' min="1" max="52"' : "") +
         (locked ? ' readonly tabindex="-1" placeholder="Tự sinh khi lưu"' : "") +
         (semesterDate ? ' data-semester-date data-base-date="' + escapeHtml(row[col] ?? "") + '" placeholder="dd/mm/yy"' : "") +
         ' value="' + escapeHtml(value ?? "") + '">';
@@ -68,41 +69,49 @@ export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
   html += "</tbody></table>";
   if (!rows.length) html += '<p class="muted empty-grid">Bảng chưa có dòng dữ liệu. Bấm “Thêm dòng” để nhập.</p>';
   wrap.innerHTML = html;
-  wrap.querySelectorAll("[data-open-calendar]").forEach((button) => {
-    const cell = button.closest("td");
-    const input = cell.querySelector("[data-semester-date]");
-    const calendar = cell.querySelector("[data-calendar]");
+
+  wrap.oninput = (event) => {
+    const input = event.target.closest("input[data-row]");
+    if (!input) return;
+    const row = Number(input.dataset.row);
+    const column = input.dataset.column;
+    rows[row][column] = readGridValue(input, input.dataset.baseDate ?? rows[row][column]);
+    onChange();
+  };
+
+  wrap.onchange = (event) => {
+    const calendar = event.target.closest("input[data-calendar]");
+    if (!calendar) return;
+    const cell = calendar.closest("td");
+    const input = cell?.querySelector("[data-semester-date]");
+    if (!input) return;
     const row = rows[Number(input.dataset.row)];
     const column = input.dataset.column;
+    row[column] = calendar.value;
+    input.dataset.baseDate = calendar.value;
+    input.value = displaySemesterDate(calendar.value);
+    onChange();
+  };
 
-    button.addEventListener("click", () => {
-      calendar.value = readGridValue(input, input.dataset.baseDate ?? row[column]);
+  wrap.onclick = (event) => {
+    const calendarBtn = event.target.closest("[data-open-calendar]");
+    if (calendarBtn) {
+      const cell = calendarBtn.closest("td");
+      const input = cell?.querySelector("[data-semester-date]");
+      const calendar = cell?.querySelector("[data-calendar]");
+      if (!input || !calendar) return;
+      const row = rows[Number(input.dataset.row)];
+      calendar.value = readGridValue(input, input.dataset.baseDate ?? row[input.dataset.column]);
       calendar.showPicker();
-    });
-    calendar.addEventListener("change", () => {
-      row[column] = calendar.value;
-      input.dataset.baseDate = calendar.value;
-      input.value = displaySemesterDate(calendar.value);
-      onChange();
-    });
-  });
-  wrap.querySelectorAll("input[data-row]").forEach((input) => {
-    input.addEventListener("input", () => {
-      const row = Number(input.dataset.row);
-      const column = input.dataset.column;
-      rows[row][column] = readGridValue(input, input.dataset.baseDate ?? rows[row][column]);
-      onChange();
-    });
-  });
-  wrap.querySelectorAll("[data-delete-row]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (!confirmDelete(button)) return;
-      captureVisibleInputs(wrap, rows);
-      rows.splice(Number(button.dataset.deleteRow), 1);
-      renderTableGrid(wrap, table, tableColumns, rows, onChange);
-      onChange();
-    });
-  });
+      return;
+    }
+    const deleteBtn = event.target.closest("[data-delete-row]");
+    if (!deleteBtn || !confirmDelete(deleteBtn)) return;
+    captureVisibleInputs(wrap, rows);
+    rows.splice(Number(deleteBtn.dataset.deleteRow), 1);
+    renderTableGrid(wrap, table, tableColumns, rows, onChange);
+    onChange();
+  };
 }
 
 export function confirmDelete(button) {

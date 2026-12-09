@@ -1,7 +1,7 @@
-const byId = (id) => document.getElementById(id);
-const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-}[char]));
+import { byId, errorText, escapeHtml, fetchJsonWithRetry, vnDate } from "./admin/helpers.js";
+import {
+  classSubjectMatrixHtml, teacherDailyDistributionHtml, teacherStatsTableHtml,
+} from "./teacher-subject-loads.js";
 
 const countLabels = {
   classes: "Lớp",
@@ -15,12 +15,30 @@ const countLabels = {
   subject_unavailable_slots: "Giờ môn không thể tổ chức",
   school_holidays: "Ngày nghỉ cố định",
 };
-const vnDate = (iso) => String(iso ?? "").split("-").reverse().join("/");
 
 async function refreshData() {
-  const responses = await Promise.all([fetch("/api/data/summary"), fetch("/api/timetable/stats")]);
-  if (responses.some((response) => !response.ok)) return;
-  const [summary, stats] = await Promise.all(responses.map((response) => response.json()));
+  const homeStatus = byId("homeStatus");
+  let summary, stats;
+  try {
+    const [summaryRes, statsRes] = await Promise.all([
+      fetchJsonWithRetry("/api/data/summary", { retries: 1 }),
+      fetchJsonWithRetry("/api/timetable/stats", { retries: 1 }),
+    ]);
+    if (!summaryRes.response.ok) throw new Error(errorText(summaryRes.result, "Không tải được tổng quan dữ liệu."));
+    if (!statsRes.response.ok) throw new Error(errorText(statsRes.result, "Không tải được thống kê thời khóa biểu."));
+    summary = summaryRes.result;
+    stats = statsRes.result;
+    if (homeStatus) {
+      homeStatus.textContent = "";
+      homeStatus.hidden = true;
+    }
+  } catch (error) {
+    if (homeStatus) {
+      homeStatus.textContent = error.message || "Không kết nối được tới máy chủ. Hãy thử tải lại trang.";
+      homeStatus.hidden = false;
+    }
+    return;
+  }
   const counts = Object.entries(summary.counts);
   const sem = summary.semester;
   const semesterSummary = byId("semesterSummary");
@@ -77,18 +95,18 @@ async function refreshData() {
   byId("teacherStatsSource").textContent = hasSaved
     ? "Tổng hợp theo tuần mẫu của thời khóa biểu đã lưu (rê chuột vào số lớp để xem danh sách lớp, hoặc tiêu đề cột tiết trống xen kẽ để xem định nghĩa)."
     : "Chưa có thời khóa biểu đã lưu. Thống kê phân công, tiết trống xen kẽ và số lớp sẽ xuất hiện sau khi lưu thời khóa biểu.";
-  byId("teacherStats").innerHTML = teacherStatsTableHtml(teachers, hasSaved, escapeHtml);
+  byId("teacherStats").innerHTML = teacherStatsTableHtml(teachers, hasSaved);
 
   const classSubjectSection = byId("classSubjectSection");
   const teacherDailySection = byId("teacherDailySection");
   classSubjectSection.hidden = !hasSaved;
   teacherDailySection.hidden = !hasSaved;
   if (hasSaved) {
-    byId("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix, escapeHtml);
+    byId("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix);
     byId("teacherDailyNote").textContent = daily
       ? `S: Sáng · C: Chiều (rê chuột vào từng ô để xem tiết cụ thể). Toàn trường có ${daily.total_single_sessions} buổi giáo viên chỉ dạy lẻ 1 tiết.`
       : "";
-    byId("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily, escapeHtml);
+    byId("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily);
   } else {
     byId("classSubjectStats").innerHTML = "";
     byId("teacherDailyStats").innerHTML = "";

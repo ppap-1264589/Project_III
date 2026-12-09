@@ -8,8 +8,14 @@ document.addEventListener("wheel", (event) => {
 
   event.preventDefault();
   const previous = input.value;
-  if (event.deltaY < 0) input.stepUp();
-  else input.stepDown();
+  if (previous === "" && event.deltaY > 0 && input.min !== "" && Number(input.min) >= 0) return;
+
+  try {
+    if (event.deltaY < 0) input.stepUp();
+    else input.stepDown();
+  } catch {
+    return;
+  }
 
   if (input.value !== previous) {
     input.dispatchEvent(new Event("input", { bubbles: true }));

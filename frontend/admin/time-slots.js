@@ -313,7 +313,7 @@ export function renderTimeSlots(wrap, tables, onChange) {
         show(`
           <label>Loại <select name="type">${blockOptions(block)}</select></label>
           <label>Bắt đầu <input name="start" type="time" value="${toHHMM(block.start)}"></label>
-          <label>Thời lượng <input name="duration" type="number" min="1" value="${block.dur}"> phút</label>
+          <label>Thời lượng <input name="duration" type="number" min="1" max="720" value="${block.dur}"> phút</label>
           <p class="ts-context-error" role="status"></p>
           <button type="button" data-action="confirm-edit">Áp dụng</button>
           <button type="button" class="secondary" data-action="close">Hủy</button>`);

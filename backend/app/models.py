@@ -4,6 +4,7 @@ from sqlalchemy import JSON, Date, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .helpers import resolve_teacher_groups
 
 
 class SchoolClass(Base):
@@ -50,9 +51,7 @@ class LessonBlockRule(Base):
 
     @property
     def assigned_teacher_groups(self) -> list[list[int]]:
-        if self.teacher_groups is not None:
-            return self.teacher_groups
-        return [list(range(len(self.sizes)))] if self.same_teacher else []
+        return resolve_teacher_groups(self.sizes, self.same_teacher, self.teacher_groups)
 
 
 class SemesterConfig(Base):

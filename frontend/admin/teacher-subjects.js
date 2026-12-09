@@ -9,7 +9,15 @@ let pickerAbort = null;
 let layoutAbort = null;
 let activeSession = null;
 
+function cleanupListeners() {
+  pickerAbort?.abort();
+  pickerAbort = null;
+  layoutAbort?.abort();
+  layoutAbort = null;
+}
+
 export function resetTeacherSubjectsState() {
+  cleanupListeners();
   selectedPair = null;
   draftClassIds = null;
   lastAnchorTeacherId = null;
@@ -25,18 +33,10 @@ export function unconfirmedTeacherSubjectLabel() {
   return activeSession?.isVisible() ? activeSession.unconfirmedLabel() : "";
 }
 
-// Bỏ các dòng GV_Mon trỏ tới giáo viên/môn không còn trong bảng cha.
-export function renderTeacherSubjects(wrap, tables, onChange) {
-  pickerAbort?.abort();
-  pickerAbort = null;
-  layoutAbort?.abort();
-  layoutAbort = null;
+const hasId = (value) => String(value || "").trim() !== "";
+const sameClassList = (a, b) => a.length === b.length && a.every((id, index) => id === b[index]);
 
-  const pageScrollY = window.scrollY;
-  const scrollTop = wrap.scrollTop;
-  const scrollLeft = wrap.scrollLeft;
-
-  const hasId = (value) => String(value || "").trim() !== "";
+function prepareTeacherSubjectData(tables) {
   const teachers = (tables.GiaoVien || []).filter((t) => hasId(t.giao_vien_id))
     .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }));
   const subjects = (tables.Mon || []).filter((s) => hasId(s.mon_id));
@@ -46,14 +46,16 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
   const teacherById = new Map(teachers.map((t) => [t.giao_vien_id, t]));
   const nameOf = new Map(subjects.map((s) => [s.mon_id, s.ten_mon || s.mon_id]));
   const classIds = new Set(classes.map((c) => c.lop_id));
-  const sortIds = (ids) => [...ids].sort((a, b) => String(nameOf.get(a)).localeCompare(String(nameOf.get(b)), "vi"));
+  const unsaved = (tables.GiaoVien || []).length - teachers.length
+    + (tables.Mon || []).length - subjects.length
+    + (tables.Lop || []).length - classes.length;
 
+  const sortIds = (ids) => [...ids].sort((a, b) => String(nameOf.get(a)).localeCompare(String(nameOf.get(b)), "vi"));
   const findRow = (teacherId, subjectId) =>
     (tables.GV_Mon || []).find((r) => r.giao_vien_id === teacherId && r.mon_id === subjectId);
   const validClassIds = (row) =>
     (Array.isArray(row?.lop_ids) ? row.lop_ids : []).filter((id) => classIds.has(id)).sort();
   const normalizedIds = (set) => [...set].filter((id) => classIds.has(id)).sort();
-  const sameClassList = (a, b) => a.length === b.length && a.every((id, index) => id === b[index]);
   const badgeText = (row) => {
     const count = validClassIds(row).length;
     return count ? `${count} lớp` : "";
@@ -64,27 +66,26 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     return `${formatTeacherLabel(teacher.giao_vien_id, teacher.ten_hien_thi)} - ${nameOf.get(subjectId) || subjectId}`;
   };
 
-  if (selectedPair && (!teacherById.has(selectedPair.teacherId) || !nameOf.has(selectedPair.subjectId)
-      || !findRow(selectedPair.teacherId, selectedPair.subjectId))) {
-    selectedPair = null;
-    draftClassIds = null;
-  }
-  if (selectedPair) {
-    const selectedRow = findRow(selectedPair.teacherId, selectedPair.subjectId);
-    draftClassIds = new Set(validClassIds(selectedRow));
-    lastAnchorTeacherId = selectedPair.teacherId;
-  } else {
-    draftClassIds = null;
-    if (lastAnchorTeacherId && !teacherById.has(lastAnchorTeacherId)) {
-      lastAnchorTeacherId = null;
-    }
-  }
+  return {
+    teachers, subjects, classes, teacherById, nameOf, unsaved,
+    sortIds, findRow, validClassIds, normalizedIds, badgeText, pairTitle,
+  };
+}
 
-  const unsaved = (tables.GiaoVien || []).length - teachers.length
-    + (tables.Mon || []).length - subjects.length
-    + (tables.Lop || []).length - classes.length;
+function groupClassesByGrade(classes) {
+  const groups = new Map();
+  for (const c of classes) {
+    const grade = String(c.khoi ?? "").trim() || "Khác";
+    if (!groups.has(grade)) groups.set(grade, []);
+    groups.get(grade).push(c);
+  }
+  return [...groups.entries()];
+}
+
+function renderTeacherTableHtml(ctx, tables) {
+  const { teachers, subjects, nameOf, unsaved, sortIds, findRow, badgeText } = ctx;
   let html = unsaved
-    ? '<p class="muted empty-grid">Có ' + unsaved + ' giáo viên/môn/lớp mới chưa có mã nên chưa hiện ở đây. Hãy bấm “Kiểm tra và lưu” trước.</p>'
+    ? `<p class="muted empty-grid">Có ${unsaved} giáo viên/môn/lớp mới chưa có mã nên chưa hiện ở đây. Hãy bấm “Kiểm tra và lưu” trước.</p>`
     : "";
 
   html += '<div class="teacher-subjects-layout"><div class="teacher-subjects-main">';
@@ -93,39 +94,100 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     const mine = tables.GV_Mon.filter((r) => r.giao_vien_id === t.giao_vien_id && nameOf.has(r.mon_id)).map((r) => r.mon_id);
     const rest = sortIds(subjects.map((s) => s.mon_id).filter((id) => !mine.includes(id)));
     const teacherName = t.ten_hien_thi && t.ten_hien_thi !== t.giao_vien_id
-      ? '<div class="teacher-cell-name">' + escapeHtml(t.ten_hien_thi) + '</div><div class="teacher-cell-id muted">' + escapeHtml(t.giao_vien_id) + "</div>"
-      : '<div class="teacher-cell-name">' + escapeHtml(t.giao_vien_id) + "</div>";
-    html += '<tr data-teacher-row="' + escapeHtml(t.giao_vien_id) + '"><td>' + teacherName + "</td><td>";
+      ? `<div class="teacher-cell-name">${escapeHtml(t.ten_hien_thi)}</div><div class="teacher-cell-id muted">${escapeHtml(t.giao_vien_id)}</div>`
+      : `<div class="teacher-cell-name">${escapeHtml(t.giao_vien_id)}</div>`;
+    html += `<tr data-teacher-row="${escapeHtml(t.giao_vien_id)}"><td>${teacherName}</td><td>`;
     html += mine.length ? "" : '<span class="muted">Chưa có môn nào</span>';
     for (const id of sortIds(mine)) {
       const row = findRow(t.giao_vien_id, id);
       const isSelected = selectedPair?.teacherId === t.giao_vien_id && selectedPair?.subjectId === id;
       const badge = badgeText(row);
-      html += '<div class="subject-line">' +
-        '<button type="button" class="secondary subject-pick-btn" data-select-teacher="' + escapeHtml(t.giao_vien_id) +
-        '" data-select-subject="' + escapeHtml(id) + '" aria-pressed="' + String(isSelected) + '"' +
-        (isSelected ? ' title="Bấm lần nữa để hủy chỉnh sửa phân công lớp"' : "") + ">" +
-        '<span>' + escapeHtml(nameOf.get(id)) + '</span>' +
-        '<span class="subject-class-badge"' + (badge ? "" : " hidden") + ">" + escapeHtml(badge) + "</span>" +
-        "</button>" +
-        '<button type="button" class="delete-row" data-remove-subject="' + escapeHtml(t.giao_vien_id) +
-        '" data-subject="' + escapeHtml(id) + '" aria-label="Bỏ môn">×</button></div>';
+      html += `<div class="subject-line">`
+        + `<button type="button" class="secondary subject-pick-btn" data-select-teacher="${escapeHtml(t.giao_vien_id)}"`
+        + ` data-select-subject="${escapeHtml(id)}" aria-pressed="${String(isSelected)}"`
+        + (isSelected ? ' title="Bấm lần nữa để hủy chỉnh sửa phân công lớp"' : "") + ">"
+        + `<span>${escapeHtml(nameOf.get(id))}</span>`
+        + `<span class="subject-class-badge"${badge ? "" : " hidden"}>${escapeHtml(badge)}</span>`
+        + "</button>"
+        + `<button type="button" class="delete-row" data-remove-subject="${escapeHtml(t.giao_vien_id)}"`
+        + ` data-subject="${escapeHtml(id)}" aria-label="Bỏ môn">×</button></div>`;
     }
     html += "</td><td>";
     if (rest.length) {
-      html += '<button type="button" class="secondary add-subject-btn" data-add-for="' + escapeHtml(t.giao_vien_id) + '">+</button>' +
-        '<select class="subject-picker" data-teacher="' + escapeHtml(t.giao_vien_id) + '" hidden>' +
-        '<option value="">Chọn môn...</option>' +
-        rest.map((id) => '<option value="' + escapeHtml(id) + '">' + escapeHtml(nameOf.get(id)) + "</option>").join("") +
-        "</select>";
+      html += `<button type="button" class="secondary add-subject-btn" data-add-for="${escapeHtml(t.giao_vien_id)}">+</button>`
+        + `<select class="subject-picker" data-teacher="${escapeHtml(t.giao_vien_id)}" hidden>`
+        + '<option value="">Chọn môn...</option>'
+        + rest.map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(nameOf.get(id))}</option>`).join("")
+        + "</select>";
     }
     html += "</td></tr>";
   }
   html += "</tbody></table>";
-  if (!teachers.length) html += '<p class="muted empty-grid">Chưa có giáo viên nào. Hãy thêm và lưu ở bảng Giáo viên trước.</p>';
+  if (!teachers.length) {
+    html += '<p class="muted empty-grid">Chưa có giáo viên nào. Hãy thêm và lưu ở bảng Giáo viên trước.</p>';
+  }
   html += '</div><div class="teacher-subject-rail" data-class-rail><aside class="teacher-subject-classes" data-class-panel></aside></div></div>';
+  return html;
+}
 
-  wrap.innerHTML = html;
+function renderClassPanelHtml(title, classes, selectedSet) {
+  let html = `<h3>${escapeHtml(title)}</h3>`;
+  if (!classes.length) {
+    return html
+      + '<p class="muted">Chưa có lớp nào trong bảng Lớp. Hãy thêm và lưu ở bảng Lớp trước.</p>'
+      + '<div class="row class-panel-footer">'
+      + '<button type="button" class="secondary" data-cancel-classes>Đóng</button>'
+      + "</div>";
+  }
+  html += '<p class="muted class-panel-summary" data-class-summary></p>'
+    + '<div class="row class-panel-actions">'
+    + '<button type="button" class="secondary" data-clear-classes>Bỏ giới hạn (tất cả lớp)</button>'
+    + "</div>";
+  for (const [grade, members] of groupClassesByGrade(classes)) {
+    const heading = grade === "Khác" ? "Các lớp" : `Khối ${grade}`;
+    html += `<div class="class-grade-group"><div class="class-grade-head"><strong>${escapeHtml(heading)}</strong>`
+      + `<button type="button" class="secondary class-grade-toggle" data-toggle-grade="${escapeHtml(grade)}"></button></div>`
+      + '<div class="class-choice-grid">'
+      + members.map((c) =>
+        `<label class="class-choice"><input type="checkbox" data-class-id="${escapeHtml(c.lop_id)}"${selectedSet.has(c.lop_id) ? " checked" : ""}> `
+        + `<span>${escapeHtml(c.ten_lop || c.lop_id)}</span></label>`,
+      ).join("")
+      + "</div></div>";
+  }
+  return html
+    + '<div class="class-panel-footer">'
+    + '<p class="muted class-panel-hint" data-draft-note></p>'
+    + '<div class="row class-panel-footer-actions">'
+    + '<button type="button" data-confirm-classes>Xác nhận phân công</button>'
+    + '<button type="button" class="secondary" data-cancel-classes>Hủy</button>'
+    + "</div></div>";
+}
+
+// Bỏ các dòng GV_Mon trỏ tới giáo viên/môn không còn trong bảng cha.
+export function renderTeacherSubjects(wrap, tables, onChange) {
+  cleanupListeners();
+
+  const pageScrollY = window.scrollY;
+  const scrollTop = wrap.scrollTop;
+  const scrollLeft = wrap.scrollLeft;
+
+  const ctx = prepareTeacherSubjectData(tables);
+  const { classes, teacherById, nameOf, findRow, validClassIds, normalizedIds, badgeText, pairTitle } = ctx;
+
+  if (selectedPair && (!teacherById.has(selectedPair.teacherId) || !nameOf.has(selectedPair.subjectId)
+      || !findRow(selectedPair.teacherId, selectedPair.subjectId))) {
+    selectedPair = null;
+    draftClassIds = null;
+  }
+  if (selectedPair) {
+    draftClassIds = new Set(validClassIds(findRow(selectedPair.teacherId, selectedPair.subjectId)));
+    lastAnchorTeacherId = selectedPair.teacherId;
+  } else {
+    draftClassIds = null;
+    if (lastAnchorTeacherId && !teacherById.has(lastAnchorTeacherId)) lastAnchorTeacherId = null;
+  }
+
+  wrap.innerHTML = renderTeacherTableHtml(ctx, tables);
   wrap.scrollTop = scrollTop;
   wrap.scrollLeft = scrollLeft;
   if (window.scrollY !== pageScrollY) window.scrollTo({ top: pageScrollY, behavior: "instant" });
@@ -135,32 +197,17 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
   const table = wrap.querySelector(".teacher-subjects-grid");
   const panel = wrap.querySelector("[data-class-panel]");
 
-  function groupedClasses() {
-    const groups = new Map();
-    for (const c of classes) {
-      const grade = String(c.khoi ?? "").trim() || "Khác";
-      if (!groups.has(grade)) groups.set(grade, []);
-      groups.get(grade).push(c);
-    }
-    return [...groups.entries()];
-  }
-
-  function findPickButton(teacherId, subjectId) {
-    return wrap.querySelector(
-      `[data-select-teacher="${CSS.escape(teacherId)}"][data-select-subject="${CSS.escape(subjectId)}"]`,
-    );
-  }
-
-  function findTeacherRow(teacherId) {
-    if (!teacherId) return null;
-    return wrap.querySelector(`tr[data-teacher-row="${CSS.escape(teacherId)}"]`);
-  }
+  const findPickButton = (teacherId, subjectId) => wrap.querySelector(
+    `[data-select-teacher="${CSS.escape(teacherId)}"][data-select-subject="${CSS.escape(subjectId)}"]`,
+  );
+  const findTeacherRow = (teacherId) => (teacherId
+    ? wrap.querySelector(`tr[data-teacher-row="${CSS.escape(teacherId)}"]`)
+    : null);
 
   function hasUnconfirmedDraft() {
     if (!selectedPair || !draftClassIds) return false;
     const row = findRow(selectedPair.teacherId, selectedPair.subjectId);
-    if (!row) return false;
-    return !sameClassList(validClassIds(row), normalizedIds(draftClassIds));
+    return Boolean(row && !sameClassList(validClassIds(row), normalizedIds(draftClassIds)));
   }
 
   function syncSelectionButtons() {
@@ -175,8 +222,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
   }
 
   function updateRowBadge(row) {
-    const pick = findPickButton(row.giao_vien_id, row.mon_id);
-    const badge = pick?.querySelector(".subject-class-badge");
+    const badge = findPickButton(row.giao_vien_id, row.mon_id)?.querySelector(".subject-class-badge");
     if (!badge) return;
     const text = badgeText(row);
     badge.textContent = text;
@@ -192,18 +238,15 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
       panel.style.setProperty("--panel-offset", "0px");
       return;
     }
-    const anchorTeacherId = selectedPair?.teacherId || lastAnchorTeacherId;
-    const anchorRow = findTeacherRow(anchorTeacherId);
+    const anchorRow = findTeacherRow(selectedPair?.teacherId || lastAnchorTeacherId);
     if (!anchorRow) {
       panel.style.setProperty("--panel-offset", "0px");
       return;
     }
-    const rowRect = anchorRow.getBoundingClientRect();
-    const desiredOffset = Math.max(0, Math.round(rowRect.top - railRect.top));
+    const desiredOffset = Math.max(0, Math.round(anchorRow.getBoundingClientRect().top - railRect.top));
     const tableHeight = table ? table.offsetHeight : main.offsetHeight;
     const maxOffset = Math.max(0, Math.floor(tableHeight - panel.offsetHeight));
-    const offset = Math.min(desiredOffset, maxOffset);
-    panel.style.setProperty("--panel-offset", `${offset}px`);
+    panel.style.setProperty("--panel-offset", `${Math.min(desiredOffset, maxOffset)}px`);
   }
 
   function syncPanelState() {
@@ -217,8 +260,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     const clearBtn = panel.querySelector("[data-clear-classes]");
     if (clearBtn) clearBtn.disabled = draftClassIds.size === 0;
     for (const btn of panel.querySelectorAll("[data-toggle-grade]")) {
-      const group = btn.closest(".class-grade-group");
-      const inputs = [...group.querySelectorAll("input[data-class-id]")];
+      const inputs = [...btn.closest(".class-grade-group").querySelectorAll("input[data-class-id]")];
       const allChecked = inputs.length > 0 && inputs.every((input) => input.checked);
       btn.textContent = allChecked ? "Bỏ khối" : "Chọn khối";
     }
@@ -236,8 +278,8 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
         ? `<p class="status ok class-panel-feedback" role="status">${escapeHtml(panelFeedback)}</p>`
         : "";
       panelFeedback = null;
-      panel.innerHTML = feedbackHtml +
-        '<p class="muted class-panel-idle">Bấm vào một môn ở bảng bên trái để chọn các lớp giáo viên có thể phụ trách.</p>';
+      panel.innerHTML = feedbackHtml
+        + '<p class="muted class-panel-idle">Bấm vào một môn ở bảng bên trái để chọn các lớp giáo viên có thể phụ trách.</p>';
       positionClassPanel();
       return;
     }
@@ -251,39 +293,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
       return;
     }
     if (!draftClassIds) draftClassIds = new Set(validClassIds(row));
-    const title = pairTitle(selectedPair.teacherId, selectedPair.subjectId);
-    let panelHtml = `<h3>${escapeHtml(title)}</h3>`;
-    if (!classes.length) {
-      panelHtml += '<p class="muted">Chưa có lớp nào trong bảng Lớp. Hãy thêm và lưu ở bảng Lớp trước.</p>' +
-        '<div class="row class-panel-footer">' +
-        '<button type="button" class="secondary" data-cancel-classes>Đóng</button>' +
-        "</div>";
-      panel.innerHTML = panelHtml;
-      positionClassPanel();
-      return;
-    }
-    panelHtml += '<p class="muted class-panel-summary" data-class-summary></p>' +
-      '<div class="row class-panel-actions">' +
-      '<button type="button" class="secondary" data-clear-classes>Bỏ giới hạn (tất cả lớp)</button>' +
-      "</div>";
-    for (const [grade, members] of groupedClasses()) {
-      const heading = grade === "Khác" ? "Các lớp" : `Khối ${grade}`;
-      panelHtml += `<div class="class-grade-group"><div class="class-grade-head"><strong>${escapeHtml(heading)}</strong>` +
-        `<button type="button" class="secondary class-grade-toggle" data-toggle-grade="${escapeHtml(grade)}"></button></div>` +
-        '<div class="class-choice-grid">' +
-        members.map((c) =>
-          `<label class="class-choice"><input type="checkbox" data-class-id="${escapeHtml(c.lop_id)}"${draftClassIds.has(c.lop_id) ? " checked" : ""}> ` +
-          `<span>${escapeHtml(c.ten_lop || c.lop_id)}</span></label>`,
-        ).join("") +
-        "</div></div>";
-    }
-    panelHtml += '<div class="class-panel-footer">' +
-      '<p class="muted class-panel-hint" data-draft-note></p>' +
-      '<div class="row class-panel-footer-actions">' +
-      '<button type="button" data-confirm-classes>Xác nhận phân công</button>' +
-      '<button type="button" class="secondary" data-cancel-classes>Hủy</button>' +
-      "</div></div>";
-    panel.innerHTML = panelHtml;
+    panel.innerHTML = renderClassPanelHtml(pairTitle(selectedPair.teacherId, selectedPair.subjectId), classes, draftClassIds);
     syncPanelState();
     positionClassPanel();
   }
@@ -346,6 +356,33 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     }
   }
 
+  function openSubjectPicker(addButton) {
+    closeOpenPickers();
+    const picker = addButton.nextElementSibling;
+    addButton.hidden = true;
+    picker.value = "";
+    picker.hidden = false;
+    picker.focus({ preventScroll: true });
+    pickerAbort = new AbortController();
+    const { signal } = pickerAbort;
+    picker.addEventListener("blur", () => {
+      if (!picker.value) closeOpenPickers();
+    }, { signal });
+    picker.addEventListener("keydown", (keyEvent) => {
+      if (keyEvent.key === "Escape") {
+        keyEvent.preventDefault();
+        closeOpenPickers();
+        addButton.focus({ preventScroll: true });
+      }
+    }, { signal });
+    document.addEventListener("pointerdown", (pointerEvent) => {
+      if (!picker.isConnected || (pointerEvent.target !== picker && !picker.contains(pointerEvent.target))) {
+        closeOpenPickers();
+      }
+    }, { capture: true, signal });
+    try { picker.showPicker(); } catch { /* trình duyệt không hỗ trợ: người dùng bấm thêm một lần */ }
+  }
+
   activeSession = {
     isVisible: () => Boolean(panel?.isConnected && !panel.closest("[hidden]")),
     hasUnconfirmed: hasUnconfirmedDraft,
@@ -399,26 +436,22 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
       onChange();
       return;
     }
-    const confirmBtn = event.target.closest("[data-confirm-classes]");
-    if (confirmBtn && selectedPair) {
+    if (event.target.closest("[data-confirm-classes]") && selectedPair) {
       confirmSelection();
       return;
     }
-    const cancelBtn = event.target.closest("[data-cancel-classes]");
-    if (cancelBtn && selectedPair) {
+    if (event.target.closest("[data-cancel-classes]") && selectedPair) {
       cancelSelection(true);
       return;
     }
-    const clearBtn = event.target.closest("[data-clear-classes]");
-    if (clearBtn && selectedPair && draftClassIds) {
+    if (event.target.closest("[data-clear-classes]") && selectedPair && draftClassIds) {
       for (const input of panel.querySelectorAll("input[data-class-id]")) input.checked = false;
       updateDraft(new Set());
       return;
     }
     const gradeBtn = event.target.closest("[data-toggle-grade]");
     if (gradeBtn && selectedPair && draftClassIds) {
-      const group = gradeBtn.closest(".class-grade-group");
-      const inputs = [...group.querySelectorAll("input[data-class-id]")];
+      const inputs = [...gradeBtn.closest(".class-grade-group").querySelectorAll("input[data-class-id]")];
       const nextChecked = !inputs.every((input) => input.checked);
       const nextSet = new Set(draftClassIds);
       for (const input of inputs) {
@@ -430,36 +463,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
       return;
     }
     const add = event.target.closest("[data-add-for]");
-    if (add) {
-      closeOpenPickers();
-      const picker = add.nextElementSibling;
-      add.hidden = true;
-      picker.value = "";
-      picker.hidden = false;
-      picker.focus({ preventScroll: true });
-      pickerAbort = new AbortController();
-      const { signal } = pickerAbort;
-      picker.addEventListener("blur", () => {
-        if (!picker.value) closeOpenPickers();
-      }, { signal });
-      picker.addEventListener("keydown", (keyEvent) => {
-        if (keyEvent.key === "Escape") {
-          keyEvent.preventDefault();
-          closeOpenPickers();
-          add.focus({ preventScroll: true });
-        }
-      }, { signal });
-      document.addEventListener("pointerdown", (pointerEvent) => {
-        if (!picker.isConnected) {
-          closeOpenPickers();
-          return;
-        }
-        if (pointerEvent.target !== picker && !picker.contains(pointerEvent.target)) {
-          closeOpenPickers();
-        }
-      }, { capture: true, signal });
-      try { picker.showPicker(); } catch { /* trình duyệt không hỗ trợ: người dùng bấm thêm một lần */ }
-    }
+    if (add) openSubjectPicker(add);
   };
 
   wrap.onchange = (event) => {
@@ -481,4 +485,6 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     panelFeedback = null;
     renderTeacherSubjects(wrap, tables, onChange);
   };
+
+  return cleanupListeners;
 }

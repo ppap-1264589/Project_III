@@ -1,5 +1,5 @@
 import { escapeHtml } from "./helpers.js";
-import { bindClassTargetSelection, renderCopyPreviewList } from "./busy-copy.js";
+import { createCopyDialog, renderCopyPreviewList } from "./busy-copy.js";
 
 const clipboardType = "application/x-timetable-lesson-blocks";
 const distributionNames = {
@@ -21,16 +21,12 @@ export function createBlockMatrix(element, options) {
       <button type="button" class="secondary" data-copy-class>Sao chép cấu hình lớp</button>
       <span class="muted">Bấm để chọn ô, kéo hoặc Shift+bấm để chọn vùng. Bấm đúp hoặc nhấn F2 để sửa một ô.</span>
     </div>
-    <div class="block-matrix-scroll" tabindex="0" aria-label="Bảng tiết liền nhau"></div>
-    <dialog class="block-matrix-dialog"><form method="dialog"></form></dialog>`;
+    <div class="block-matrix-scroll" tabindex="0" aria-label="Bảng tiết liền nhau"></div>`;
   const scroll = element.querySelector(".block-matrix-scroll");
   const copyClass = element.querySelector("[data-copy-class]");
-  const dialog = element.querySelector("dialog");
-  element.after(dialog);
-  const form = dialog.querySelector("form");
+  const modal = createCopyDialog(element, "after");
   let selection = options.state.matrixSelection;
   let dragging = false;
-  let pendingAction;
   let scrollPosition;
 
   function cell(row, col) {
@@ -224,29 +220,14 @@ export function createBlockMatrix(element, options) {
       return;
     }
     const operation = forcePreview ? "sao chép" : "dán";
-    showDialog(`Xem trước khi ${operation}`, `
+    modal.show(`Xem trước khi ${operation}`, `
       <p class="copy-preview-summary"><strong>${changes.length}</strong> ô thay đổi · <strong>${alreadySetCount}</strong> ô đã giống · <strong>${skippedCount}</strong> ô bỏ qua</p>
       ${renderCopyPreviewList(items)}`,
       changes.length ? `Thực hiện ${operation}` : "", () => {
-        dialog.close();
+        modal.close();
         apply();
       }, `Hủy ${operation}`);
   }
-
-  function showDialog(title, body, submit, action, cancel = "Hủy") {
-    pendingAction = action;
-    form.innerHTML = `<h3>${title}</h3>${body}<div class="row">
-      <button type="submit" class="secondary" value="cancel" autofocus>${submit ? cancel : "Đóng"}</button>
-      ${submit ? `<button type="submit" value="confirm">${submit}</button>` : ""}
-    </div>`;
-    if (!dialog.open) dialog.showModal();
-  }
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (event.submitter?.value === "confirm") pendingAction();
-    else dialog.close();
-  });
 
   function copyClassFrom(source, subject) {
     if (options.busy() || !classes[source]) return;
@@ -257,27 +238,17 @@ export function createBlockMatrix(element, options) {
       : [{ col: subject, config: values(cell(source, subject)) }];
     if (subject !== undefined && !configs[0].config) return;
     const targets = classes.map((item, index) => ({ ...item, index })).filter(({ index }) => index !== source);
-    const sameGrade = ({ grade }) => grade === sourceClass.grade;
-    showDialog(subjectName === undefined ? "Sao chép cấu hình lớp" : "Sao chép cấu hình môn hiện tại của lớp", `
-      <p>Lớp nguồn: <strong>${escapeHtml(sourceClass.name)}</strong></p>
-      ${subjectName === undefined ? "" : `<p>Môn học: <strong>${escapeHtml(subjectName)}</strong></p>`}
-      <div class="row">
-        <label><input type="checkbox" data-all-classes> Chọn tất cả các lớp</label>
-        ${targets.some(sameGrade) ? '<label><input type="checkbox" data-same-grade> Chọn tất cả lớp cùng khối</label>' : ""}
-      </div>
-      <ul class="copy-target-list">${targets.map(({ name, index }) => `<li><label>
-        <input type="checkbox" data-target-class value="${index}"> ${escapeHtml(name)}
-      </label></li>`).join("")}</ul>
-      <p class="status" role="status"></p>`, "Xem trước", () => {
-      const selected = [...form.querySelectorAll("[data-target-class]:checked")];
-      if (!selected.length) {
-        form.querySelector(".status").textContent = "Hãy chọn ít nhất một lớp đích.";
-        return;
-      }
-      preview(selected.flatMap(({ value }) => configs.map(({ col, config }) =>
-        ({ row: Number(value), col, config }))), true);
+    modal.showTargetPicker({
+      title: subjectName === undefined ? "Sao chép cấu hình lớp" : "Sao chép cấu hình môn hiện tại của lớp",
+      sourceHtml: `<p>Lớp nguồn: <strong>${escapeHtml(sourceClass.name)}</strong></p>`
+        + (subjectName === undefined ? "" : `<p>Môn học: <strong>${escapeHtml(subjectName)}</strong></p>`),
+      targets,
+      isClass: true,
+      sameGrade: ({ grade }) => grade === sourceClass.grade,
+      emptyMessage: "Hãy chọn ít nhất một lớp đích.",
+      onPick: (selected) => preview(selected.flatMap(({ index }) => configs.map(({ col, config }) =>
+        ({ row: index, col, config }))), true),
     });
-    bindClassTargetSelection(form, "[data-target-class]", ({ value }) => sameGrade(classes[value]));
   }
   copyClass.addEventListener("click", () => copyClassFrom(selection?.start.row));
 
@@ -286,19 +257,13 @@ export function createBlockMatrix(element, options) {
     const configs = classes.map((_, row) => ({ row, config: values(cell(row, source)) }))
       .filter(({ config }) => config);
     const targets = subjects.map(({ name }, index) => ({ name, index })).filter(({ index }) => index !== source);
-    showDialog("Sao chép cấu hình môn", `
-      <p>Môn nguồn: <strong>${escapeHtml(subjects[source].name)}</strong></p>
-      <ul class="copy-target-list">${targets.map(({ name, index }) => `<li><label>
-        <input type="checkbox" data-target-subject value="${index}"> ${escapeHtml(name)}
-      </label></li>`).join("")}</ul>
-      <p class="status" role="status"></p>`, "Xem trước", () => {
-      const selected = [...form.querySelectorAll("[data-target-subject]:checked")];
-      if (!selected.length) {
-        form.querySelector(".status").textContent = "Hãy chọn ít nhất một môn đích.";
-        return;
-      }
-      preview(selected.flatMap(({ value }) => configs.map(({ row, config }) =>
-        ({ row, col: Number(value), config }))), true);
+    modal.showTargetPicker({
+      title: "Sao chép cấu hình môn",
+      sourceHtml: `<p>Môn nguồn: <strong>${escapeHtml(subjects[source].name)}</strong></p>`,
+      targets,
+      emptyMessage: "Hãy chọn ít nhất một môn đích.",
+      onPick: (selected) => preview(selected.flatMap(({ index }) => configs.map(({ row, config }) =>
+        ({ row, col: index, config }))), true),
     });
   }
 

@@ -5,8 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Xếp lịch · Quản lý thời khóa biểu THCS</title>
   <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/teacher-subject-loads.js" defer></script>
-  <script src="/static/timetable.js" defer></script>
+  <script type="module" src="/static/timetable.js"></script>
   <script src="/static/number-wheel.js" defer></script>
 </head>
 <body>
@@ -34,17 +33,17 @@
       <div class="admin-controls">
         <label for="solveTimeLimit">Thời gian tối đa (giây)</label>
         <input id="solveTimeLimit" type="number" min="1" max="3600" step="1" value="30" required>
-        <button id="solve">Tạo thời khóa biểu</button>
+        <button id="solve" type="button">Tạo thời khóa biểu</button>
         <button id="stopSolve" type="button" class="danger" hidden>Dừng bộ giải</button>
-        <button id="loadSaved" class="secondary" disabled>Tải lại lời giải đã có</button>
-        <button id="saveSchedule" disabled>Lưu thời khóa biểu</button>
+        <button id="loadSaved" type="button" class="secondary" disabled>Tải lại lời giải đã có</button>
+        <button id="saveSchedule" type="button" disabled>Lưu thời khóa biểu</button>
       </div>
       <div id="result" class="status" role="status">Chưa chạy bộ giải.</div>
     </section>
     <section id="detail" hidden>
       <div class="admin-toolbar">
         <h2>Thời khóa biểu theo tuần</h2>
-        <button id="export" class="secondary">Tải Excel tuần này</button>
+        <button id="export" type="button" class="secondary">Tải Excel tuần này</button>
       </div>
       <div class="timetable-filters">
         <div class="admin-controls">

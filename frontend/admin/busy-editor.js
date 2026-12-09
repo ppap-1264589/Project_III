@@ -333,4 +333,8 @@ export function renderBusyEditor(
     }
   }
   update();
+
+  return () => {
+    document.removeEventListener("keydown", onKeyDown);
+  };
 }

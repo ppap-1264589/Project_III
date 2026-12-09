@@ -292,7 +292,9 @@ th {
   font-size: 14px;
 }
 
-.status:empty { display: none; }
+.status:empty,
+.demand-feedback:empty,
+.ts-context-error:empty { display: none; }
 .status.ok { background: var(--ok-bg); border-color: #b7e2cb; color: var(--ok-text); }
 .status.bad { background: var(--danger-soft); border-color: #f4c2be; color: var(--danger-text); }
 .status.warn { background: var(--warn-bg); border-color: #f0d38c; color: var(--warn-text); }
@@ -722,7 +724,6 @@ button.secondary.subject-pick-btn[aria-pressed="true"]:hover:not(:disabled) {
   border: 1px solid var(--border-strong); border-radius: var(--radius-md);
   background: var(--surface); box-shadow: var(--shadow-pop); max-width: calc(100vw - 12px);
 }
-.demand-feedback:empty { display: none; }
 
 /* --------------------------------------------------------------------------
    Time Slots & Availability Timelines (KhungGio, GV_Ban, Lop_Ban, Mon_Ban)
@@ -822,7 +823,6 @@ button.secondary.subject-pick-btn[aria-pressed="true"]:hover:not(:disabled) {
 .ts-context label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ts-context input[type="number"] { width: 74px; min-height: 32px; }
 .ts-context-error { margin: 0; color: var(--danger-text); font-size: 12px; }
-.ts-context-error:empty { display: none; }
 
 /* Availability Timeline Overrides */
 .busy-timeline .ts-lane { cursor: default; touch-action: auto; }
@@ -864,32 +864,31 @@ button.busy-day[aria-pressed="true"]:hover:not(:disabled) {
   box-shadow: inset 0 0 0 1px var(--text-heading);
 }
 
-.busy-lesson { background: #e2f5e9; color: var(--ok-text); cursor: pointer; }
+.busy-lesson {
+  --busy-bg: #e2f5e9;
+  --busy-hover-ring: var(--ok-text);
+  background: var(--busy-bg);
+  color: var(--ok-text);
+  cursor: pointer;
+}
 button.busy-lesson:hover:not(:disabled) {
-  background: #e2f5e9;
-  box-shadow: inset 0 0 0 2.5px var(--ok-text);
+  background: var(--busy-bg);
+  box-shadow: inset 0 0 0 2.5px var(--busy-hover-ring);
   z-index: 2;
 }
 .busy-lesson[data-partial-busy="true"]:not([aria-pressed="true"]):not([data-indirect-busy="true"]) {
-  background: #e2f5e9;
-  color: var(--ok-text);
   border: 2px dashed var(--warn-border);
 }
 button.busy-lesson[data-partial-busy="true"]:not([aria-pressed="true"]):not([data-indirect-busy="true"]):hover:not(:disabled) {
-  background: #e2f5e9;
   border-color: var(--warn-text);
   box-shadow: none;
-  z-index: 2;
 }
 .busy-lesson[data-indirect-busy="true"]:not([aria-pressed="true"]) {
-  padding-inline: 14px; background: var(--warn-bg); color: var(--warn-text);
+  --busy-bg: var(--warn-bg);
+  --busy-hover-ring: var(--warn-text);
+  padding-inline: 14px;
+  color: var(--warn-text);
   box-shadow: inset 0 0 0 2px var(--warn-border);
-  cursor: pointer;
-}
-button.busy-lesson[data-indirect-busy="true"]:not([aria-pressed="true"]):hover:not(:disabled) {
-  background: var(--warn-bg);
-  box-shadow: inset 0 0 0 2.5px var(--warn-text);
-  z-index: 2;
 }
 .busy-lesson[data-inspecting="true"] {
   outline: 2.5px solid var(--brand);
@@ -904,11 +903,11 @@ button[data-indirect-locked="true"]:not(.busy-lesson):hover {
   background: var(--surface-muted);
   border-color: var(--border);
 }
-.busy-lesson[aria-pressed="true"] { padding-inline: 14px; background: #fde2e0; color: var(--danger-text); }
-button.busy-lesson[aria-pressed="true"]:hover:not(:disabled) {
-  background: #fde2e0;
-  box-shadow: inset 0 0 0 2.5px var(--danger);
-  z-index: 2;
+.busy-lesson[aria-pressed="true"] {
+  --busy-bg: #fde2e0;
+  --busy-hover-ring: var(--danger);
+  padding-inline: 14px;
+  color: var(--danger-text);
 }
 .busy-lesson:focus-visible, .busy-day:focus-visible { outline: 2px solid var(--text-heading); outline-offset: -2px; z-index: 2; }
 
@@ -1195,7 +1194,6 @@ button.busy-lesson[aria-pressed="true"]:hover:not(:disabled) {
 .block-size button { width: 34px; height: 34px; min-height: 34px; padding: 0; }
 .block-size input[aria-invalid="true"] { border-color: var(--danger); }
 .block-message { position: sticky; bottom: 8px; z-index: 2; margin: 12px 0 0; }
-.block-message:empty { display: none; }
 
 /* --------------------------------------------------------------------------
    Timetable Result Grid (/timetable)
@@ -1224,14 +1222,17 @@ button.busy-lesson[aria-pressed="true"]:hover:not(:disabled) {
 }
 .stats-table tbody tr:hover td { background: #f8fbff; }
 .stats-table tfoot th,
-.stats-table tfoot td {
+.stats-table tfoot td,
+.stats-matrix tfoot th,
+.stats-matrix tfoot td {
   background: #e9f1fa;
   border-top: 2px solid var(--border-strong);
   font-weight: 700;
   color: var(--text-heading);
 }
 .stats-table tfoot th { text-align: left; }
-.stats-table .is-not-summed { color: #94a3b8; font-weight: 500; }
+.stats-table .is-not-summed,
+.teacher-daily-matrix tfoot td.is-not-summed { color: #94a3b8; font-weight: 500; }
 .stats-table th.num, .stats-table td.num {
   text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
@@ -1347,13 +1348,7 @@ button.busy-lesson[aria-pressed="true"]:hover:not(:disabled) {
 .teacher-daily-matrix thead th.summary-col { background: #e5eef8; }
 .teacher-daily-matrix td.summary-col { font-weight: 600; color: var(--text-heading); }
 .stats-matrix tfoot th,
-.stats-matrix tfoot td {
-  background: #e9f1fa;
-  border-top: 2px solid var(--border-strong);
-  border-bottom: 0;
-  font-weight: 700;
-  color: var(--text-heading);
-}
+.stats-matrix tfoot td { border-bottom: 0; }
 .stats-matrix tfoot th {
   position: sticky; left: 0; z-index: 2;
   text-align: left; white-space: nowrap;
@@ -1361,7 +1356,6 @@ button.busy-lesson[aria-pressed="true"]:hover:not(:disabled) {
   border-right: 2px solid var(--border-strong);
 }
 .teacher-daily-matrix tfoot td.summary-col { background: #e5eef8; }
-.teacher-daily-matrix tfoot td.is-not-summed { color: #94a3b8; font-weight: 500; }
 
 .timetable-lessons > summary {
   cursor: pointer; width: fit-content; padding: 8px 14px;

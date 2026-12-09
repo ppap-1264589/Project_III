@@ -43,6 +43,15 @@ def _integer(value: Any) -> int | None:
     return None
 
 
+def row_key(row: dict, columns: tuple[str, ...]) -> tuple[str, ...]:
+    """Tạo khóa so sánh chuẩn hóa cho một dòng bảng (ép `tiet_so` về số nguyên nếu hợp lệ)."""
+    return tuple(
+        str(period) if column == "tiet_so" and (period := _integer(row.get(column))) is not None
+        else cell_text(row.get(column))
+        for column in columns
+    )
+
+
 def _valid_iso_date(value: Any) -> bool:
     try:
         dt.date.fromisoformat(cell_text(value))
@@ -70,10 +79,7 @@ def validate_tables(tables: dict[str, list[dict]]) -> dict[str, Any]:
     for table, key_cols in PK_COLUMNS.items():
         seen = set()
         for i, row in enumerate(parsed[table], 1):
-            key = tuple(
-                str(p) if c == "tiet_so" and (p := _integer(row.get(c))) is not None else cell_text(row.get(c))
-                for c in key_cols
-            )
+            key = row_key(row, key_cols)
             if any(not part for part in key):
                 continue
             if key in seen:

@@ -1,28 +1,15 @@
 // Trang /timetable: chạy bộ giải và xem thời khóa biểu từng tuần của học kỳ.
-const $ = (id) => document.getElementById(id);
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+import { byId as $, escapeHtml as esc, formatTeacherLabel, readResponse, vnDate, wait } from "./admin/helpers.js";
+import {
+  classSubjectMatrixHtml, teacherDailyDistributionHtml, teacherStatsTableHtml,
+} from "./teacher-subject-loads.js";
+
 const listHtml = (items) => (items && items.length ? "<ul>" + items.map((i) => `<li>${esc(i)}</li>`).join("") + "</ul>" : "");
 
 function diagnosticsHtml(data) {
   if (!data.diagnostics?.length) return listHtml(data.problems);
   return "<ul>" + data.diagnostics.map(({ cause, action }) =>
     `<li><strong>${esc(cause)}</strong><br>${esc(action)}</li>`).join("") + "</ul>";
-}
-const vnDate = (iso) => iso.split("-").reverse().join("/");
-
-async function readResponse(response) {
-  const body = await response.text();
-  try {
-    return JSON.parse(body);
-  } catch {
-    if (response.status === 502 || response.status === 503 || response.status === 504) {
-      throw new Error(
-        `Máy chủ hoặc đường truyền tạm thời không phản hồi (HTTP ${response.status}). Hãy thử tải lại sau vài giây.`,
-      );
-    }
-    const detail = body.trim().replace(/\s+/g, " ").slice(0, 180);
-    throw new Error(`Máy chủ trả phản hồi không phải JSON (HTTP ${response.status}). ${detail}`);
-  }
 }
 
 function semesterEndDate(semester) {
@@ -191,13 +178,13 @@ function renderSchedule(data, message) {
     `tổng ${data.lessons.length} tiết.` + listHtml(warnings);
 
   const stats = data.stats;
-  $("teacherStats").innerHTML = teacherStatsTableHtml(stats.teachers, true, esc);
-  $("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix, esc);
+  $("teacherStats").innerHTML = teacherStatsTableHtml(stats.teachers, true);
+  $("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix);
   const daily = stats.teacher_daily_distribution;
   $("teacherDailyNote").textContent = daily
     ? `S: Sáng · C: Chiều (rê chuột vào từng ô để xem tiết cụ thể). Toàn trường có ${daily.total_single_sessions} buổi giáo viên chỉ dạy lẻ 1 tiết.`
     : "";
-  $("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily, esc);
+  $("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily);
 
   schedule = data;
   $("exportStatus").hidden = true;
@@ -255,8 +242,6 @@ async function stopSolve() {
     box.textContent = "Chưa dừng được bộ giải. Hãy thử lại.";
   }
 }
-
-const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function requestSolve(url, method) {
   for (let attempt = 0; attempt < 6; attempt++) {

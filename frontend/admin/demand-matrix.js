@@ -204,7 +204,10 @@ export function renderDemandMatrix(wrap, tables, onChange) {
     const rows = tables.NhuCau;
     const index = rows.findIndex((r) => r.lop_id === classId && r.mon_id === subjectId);
     const value = valid ? n : input.value || "invalid";
-    if (n === 0) { if (index >= 0) rows.splice(index, 1); }
+    if (n === 0) {
+      if (input.value.trim() !== "") input.value = "";
+      if (index >= 0) rows.splice(index, 1);
+    }
     else if (index >= 0) rows[index].so_tiet_tuan = value;
     else rows.push({ lop_id: classId, mon_id: subjectId, so_tiet_tuan: value });
     const total = wrap.querySelector('[data-total-for="' + CSS.escape(classId) + '"]');

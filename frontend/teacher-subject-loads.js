@@ -1,8 +1,6 @@
-function formatTeacherLabel(id, name) {
-  return name && name !== id ? name + " (" + id + ")" : String(id ?? "");
-}
+import { escapeHtml, formatTeacherLabel } from "./admin/helpers.js";
 
-function teacherStatsTableHtml(teachers, hasTimetable, escapeHtml) {
+export function teacherStatsTableHtml(teachers, hasTimetable) {
   if (!teachers || !teachers.length) {
     return '<p class="muted empty-grid">Chưa có giáo viên trong cơ sở dữ liệu.</p>';
   }
@@ -77,7 +75,7 @@ function teacherStatsTableHtml(teachers, hasTimetable, escapeHtml) {
     "</tr></thead><tbody>" + rows + "</tbody>" + foot + "</table>";
 }
 
-function classSubjectMatrixHtml(matrix, escapeHtml) {
+export function classSubjectMatrixHtml(matrix) {
   if (!matrix || !matrix.rows?.length || !matrix.subjects?.length) {
     return '<p class="muted empty-grid">Chưa có dữ liệu phân công lớp – môn.</p>';
   }
@@ -110,7 +108,7 @@ function shortSessionLabel(name) {
   return String(name ?? "");
 }
 
-function teacherDailyDistributionHtml(dist, escapeHtml) {
+export function teacherDailyDistributionHtml(dist) {
   if (!dist || !dist.days?.length || !dist.rows?.length) {
     return '<p class="muted empty-grid">Chưa có dữ liệu phân bố buổi và tiết theo ngày.</p>';
   }

@@ -12,7 +12,7 @@ from ..database import SessionLocal
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY,
     OBJECTIVE_MODE_KEY, apply_table_changes, clear_all, get_maximum, get_minimum, get_objective_mode,
-    get_optional_limit, read_all,
+    get_optional_limit, has_saved_timetable, read_all,
 )
 from ..input_schema import SHEETS
 from ..input_validation import validate_tables
@@ -95,12 +95,6 @@ def update_objective(payload: ObjectiveUpdate) -> dict:
         session.execute(text("BEGIN IMMEDIATE"))
         session.merge(models.AppSetting(key=OBJECTIVE_MODE_KEY, value=str(payload.objective_mode)))
     return payload.model_dump()
-
-
-def has_saved_timetable(session) -> bool:
-    return session.scalar(
-        select(models.SavedTimetable.id).where(models.SavedTimetable.id == models.SAVED_TIMETABLE_ID)
-    ) is not None
 
 
 # ---------- Thống kê trang chủ ----------

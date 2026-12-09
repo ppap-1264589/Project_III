@@ -51,15 +51,15 @@
         <div class="admin-controls">
           <label id="tableSelectLabel" for="tableSelect">Bảng</label>
           <select id="tableSelect"></select>
-          <button id="addRow" class="secondary">Thêm dòng</button>
-          <button id="reloadData" class="secondary">Tải lại từ cơ sở dữ liệu</button>
+          <button id="addRow" type="button" class="secondary">Thêm dòng</button>
+          <button id="reloadData" type="button" class="secondary">Tải lại từ cơ sở dữ liệu</button>
           <span class="admin-save-actions">
-            <button id="saveData">Kiểm tra và lưu</button>
+            <button id="saveData" type="button">Kiểm tra và lưu</button>
             <button id="clearConstraint" type="button" class="danger" hidden></button>
             <button id="clearTable" type="button" class="danger" hidden>Xóa dữ liệu ở bảng hiện tại</button>
           </span>
         </div>
-        <div id="status" class="status">Đang tải dữ liệu...</div>
+        <div id="status" class="status" role="status">Đang tải dữ liệu...</div>
         <div id="issues"></div>
         <div id="gridWrap" class="grid-wrap"></div>
         <div id="loadSettings" class="settings-panel" hidden>
@@ -70,17 +70,17 @@
             </div>
             <div class="field-row">
               <label for="maximum_periods_per_teacher">Tối đa (tiết/tuần)</label>
-              <input id="maximum_periods_per_teacher" type="number" min="0" placeholder="Bỏ trống" disabled>
+              <input id="maximum_periods_per_teacher" type="number" min="0" max="100" placeholder="Bỏ trống" disabled>
             </div>
           </div>
           <div data-load-unit="ngày" class="load-group" hidden>
             <div class="field-row">
               <label for="minimum_periods_per_teacher_per_day">Tối thiểu (tiết/ngày)</label>
-              <input id="minimum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+              <input id="minimum_periods_per_teacher_per_day" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
             </div>
             <div class="field-row">
               <label for="maximum_periods_per_teacher_per_day">Tối đa (tiết/ngày)</label>
-              <input id="maximum_periods_per_teacher_per_day" type="number" min="0" placeholder="Bỏ trống" disabled>
+              <input id="maximum_periods_per_teacher_per_day" type="number" min="0" max="40" placeholder="Bỏ trống" disabled>
             </div>
             <p class="muted">Áp dụng cho từng giáo viên trong tuần mẫu, tính tổng cả sáng và chiều. Mức tối thiểu chỉ áp dụng vào ngày có dạy.</p>
           </div>

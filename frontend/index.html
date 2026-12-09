@@ -5,8 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Trang chủ · Quản lý thời khóa biểu THCS</title>
   <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/teacher-subject-loads.js" defer></script>
-  <script src="/static/app.js" defer></script>
+  <script type="module" src="/static/app.js"></script>
 </head>
 <body>
   <header>
@@ -23,6 +22,7 @@
     </div>
   </header>
   <main>
+    <p id="homeStatus" class="status bad" role="status" hidden></p>
     <section>
       <div class="section-head">
         <h2>Dữ liệu đã lưu</h2>

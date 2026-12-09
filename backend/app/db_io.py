@@ -150,6 +150,13 @@ def get_optional_limit(session: Session, key: str) -> int | None:
         return None
 
 
+def has_saved_timetable(session: Session) -> bool:
+    """Kiểm tra xem đã có thời khóa biểu được lưu trong SQLite chưa."""
+    return session.scalar(
+        select(models.SavedTimetable.id).where(models.SavedTimetable.id == models.SAVED_TIMETABLE_ID)
+    ) is not None
+
+
 def compute_input_fingerprint(session: Session) -> str:
     """Mã băm SHA-256 của toàn bộ dữ liệu đầu vào, ràng buộc và hàm mục tiêu."""
     rules = [

@@ -25,7 +25,7 @@ from ..calendar_expand import expand_to_semester
 from ..database import SessionLocal
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, compute_input_fingerprint,
-    get_maximum, get_minimum, get_objective_mode, get_optional_limit,
+    get_maximum, get_minimum, get_objective_mode, get_optional_limit, has_saved_timetable,
 )
 from ..helpers import natural_sort_key, session_order, weekday_index
 from ..solver import solve_timetable
@@ -106,8 +106,8 @@ def _hydrate_saved(raw: dict, session) -> dict:
 @router.head("/timetable/saved")
 def saved_timetable_status():
     with SessionLocal() as session:
-        exists = session.scalar(select(models.SavedTimetable.id).where(models.SavedTimetable.id == models.SAVED_TIMETABLE_ID))
-    return Response(status_code=200 if exists is not None else 204)
+        exists = has_saved_timetable(session)
+    return Response(status_code=200 if exists else 204)
 
 
 @router.get("/timetable/stats")
@@ -241,6 +241,24 @@ def _active_run_locked() -> tuple[UUID, SolveRun] | None:
     )
 
 
+def _get_run_locked(run_id: UUID, *, no_store_error: bool = True) -> SolveRun:
+    run = solve_runs.get(run_id)
+    if run is None or (run.expires_at is not None and run.expires_at <= monotonic()):
+        headers = {"Cache-Control": "no-store"} if no_store_error else None
+        raise HTTPException(404, "Không tìm thấy lượt giải hoặc kết quả đã hết hạn.", headers=headers)
+    return run
+
+
+def _terminate_process(process: Popen, timeout: float) -> None:
+    if process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=timeout)
+    except TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
     process = run.process
     try:
@@ -254,12 +272,7 @@ def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
         status_code, result = 500, {"detail": "Không đọc được kết quả từ bộ giải."}
     finally:
         if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except TimeoutExpired:
-                process.kill()
-                process.wait()
+            _terminate_process(process, timeout=5)
 
     with solve_runs_lock:
         if run.cancelled:
@@ -279,11 +292,7 @@ def shutdown_solve_runs() -> None:
             run.cancelled = True
             run.process.terminate()
     for run in active:
-        try:
-            run.process.wait(timeout=3)
-        except TimeoutExpired:
-            run.process.kill()
-            run.process.wait()
+        _terminate_process(run.process, timeout=3)
 
 
 @router.get("/solve/active")
@@ -339,10 +348,7 @@ def solve(
 async def get_solve_result(run_id: UUID, response: Response) -> dict:
     response.headers["Cache-Control"] = "no-store"
     with solve_runs_lock:
-        run = solve_runs.get(run_id)
-        if run is None or (run.expires_at is not None and run.expires_at <= monotonic()):
-            raise HTTPException(404, "Không tìm thấy lượt giải hoặc kết quả đã hết hạn.",
-                                headers={"Cache-Control": "no-store"})
+        run = _get_run_locked(run_id)
         if run.result is None:
             response.status_code = 202
             return {"status": "running"}
@@ -353,10 +359,7 @@ async def get_solve_result(run_id: UUID, response: Response) -> dict:
 @router.get("/solve/{run_id}/events")
 async def solve_events(run_id: UUID) -> StreamingResponse:
     with solve_runs_lock:
-        run = solve_runs.get(run_id)
-        if run is None or (run.expires_at is not None and run.expires_at <= monotonic()):
-            raise HTTPException(404, "Không tìm thấy lượt giải hoặc kết quả đã hết hạn.",
-                                headers={"Cache-Control": "no-store"})
+        run = _get_run_locked(run_id)
 
     async def events():
         next_heartbeat = monotonic()
@@ -382,9 +385,7 @@ async def solve_events(run_id: UUID) -> StreamingResponse:
 @router.delete("/solve/{run_id}", status_code=204)
 async def stop_solve(run_id: UUID) -> Response:
     with solve_runs_lock:
-        run = solve_runs.get(run_id)
-        if run is None or (run.expires_at is not None and run.expires_at <= monotonic()):
-            raise HTTPException(404, "Không tìm thấy lượt giải hoặc kết quả đã hết hạn.")
+        run = _get_run_locked(run_id, no_store_error=False)
         if run.result is None and not run.cancelled and run.process.poll() is None:
             run.process.terminate()
             run.cancelled = True
