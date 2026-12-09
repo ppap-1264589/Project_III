@@ -8,15 +8,23 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "backend\.venv\Scripts\python.exe" (
+set "VENV_PYTHON=backend\.venv\Scripts\python.exe"
+set "REQ_HASH_FILE=backend\.venv\.requirements.sha256"
+
+if not exist "%VENV_PYTHON%" (
   echo Creating this project's local Python environment...
   python -m venv backend\.venv
   if errorlevel 1 exit /b 1
 )
 
-echo Checking backend dependencies...
-call "backend\.venv\Scripts\python.exe" -m pip install -r requirements.txt
-if errorlevel 1 exit /b 1
+"%VENV_PYTHON%" -c "import hashlib, pathlib, sys; h = hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest(); p = pathlib.Path(r'%REQ_HASH_FILE%'); sys.exit(0 if p.is_file() and p.read_text(encoding='utf-8').strip() == h else 1)"
+if errorlevel 1 (
+  echo Installing backend dependencies...
+  call "%VENV_PYTHON%" -m pip install -r requirements.txt
+  if errorlevel 1 exit /b 1
+  "%VENV_PYTHON%" -c "import hashlib, pathlib; pathlib.Path(r'%REQ_HASH_FILE%').write_text(hashlib.sha256(pathlib.Path('requirements.txt').read_bytes()).hexdigest(), encoding='utf-8')"
+  if errorlevel 1 exit /b 1
+)
 
-echo Starting the server at http://127.0.0.1:8000
-call "backend\.venv\Scripts\python.exe" run_server.py %*
+echo Starting the server...
+call "%VENV_PYTHON%" run_server.py %*

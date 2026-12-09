@@ -10,7 +10,7 @@ Cài Python 3.10 trở lên. Từ thư mục gốc của dự án, chạy:
 .\run.bat
 ```
 
-Script tạo môi trường Python trong `backend/.venv`, cài thư viện từ `requirements.txt` và khởi động FastAPI (qua `run_server.py`) ở cổng 8000. Mở [trang chủ](http://localhost:8000/) sau khi máy chủ chạy. Để chạy trên cổng khác sau khi đã cài thư viện, mở thư mục `backend` và chạy `.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8001`.
+Script tạo môi trường Python trong `backend/.venv`, chỉ chạy `pip install -r requirements.txt` khi chưa có hoặc `requirements.txt` thay đổi, rồi khởi động FastAPI (qua `run_server.py`) ở cổng 8000. Mở [trang chủ](http://localhost:8000/) sau khi máy chủ chạy. Để đổi cổng hoặc địa chỉ lắng nghe, chạy `.\run.bat --port 8001` (hoặc thêm `--host 0.0.0.0`, `--no-reload`).
 
 ## Quản lý dữ liệu và ràng buộc
 
@@ -37,15 +37,9 @@ Sau khi có lịch, có thể xem theo **Lớp** hoặc **Giáo viên**, lưu l�
 - `/api/timetable/objective` (`GET`, `PUT`): cấu hình hàm mục tiêu.
 - `/api/solve`, `/api/timetable/saved`, `/api/timetable/export`: chạy/dừng bộ giải, lưu lời giải và xuất lịch tuần.
 
-## Build JavaScript trang quản trị
+## Mã nguồn JavaScript trang quản trị
 
-`/admin` tải `frontend/admin.bundle.js` sinh từ `admin.js` và các module trong `frontend/admin/`. Sau khi sửa mã nguồn admin, chạy:
-
-```powershell
-node frontend/build_admin.cjs
-```
-
-(Hoặc truyền đường dẫn `typescript/lib/typescript.js` làm tham số thứ nhất.)
+`/admin` tải trực tiếp ES module `frontend/admin.js` và các module trong `frontend/admin/` trên trình duyệt (không cần bước build Node trước khi chạy).
 
 ## Kiểm thử
 

@@ -1273,13 +1273,6 @@ button.busy-lesson[aria-pressed="true"]:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.subject-chip.is-note {
-  grid-column: 1 / -1;
-  justify-content: flex-start;
-  background: var(--warn-bg);
-  border-color: #f0d38c;
-  color: var(--warn-text);
-}
 
 .stat-pill {
   display: inline-flex;

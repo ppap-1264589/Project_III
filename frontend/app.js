@@ -64,6 +64,16 @@ async function refreshData() {
     '<div class="metric"><b>' + escapeHtml(value) + "</b><span>" + escapeHtml(label) + "</span></div>",
   ).join("");
 
+  const staleNotice = byId("staleTimetableNotice");
+  if (staleNotice) {
+    if (hasSaved && stats.is_stale) {
+      staleNotice.textContent = "Lưu ý: Dữ liệu đầu vào hoặc ràng buộc đã thay đổi sau khi lưu thời khóa biểu này. Hãy vào trang Xếp lịch để tạo và lưu lại thời khóa biểu mới.";
+      staleNotice.hidden = false;
+    } else {
+      staleNotice.textContent = "";
+      staleNotice.hidden = true;
+    }
+  }
   byId("teacherStatsSource").textContent = hasSaved
     ? "Tổng hợp theo tuần mẫu của thời khóa biểu đã lưu (rê chuột vào số lớp để xem danh sách lớp, hoặc tiêu đề cột tiết trống xen kẽ để xem định nghĩa)."
     : "Chưa có thời khóa biểu đã lưu. Thống kê phân công, tiết trống xen kẽ và số lớp sẽ xuất hiện sau khi lưu thời khóa biểu.";

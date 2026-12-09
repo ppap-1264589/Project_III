@@ -12,20 +12,6 @@ def _format_teacher(teacher_id: str, name: str) -> str:
     return f"{name} ({teacher_id})" if name and name != teacher_id else str(teacher_id or "")
 
 
-def extract_sample_week(result: dict) -> list[dict]:
-    """Khôi phục các tiết của tuần mẫu từ danh sách tiết cả học kỳ."""
-    seen = set()
-    sample = []
-    for row in result.get("lessons") or []:
-        slot_key = row.get("slot_id") or (row.get("weekday"), row.get("session"), row.get("period"))
-        key = (row.get("class_id"), slot_key)
-        if key in seen:
-            continue
-        seen.add(key)
-        sample.append(row)
-    return sample
-
-
 def build_timetable_stats(
     *,
     schedule: list[dict],
@@ -36,7 +22,6 @@ def build_timetable_stats(
 ) -> dict:
     """Tổng hợp thống kê giáo viên, ma trận lớp–môn và phân bố buổi/tiết theo ngày của giáo viên."""
     teacher_classes: dict[str, set[tuple[str, str]]] = defaultdict(set)
-    teacher_subjects: dict[str, Counter] = defaultdict(Counter)
     cell_teachers: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
     class_teachers: dict[str, set[tuple[str, str]]] = defaultdict(set)
     # teacher_day_sessions[(teacher_id, day)][session] -> list[period]
@@ -67,8 +52,6 @@ def build_timetable_stats(
         if tid and cid:
             teacher_classes[tid].add((cid, cname))
             class_teachers[cid].add((tid, tname))
-        if tid and subj:
-            teacher_subjects[tid][subj] += 1
         if cid and subj and tid:
             cell_teachers[(cid, subj)].add((tid, tname))
 
@@ -86,9 +69,7 @@ def build_timetable_stats(
     for item in sorted_loads:
         tid = str(item.get("teacher_id") or "")
         tname = str(item.get("teacher") or tid)
-        subjects = item.get("subject_periods")
-        if subjects is None:
-            subjects = dict(teacher_subjects[tid])
+        subjects = item.get("subject_periods") or {}
         class_names = sorted(
             {all_classes.get(cid, cname) for cid, cname in teacher_classes[tid]},
             key=natural_sort_key,
@@ -214,57 +195,3 @@ def build_timetable_stats(
             "rows": daily_rows,
         },
     }
-
-
-def _compute_day_totals_from_rows(days: list[dict], rows: list[dict]) -> list[dict]:
-    totals = [0 for _ in days]
-    session_counts: list[Counter] = [Counter() for _ in days]
-    for row in rows or []:
-        for idx, cell in enumerate(row.get("cells") or []):
-            if idx >= len(days) or not cell:
-                continue
-            totals[idx] += int(cell.get("total") or 0)
-            for entry in cell.get("sessions") or []:
-                count = int(entry.get("count") or 0)
-                if count > 0:
-                    session_counts[idx][str(entry.get("session") or "")] += count
-    return [
-        {
-            "total": totals[idx],
-            "sessions": [
-                {"session": name, "count": count}
-                for name, count in sorted(
-                    session_counts[idx].items(),
-                    key=lambda pair: (session_order(pair[0]), fold(pair[0])),
-                )
-            ],
-        }
-        for idx in range(len(days))
-    ]
-
-
-def build_timetable_stats_from_result(result: dict, subject_order: list[str] | None = None) -> dict:
-    """Dựng thống kê từ JSON lời giải đã lưu (tương thích cả lịch lưu cũ chưa có `stats`)."""
-    existing = result.get("stats")
-    if (
-        isinstance(existing, dict)
-        and "teachers" in existing
-        and "class_subject_matrix" in existing
-        and "teacher_daily_distribution" in existing
-    ):
-        daily = existing.get("teacher_daily_distribution")
-        if isinstance(daily, dict) and "day_totals" not in daily:
-            enriched_daily = {
-                **daily,
-                "day_totals": _compute_day_totals_from_rows(daily.get("days") or [], daily.get("rows") or []),
-            }
-            return {**existing, "teacher_daily_distribution": enriched_daily}
-        return existing
-
-    return build_timetable_stats(
-        schedule=extract_sample_week(result),
-        teacher_loads=result.get("teacher_loads") or [],
-        classes=result.get("classes") or {},
-        slots=result.get("slots") or [],
-        subject_order=subject_order,
-    )

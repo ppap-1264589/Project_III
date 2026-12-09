@@ -10,6 +10,7 @@ export const labels = {
   Mon_Ban: "Giờ môn không thể tổ chức",
   HocKy: "Cấu hình học kỳ",
   NgayNghi: "Ngày nghỉ cố định",
+  CumTiet: "Cụm tiết liền nhau",
 };
 export const columns = {
   lop_id: "Mã lớp", ten_lop: "Tên lớp", khoi: "Khối",
@@ -35,4 +36,9 @@ export const issueTitles = {
   INVALID_HOLIDAY_DATE: "Ngày nghỉ chưa hợp lệ",
   INVALID_CLASS_GRADE: "Khối lớp không hợp lệ",
   INVALID_CLASS_LIST: "Danh sách lớp phụ trách không hợp lệ",
+  DUPLICATE_PRIMARY_KEY: "Dữ liệu bị trùng khóa chính",
+  INVALID_TIME_SLOT: "Khung giờ học không hợp lệ",
+  DUPLICATE_TIME_SLOT: "Khung giờ học bị trùng",
+  OVERLAPPING_TIME_SLOT: "Khung giờ bị chồng lấn thời gian",
+  UNKNOWN_TIME_SLOT: "Không tìm thấy khung tiết học",
 };

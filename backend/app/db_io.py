@@ -1,5 +1,7 @@
 """Đọc / ghi toàn bộ các bảng dữ liệu đầu vào với database."""
 import datetime as dt
+import hashlib
+import json
 
 from sqlalchemy import JSON, delete, inspect, select
 from sqlalchemy.orm import Session
@@ -140,4 +142,20 @@ def get_maximum(session: Session) -> int | None:
 
 def get_optional_limit(session: Session, key: str) -> int | None:
     item = session.get(models.AppSetting, key)
-    return int(item.value) if item is not None else None
+    if item is None or item.value == "":
+        return None
+    try:
+        return int(item.value)
+    except ValueError:
+        return None
+
+
+def compute_input_fingerprint(session: Session) -> str:
+    """Mã băm SHA-256 của toàn bộ dữ liệu đầu vào, ràng buộc và hàm mục tiêu."""
+    rules = [
+        [r.class_id, r.subject_id, r.sizes, r.distribution, r.same_teacher, r.assigned_teacher_groups]
+        for r in session.scalars(select(models.LessonBlockRule).order_by(models.LessonBlockRule.class_id, models.LessonBlockRule.subject_id))
+    ]
+    settings = {r.key: r.value for r in session.scalars(select(models.AppSetting).order_by(models.AppSetting.key))}
+    raw = json.dumps({"t": read_all(session), "b": rules, "s": settings}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()

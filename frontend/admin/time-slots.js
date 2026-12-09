@@ -3,7 +3,7 @@ import { minuteAt, startSlotDrag, drawDragPreview } from "./time-slot-drag.js";
 import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 import {
   DAYS, DAY_START, DAY_END, STEP, PPM, LESSON, ACTIVITY, DEFAULT_DURATION,
-  blockFromRow, blockTitle, numbering, placementError, snap, timeTop, timeRange,
+  blockFromRow, blockTitle, busySlotKey, numbering, placementError, snap, timeTop, timeRange,
   toHHMM, toMin, toRows, typeClass, typeLabel,
 } from "./time-slot-data.js";
 
@@ -27,9 +27,12 @@ function showPopup(popup, x, y) {
 
 export function renderTimeSlots(wrap, tables, onChange) {
   let uid = 0;
-  let blocks = (tables.KhungGio || []).filter((row) => String(row.thu || "").trim())
-    .map((row) => blockFromRow(row, ++uid));
+  let blocks = (tables.KhungGio || []).filter((row) => String(row.thu || "").trim()).map((row) => ({
+    ...blockFromRow(row, ++uid),
+    coord: row.loai_khung === LESSON && row.buoi && row.tiet_so ? { thu: row.thu, buoi: row.buoi, tiet_so: Number(row.tiet_so) } : null,
+  }));
   const days = timelineDays(blocks.map((block) => block.day));
+  let prevKeys = new Set(blocks.filter((b) => b.coord).map((b) => busySlotKey(b.coord)));
   let selected = new Set();
   let message = "";
 
@@ -38,10 +41,50 @@ export function renderTimeSlots(wrap, tables, onChange) {
     `<option${day === value ? " selected" : ""}>${escapeHtml(day)}</option>`
   ).join("");
 
+  function syncBusyTables() {
+    const info = numbering(blocks, days);
+    const remapped = new Map();
+    const alive = new Set();
+    const nextKeys = new Set();
+    for (const block of blocks) {
+      if (block.type !== LESSON) { block.coord = null; continue; }
+      const { session, number } = info.get(block.uid);
+      const next = { thu: block.day, buoi: session, tiet_so: number };
+      const nextKey = busySlotKey(next);
+      nextKeys.add(nextKey);
+      if (block.coord) {
+        const oldKey = busySlotKey(block.coord);
+        alive.add(oldKey);
+        if (oldKey !== nextKey) remapped.set(oldKey, next);
+      }
+      block.coord = next;
+    }
+    const deleted = new Set([...prevKeys].filter((k) => !alive.has(k)));
+    prevKeys = nextKeys;
+    if (!remapped.size && !deleted.size) return "";
+    let changed = 0;
+    for (const [name, idCol] of [["GV_Ban", "giao_vien_id"], ["Lop_Ban", "lop_id"], ["Mon_Ban", "mon_id"]]) {
+      const seen = new Set();
+      tables[name] = (tables[name] || []).flatMap((row) => {
+        const key = busySlotKey(row);
+        if (deleted.has(key)) { changed++; return []; }
+        const target = remapped.get(key);
+        const next = target ? { ...row, ...target } : row;
+        if (target) changed++;
+        const dedup = `${next[idCol]}|${busySlotKey(next)}`;
+        if (seen.has(dedup)) return [];
+        seen.add(dedup);
+        return [next];
+      });
+    }
+    return changed ? `Đã tự động cập nhật ${changed} mục giờ bận theo số tiết mới.` : "";
+  }
+
   function commit(notice = "") {
+    const syncNote = syncBusyTables();
     tables.KhungGio = toRows(blocks, days);
     onChange();
-    message = notice;
+    message = [notice, syncNote].filter(Boolean).join(" ");
     draw();
   }
 
@@ -164,14 +207,14 @@ export function renderTimeSlots(wrap, tables, onChange) {
             return;
           }
           if (copying) {
-            const copies = candidates.map((item) => ({ ...item, uid: ++uid }));
+            const copies = candidates.map((item) => ({ ...item, uid: ++uid, coord: null }));
             blocks.push(...copies);
             selected = new Set(copies.map((item) => item.uid));
           } else if (block) {
             const movedBlocks = new Map(candidates.map((item) => [item.uid, item]));
             blocks = blocks.map((item) => movedBlocks.get(item.uid) ?? item);
           } else {
-            const added = { ...candidates[0], uid: ++uid };
+            const added = { ...candidates[0], uid: ++uid, coord: null };
             blocks.push(added);
             selected = new Set([added.uid]);
           }
@@ -254,7 +297,7 @@ export function renderTimeSlots(wrap, tables, onChange) {
           if (error) {
             skipped.push(day + " (" + error + ")");
           } else {
-            copies.push({ ...copy, uid: ++uid });
+            copies.push({ ...copy, uid: ++uid, coord: null });
           }
         }
         const notice = skipped.length ? "Bỏ qua " + skipped.join("; ") : "";

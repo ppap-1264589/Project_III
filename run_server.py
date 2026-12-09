@@ -34,8 +34,17 @@ def enable_console_colors():
     return True
 
 
+def valid_port(value: str) -> int:
+    port = int(value)
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError("Port must be between 1 and 65535.")
+    return port
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default: 127.0.0.1).")
+    parser.add_argument("--port", type=valid_port, default=8000, help="Port to bind (default: 8000).")
     parser.add_argument("--no-reload", action="store_true", help="Disable automatic reload.")
     args = parser.parse_args()
 
@@ -45,6 +54,8 @@ if __name__ == "__main__":
     uvicorn.run(
         "app.main:app",
         app_dir=str(backend_dir),
+        host=args.host,
+        port=args.port,
         reload=not args.no_reload,
         reload_dirs=[str(backend_dir)] if not args.no_reload else None,
         log_config=config,

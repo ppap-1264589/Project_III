@@ -10,16 +10,12 @@ function teacherStatsTableHtml(teachers, hasTimetable, escapeHtml) {
     const subjects = Object.entries(teacher.subject_periods ?? {}).sort(([first], [second]) =>
       first.localeCompare(second, "vi"),
     );
-    const total = subjects.reduce((sum, [, count]) => sum + count, 0);
     let subjectCell = '<span class="muted">Chưa phân công</span>';
     if (subjects.length) {
       const chips = subjects.map(([subject, count]) =>
         '<span class="subject-chip" title="' + escapeHtml(subject + " · " + count + " tiết") + '"><b>' +
         escapeHtml(subject) + '</b><span>' + count + ' tiết</span></span>',
       );
-      if (hasTimetable && total < teacher.assigned_periods) {
-        chips.push('<span class="subject-chip is-note">Thiếu một số tiết từ lịch lưu cũ</span>');
-      }
       subjectCell = '<div class="subject-chips">' + chips.join("") + "</div>";
     }
     const gaps = teacher.gaps;
@@ -166,25 +162,7 @@ function teacherDailyDistributionHtml(dist, escapeHtml) {
       '<td class="summary-col">' + singleHtml + "</td></tr>";
   }).join("");
 
-  const dayTotals = Array.isArray(dist.day_totals) && dist.day_totals.length === dist.days.length
-    ? dist.day_totals
-    : dist.days.map((_, dayIndex) => {
-      let total = 0;
-      const bySession = new Map();
-      for (const row of dist.rows) {
-        const cell = row.cells?.[dayIndex];
-        if (!cell) continue;
-        total += Number(cell.total ?? 0);
-        for (const item of cell.sessions || []) {
-          const name = String(item.session ?? "");
-          bySession.set(name, (bySession.get(name) || 0) + Number(item.count ?? 0));
-        }
-      }
-      const sessions = [...bySession.entries()]
-        .filter(([, count]) => count > 0)
-        .map(([session, count]) => ({ session, count }));
-      return { total, sessions };
-    });
+  const dayTotals = dist.day_totals || [];
 
   const footerDayCells = dayTotals.map((daySummary, index) => {
     const total = Number(daySummary?.total ?? 0);
@@ -200,9 +178,7 @@ function teacherDailyDistributionHtml(dist, escapeHtml) {
       "</td>";
   }).join("");
 
-  const totalSingleSessions = dist.total_single_sessions !== null && dist.total_single_sessions !== undefined
-    ? Number(dist.total_single_sessions)
-    : dist.rows.reduce((sum, row) => sum + Number(row.single_period_sessions ?? 0), 0);
+  const totalSingleSessions = Number(dist.total_single_sessions ?? 0);
   const totalSingleHtml = totalSingleSessions > 0
     ? '<span class="stat-pill is-warn">' + totalSingleSessions + "</span>"
     : "0";

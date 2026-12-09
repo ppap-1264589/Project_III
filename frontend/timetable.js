@@ -182,21 +182,16 @@ let unsaved = false;
 
 function renderSchedule(data, message) {
   const unprovenObjective = data.status === "feasible" && data.objective_mode !== 0;
-  $("result").className = unprovenObjective ? "status warn" : "status ok";
+  const warnings = [...(data.warnings || [])];
+  if (data.is_stale) {
+    warnings.unshift("Dữ liệu đầu vào hoặc ràng buộc đã thay đổi sau khi lưu thời khóa biểu này.");
+  }
+  $("result").className = (unprovenObjective || data.is_stale) ? "status warn" : "status ok";
   $("result").innerHTML = `${esc(message)} Học kỳ “${esc(data.semester.name)}”: ${data.semester.weeks} tuần, ` +
-    `tổng ${data.lessons.length} tiết.` + listHtml(data.warnings);
+    `tổng ${data.lessons.length} tiết.` + listHtml(warnings);
 
-  const stats = data.stats || {};
-  const teacherStats = stats.teachers || data.teacher_loads.map((teacher) => ({
-    id: teacher.teacher_id,
-    name: teacher.teacher,
-    assigned_periods: teacher.periods,
-    gaps: teacher.gaps,
-    subject_periods: teacher.subject_periods,
-    class_count: 0,
-    classes: [],
-  }));
-  $("teacherStats").innerHTML = teacherStatsTableHtml(teacherStats, true, esc);
+  const stats = data.stats;
+  $("teacherStats").innerHTML = teacherStatsTableHtml(stats.teachers, true, esc);
   $("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix, esc);
   const daily = stats.teacher_daily_distribution;
   $("teacherDailyNote").textContent = daily
@@ -279,7 +274,7 @@ async function requestSolve(url, method) {
     if (response && !response.ok && response.status < 502 && response.status !== 408 && response.status !== 429) {
       throw new Error(typeof data?.detail === "string" ? data.detail : `Máy chủ báo lỗi HTTP ${response.status}.`);
     }
-    if (attempt < 5) await wait(method === "GET" ? 10_000 : 1_000);
+    if (attempt < 5) await wait(method === "GET" ? 2_000 : 1_000);
   }
   throw new Error("Mất kết nối khi lấy trạng thái xếp lịch. Máy chủ có thể vẫn đang xử lý.");
 }
@@ -317,38 +312,28 @@ function formatSolveMessage(data) {
     : data.message;
 }
 
-async function solve() {
-  const limit = $("solveTimeLimit");
-  if (!limit.reportValidity()) return;
-  // getRandomValues is also available when the local app is served over HTTP.
-  activeRun = Array.from(crypto.getRandomValues(new Uint8Array(16)),
-    (byte) => byte.toString(16).padStart(2, "0")).join("");
+async function waitForRun(runId, limitSeconds, startedAt, label = "Đang xếp thời khóa biểu…") {
+  activeRun = runId;
   const stopButton = $("stopSolve");
-  stopButton.disabled = true;
+  stopButton.disabled = false;
   stopButton.hidden = false;
   const box = $("result");
   updateActions(true);
   box.className = "status";
-  box.textContent = "Đang gửi yêu cầu xếp thời khóa biểu…";
   let elapsedTimer = null;
   try {
-    const url = `/api/solve/${activeRun}`;
-    const limitSeconds = limit.valueAsNumber;
-    const accepted = await requestSolve(`/api/solve?time_limit=${limitSeconds}&run_id=${activeRun}`, "POST");
-    if (accepted.status !== 202) throw new Error("Máy chủ chưa hỗ trợ xếp lịch theo lượt.");
-    stopButton.disabled = false;
-    const startedAt = Date.now();
+    const url = `/api/solve/${runId}`;
     const renderProgress = () => {
       if (stopButton.disabled) return;
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-      box.textContent = `Đang xếp thời khóa biểu… (${elapsed} / ${limitSeconds} giây)`;
+      const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      box.textContent = `${label} (${elapsed} / ${limitSeconds} giây)`;
     };
     renderProgress();
     elapsedTimer = setInterval(renderProgress, 1000);
     await waitForSolveEvent(url);
     let result = await requestSolve(url, "GET");
     while (result.status === 202) {
-      await wait(10_000);
+      await wait(2_000);
       result = await requestSolve(url, "GET");
     }
     clearInterval(elapsedTimer);
@@ -378,6 +363,31 @@ async function solve() {
   }
 }
 
+async function solve() {
+  const limit = $("solveTimeLimit");
+  if (!limit.reportValidity()) return;
+  const runId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
+  activeRun = runId;
+  $("stopSolve").disabled = true;
+  $("stopSolve").hidden = false;
+  updateActions(true);
+  $("result").className = "status";
+  $("result").textContent = "Đang gửi yêu cầu xếp thời khóa biểu…";
+  try {
+    const limitSeconds = limit.valueAsNumber;
+    const accepted = await requestSolve(`/api/solve?time_limit=${limitSeconds}&run_id=${runId}`, "POST");
+    if (accepted.status !== 202) throw new Error("Máy chủ chưa hỗ trợ xếp lịch theo lượt.");
+    await waitForRun(runId, limitSeconds, Date.now());
+  } catch (error) {
+    activeRun = null;
+    $("stopSolve").hidden = true;
+    $("result").className = "status bad";
+    $("result").textContent = error.message;
+    updateActions();
+  }
+}
+
 function loadSaved() {
   return scheduleRequest(savedUrl, {}, "Đang tải lời giải…", (data) => {
     renderSchedule(data, `Đã tải thời khóa biểu đã lưu. ${formatSolveMessage(data)}`);
@@ -386,10 +396,11 @@ function loadSaved() {
 }
 
 function saveSchedule() {
+  const payload = schedule.schedule ? { ...schedule, weeks: undefined, lessons: undefined } : schedule;
   return scheduleRequest(savedUrl, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(schedule),
+    body: JSON.stringify(payload),
   }, "Đang lưu thời khóa biểu…", () => {
     hasSaved = true;
     unsaved = false;
@@ -397,6 +408,13 @@ function saveSchedule() {
     $("result").textContent = "Đã lưu thời khóa biểu. Thống kê trang chủ đã được cập nhật.";
   });
 }
+
+window.addEventListener("beforeunload", (event) => {
+  if (unsaved || activeRun !== null) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
 
 $("weekSelect").onchange = showWeek;
 $("viewSelect").onchange = populateEntities;
@@ -408,10 +426,22 @@ $("loadSaved").onclick = loadSaved;
 $("saveSchedule").onclick = saveSchedule;
 
 updateActions(true);
-fetch(savedUrl, { method: "HEAD" })
-  .then((response) => {
-    if (!response.ok) throw new Error();
-    hasSaved = response.status === 200;
-  })
-  .catch(() => { $("result").textContent = "Không kiểm tra được thời khóa biểu đã lưu."; })
-  .finally(() => updateActions());
+Promise.all([
+  fetch(savedUrl, { method: "HEAD" })
+    .then((r) => { if (!r.ok) throw new Error(); hasSaved = r.status === 200; })
+    .catch(() => { $("result").textContent = "Không kiểm tra được thời khóa biểu đã lưu."; }),
+  fetch("/api/solve/active", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null),
+]).then(([, active]) => {
+  if (active?.active && active.run_id) {
+    $("solveTimeLimit").value = active.time_limit;
+    return waitForRun(
+      active.run_id,
+      active.time_limit,
+      Date.now() - Math.max(0, Number(active.elapsed_seconds || 0)) * 1000,
+      "Đã kết nối lại lượt xếp lịch đang chạy…",
+    );
+  }
+  updateActions();
+});

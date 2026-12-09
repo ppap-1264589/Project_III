@@ -609,16 +609,20 @@ async function saveGridBatch(names, issues, report) {
     }
   }
   updateDestructiveActions(result.has_clearable_data);
-  if (blockDataChanged) invalidateBlockCache();
+  const outdatedBlockRules = Number(result.outdated_block_rules || 0);
+  if (blockDataChanged || result.removed?.CumTiet || outdatedBlockRules > 0) invalidateBlockCache();
   const removed = Object.entries(result.removed).map(([name, count]) =>
     count + " dòng trong “" + (labels[name] || name) + "”");
-  return { blockDataChanged, removed };
+  return { blockDataChanged, removed, outdatedBlockRules };
 }
 
 function reportGridSaveSuccess(report, summary) {
   const removed = summary?.removed ?? [];
-  report(saveSuccessMessage + (removed.length ? " Đã bỏ dữ liệu liên quan: " + removed.join(", ") + "." : ""),
-    removed.length ? "warn" : "ok");
+  const outdated = Number(summary?.outdatedBlockRules || 0);
+  const notes = [];
+  if (removed.length) notes.push("Đã bỏ dữ liệu liên quan: " + removed.join(", ") + ".");
+  if (outdated > 0) notes.push(`Có ${outdated} quy tắc trong “Cụm tiết liền nhau” chưa khớp nhu cầu mới, cần cập nhật lại.`);
+  report(saveSuccessMessage + (notes.length ? " " + notes.join(" ") : ""), notes.length ? "warn" : "ok");
 }
 
 async function saveGridData() {
@@ -637,7 +641,12 @@ async function saveGridData() {
     );
     return;
   }
-  const names = (activeTable === busyOption ? busyTables : [activeTable]).filter(dirtyTable);
+  const candidateNames = activeTable === busyOption
+    ? busyTables
+    : activeTable === "KhungGio"
+      ? ["KhungGio", ...busyTables]
+      : [activeTable];
+  const names = candidateNames.filter(dirtyTable);
   if (!names.length) {
     report(saveSuccessMessage, "ok");
     return;
@@ -821,8 +830,9 @@ byId("clearData").addEventListener("click", async () => {
 });
 
 window.addEventListener("beforeunload", (event) => {
-  if (countDirtyItems() > 0) {
+  if (countDirtyItems() > 0 || savingTables) {
     event.preventDefault();
+    event.returnValue = "";
   }
 });
 

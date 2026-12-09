@@ -131,6 +131,15 @@ export function hasBlockChanges() {
 export function validateBlockDrafts(demandChanging = false) {
   if (activeBlockSession?.isVisible()) {
     activeBlockSession.validateBeforeSave(demandChanging);
+    return;
+  }
+  const state = editorState();
+  for (const draft of Object.values(state.drafts)) {
+    if (!draftChanged(draft)) continue;
+    const sizes = draft.sizes ?? [];
+    if (sizes.length && !sizes.every((size) => validSize(String(size)))) {
+      throw new Error("Có cách chia cụm không hợp lệ trong bảng “Cụm tiết liền nhau theo lớp / môn”.");
+    }
   }
 }
 

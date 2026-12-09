@@ -28,9 +28,9 @@ class TeachingLoadUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     minimum_periods_per_teacher: int | None = Field(default=None, ge=0, le=40)
-    maximum_periods_per_teacher: int | None = Field(default=None, ge=0)
-    minimum_periods_per_teacher_per_day: int | None = Field(default=None, ge=0)
-    maximum_periods_per_teacher_per_day: int | None = Field(default=None, ge=0)
+    maximum_periods_per_teacher: int | None = Field(default=None, ge=0, le=100)
+    minimum_periods_per_teacher_per_day: int | None = Field(default=None, ge=0, le=40)
+    maximum_periods_per_teacher_per_day: int | None = Field(default=None, ge=0, le=40)
 
 
 # ---------- Cài đặt ----------
@@ -213,11 +213,31 @@ def save_admin_changes(payload: dict) -> dict:
                 })
             affected = changes.keys() | removed.keys()
             after = before | {name: validation["data"][name] for name in affected}
+
+            after_classes = {r["lop_id"] for r in after["Lop"]}
+            after_subjects = {r["mon_id"] for r in after["Mon"]}
+            before_demands = {(r["lop_id"], r["mon_id"]): int(r["so_tiet_tuan"]) for r in before["NhuCau"]}
+            after_demands = {(r["lop_id"], r["mon_id"]): int(r["so_tiet_tuan"]) for r in after["NhuCau"]}
+            removed_blocks = outdated_blocks = 0
+            for rule in session.scalars(select(models.LessonBlockRule)):
+                key = (rule.class_id, rule.subject_id)
+                if rule.class_id not in after_classes or rule.subject_id not in after_subjects:
+                    removed_blocks += 1
+                elif key in before_demands and key not in after_demands:
+                    session.delete(rule)
+                    removed_blocks += 1
+                elif "NhuCau" in affected and key in after_demands and sum(rule.sizes) != after_demands[key]:
+                    outdated_blocks += 1
+            if removed_blocks:
+                session.flush()
+                removed["CumTiet"] = removed_blocks
+
             apply_table_changes(session, before, after)
             return {
                 "tables": read_all(session, affected),
                 "removed": removed,
                 "removed_references": removed_references,
+                "outdated_block_rules": outdated_blocks,
                 "has_clearable_data": any(after.values()) or has_saved_timetable(session),
             }
     except IntegrityError as exc:

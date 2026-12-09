@@ -1,3 +1,4 @@
+import json
 import logging
 from pathlib import Path
 
@@ -12,10 +13,19 @@ class Base(DeclarativeBase):
     pass
 
 
+def _serialize_json(value) -> str:
+    """Lưu JSON tiếng Việt UTF-8 gọn nhẹ (không khoảng trắng thừa)."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DATABASE_URL = f"sqlite:///{(DATA_DIR / 'timetable.db').as_posix()}"
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False},
+    json_serializer=_serialize_json,
+)
 
 
 @event.listens_for(engine, "connect")
@@ -28,7 +38,7 @@ def _configure_sqlite(connection, _record):
 
 
 def checkpoint_database(target_engine=engine, mode: str = "TRUNCATE") -> None:
-    """Gộp dữ liệu từ file WAL về file .db chính và thu gọn file -wal."""
+    """Gộp dữ liệu từ file WAL về file .db chính và thu gọn file -wal (dùng khi tắt máy chủ)."""
     if target_engine is None or target_engine.url.database in (None, "", ":memory:"):
         return
     try:
@@ -39,8 +49,3 @@ def checkpoint_database(target_engine=engine, mode: str = "TRUNCATE") -> None:
 
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-
-
-@event.listens_for(SessionLocal, "after_commit")
-def _checkpoint_after_commit(session) -> None:
-    checkpoint_database(session.get_bind())

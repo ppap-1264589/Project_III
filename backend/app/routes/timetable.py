@@ -1,19 +1,20 @@
 """API xếp thời khóa biểu: giải 1 tuần mẫu rồi nhân ra cả học kỳ."""
+import datetime as dt
 import json
 import logging
-from logging.config import dictConfig
 import sys
 from asyncio import sleep
 from dataclasses import dataclass
 from datetime import timedelta
+from logging.config import dictConfig
 from pathlib import Path
 from subprocess import PIPE, Popen, TimeoutExpired
-from threading import Lock
+from threading import Lock, Thread
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
@@ -22,12 +23,15 @@ from sqlalchemy.dialects.sqlite import insert
 from .. import models
 from ..calendar_expand import expand_to_semester
 from ..database import SessionLocal
-from ..db_io import DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, get_maximum, get_minimum, get_objective_mode, get_optional_limit
-from ..helpers import natural_sort_key, session_order, teacher_subject_periods, weekday_index
+from ..db_io import (
+    DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, compute_input_fingerprint,
+    get_maximum, get_minimum, get_objective_mode, get_optional_limit,
+)
+from ..helpers import natural_sort_key, session_order, weekday_index
 from ..solver import solve_timetable
 from ..timetable_diagnostics import missing_semester_result
 from ..timetable_export import WeeklyGrid, export_weekly_grid
-from ..timetable_stats import build_timetable_stats, build_timetable_stats_from_result
+from ..timetable_stats import build_timetable_stats
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger("uvicorn.error")
@@ -38,6 +42,7 @@ SOLVE_RESULT_TTL = 15 * 60
 class SolveRun:
     process: Popen
     time_limit: int
+    started_at: float
     cancelled: bool = False
     status_code: int = 200
     result: dict | None = None
@@ -52,8 +57,8 @@ class TeacherLoad(BaseModel):
     teacher_id: str
     teacher: str
     periods: int = Field(ge=0)
-    subject_periods: dict[str, int] | None = None
-    gaps: int | None = Field(default=None, ge=0)  # lời giải lưu trước khi có cột này không có số liệu
+    subject_periods: dict[str, int] = Field(default_factory=dict)
+    gaps: int = Field(default=0, ge=0)
 
 
 class SavedResult(BaseModel):
@@ -61,14 +66,41 @@ class SavedResult(BaseModel):
     message: str
     warnings: list[str]
     semester: dict
-    weeks: list[dict] = Field(min_length=1)
-    lessons: list[dict]
+    weeks: list[dict] | None = None
+    lessons: list[dict] | None = None
+    schedule: list[dict] | None = None
+    holidays: dict[str, str] | None = None
     teacher_loads: list[TeacherLoad]
     classes: dict[str, str]
     slots: list[dict] = Field(min_length=1)
-    objective_mode: int | None = Field(default=None, ge=0, le=1)
-    solve_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    stats: dict | None = None
+    objective_mode: int = Field(ge=0, le=1)
+    solve_seconds: float = Field(ge=0, allow_inf_nan=False)
+    stats: dict
+    input_fingerprint: str | None = None
+
+
+def _compact_saved(raw: dict) -> dict:
+    """Chỉ lưu tuần mẫu + ngày nghỉ vào SQLite thay vì lặp lại cả học kỳ."""
+    data = {k: v for k, v in raw.items() if k != "is_stale"}
+    if isinstance(data.get("schedule"), list):
+        data.pop("weeks", None)
+        data.pop("lessons", None)
+        data.setdefault("holidays", {})
+    return data
+
+
+def _hydrate_saved(raw: dict, session) -> dict:
+    """Bung lại lịch học kỳ từ tuần mẫu đã lưu và gắn cờ `is_stale` nếu dữ liệu đã đổi."""
+    result = dict(raw)
+    if "lessons" not in result and isinstance(result.get("schedule"), list):
+        sem = result["semester"]
+        holidays = {dt.date.fromisoformat(d): name for d, name in (result.get("holidays") or {}).items()}
+        result["weeks"], result["lessons"] = expand_to_semester(
+            result["schedule"], dt.date.fromisoformat(sem["start_date"]), int(sem["weeks"]), holidays,
+        )
+    fp = result.get("input_fingerprint")
+    result["is_stale"] = bool(fp and fp != compute_input_fingerprint(session))
+    return result
 
 
 @router.head("/timetable/saved")
@@ -84,13 +116,17 @@ def get_timetable_stats() -> dict:
     with SessionLocal() as session:
         session.execute(text("BEGIN"))
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
-        if saved is not None:
-            subject_order = [s.name for s in session.scalars(select(models.Subject))]
-            stats = build_timetable_stats_from_result(saved.result, subject_order=subject_order)
-            return {"has_saved_timetable": True, **stats}
+        if saved is not None and isinstance(saved.result, dict) and isinstance(saved.result.get("stats"), dict):
+            fp = saved.result.get("input_fingerprint")
+            return {
+                "has_saved_timetable": True,
+                "is_stale": bool(fp and fp != compute_input_fingerprint(session)),
+                **saved.result["stats"],
+            }
         teachers = sorted(session.scalars(select(models.Teacher)), key=lambda t: natural_sort_key(t.id))
         return {
             "has_saved_timetable": False,
+            "is_stale": False,
             "teachers": [
                 {
                     "id": t.id, "name": t.display_name, "assigned_periods": 0,
@@ -106,26 +142,21 @@ def get_timetable_stats() -> dict:
 @router.get("/timetable/saved")
 def load_saved_timetable() -> dict:
     with SessionLocal() as session:
+        session.execute(text("BEGIN"))
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is None:
             raise HTTPException(status_code=404, detail="Chưa có thời khóa biểu đã lưu.")
-        result = saved.result
-        subject_order = [s.name for s in session.scalars(select(models.Subject))]
-        subjects = teacher_subject_periods(result)
-        return {
-            **result,
-            "teacher_loads": [
-                {**teacher, "subject_periods": subjects[teacher["teacher_id"]]}
-                for teacher in result["teacher_loads"]
-            ],
-            "stats": build_timetable_stats_from_result(result, subject_order=subject_order),
-        }
+        return _hydrate_saved(saved.result, session)
 
 
 @router.put("/timetable/saved")
 def save_timetable(payload: SavedResult) -> dict:
-    statement = insert(models.SavedTimetable).values(id=models.SAVED_TIMETABLE_ID, result=payload.model_dump())
+    if payload.schedule is None and (not payload.weeks or payload.lessons is None):
+        raise HTTPException(422, "Thiếu dữ liệu thời khóa biểu để lưu.")
+    compact = _compact_saved(payload.model_dump(exclude_none=True))
+    statement = insert(models.SavedTimetable).values(id=models.SAVED_TIMETABLE_ID, result=compact)
     with SessionLocal.begin() as session:
+        session.execute(text("BEGIN IMMEDIATE"))
         session.execute(statement.on_conflict_do_update(index_elements=["id"], set_={"result": statement.excluded.result}))
     return {"saved": True}
 
@@ -170,6 +201,7 @@ def _solve_timetable_request(time_limit: int) -> dict:
         inputs = load_solver_input(session)
         objective_mode = get_objective_mode(session)
         holidays = {h.date: h.name for h in session.scalars(select(models.SchoolHoliday))}
+        input_fingerprint = compute_input_fingerprint(session)
         start_date, weeks, semester_name = semester.start_date, semester.duration_weeks, semester.name
 
     started = monotonic()
@@ -177,6 +209,9 @@ def _solve_timetable_request(time_limit: int) -> dict:
     result["solve_seconds"] = monotonic() - started
     schedule = result.pop("schedule", None)
     if schedule is not None:
+        result["schedule"] = schedule
+        result["holidays"] = {d.isoformat(): name for d, name in sorted(holidays.items())}
+        result["input_fingerprint"] = input_fingerprint
         result["weeks"], result["lessons"] = expand_to_semester(schedule, start_date, weeks, holidays)
         result["semester"] = {
             "name": semester_name,
@@ -197,6 +232,13 @@ def _solve_timetable_request(time_limit: int) -> dict:
             subject_order=list(inputs["subject_names"].values()),
         )
     return result
+
+
+def _active_run_locked() -> tuple[UUID, SolveRun] | None:
+    return next(
+        ((k, r) for k, r in solve_runs.items() if r.result is None and not r.cancelled and r.process.poll() is None),
+        None,
+    )
 
 
 def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
@@ -244,10 +286,25 @@ def shutdown_solve_runs() -> None:
             run.process.wait()
 
 
+@router.get("/solve/active")
+def get_active_solve(response: Response) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    with solve_runs_lock:
+        active = _active_run_locked()
+        if active is None:
+            return {"active": False}
+        run_id, run = active
+        return {
+            "active": True,
+            "run_id": run_id.hex,
+            "time_limit": run.time_limit,
+            "elapsed_seconds": max(0, int(monotonic() - run.started_at)),
+        }
+
+
 @router.post("/solve")
 def solve(
     response: Response,
-    background_tasks: BackgroundTasks,
     time_limit: Annotated[int, Query(ge=1, le=3600)] = 30,
     run_id: UUID | None = None,
 ) -> dict:
@@ -257,21 +314,20 @@ def solve(
 
     with solve_runs_lock:
         now = monotonic()
-        for expired_id in [
-            key for key, run in solve_runs.items()
-            if run.expires_at is not None and run.expires_at <= now
-        ]:
+        for expired_id in [k for k, r in solve_runs.items() if r.expires_at is not None and r.expires_at <= now]:
             del solve_runs[expired_id]
         run = solve_runs.get(run_id)
         if run is None:
+            if _active_run_locked() is not None:
+                raise HTTPException(409, "Đang có một lượt xếp lịch khác đang chạy. Hãy chờ xong hoặc bấm Dừng bộ giải.")
             logger.info("Đã nhận yêu cầu xếp lịch | run_id=%s | giới hạn=%ss", run_id.hex, time_limit)
             process = Popen(
                 [sys.executable, "-m", "app.routes.timetable", str(time_limit)],
                 cwd=Path(__file__).resolve().parents[2],
                 stdout=PIPE,
             )
-            run = solve_runs[run_id] = SolveRun(process, time_limit)
-            background_tasks.add_task(collect_solve_result, run_id, run)
+            run = solve_runs[run_id] = SolveRun(process, time_limit, now)
+            Thread(target=collect_solve_result, args=(run_id, run), daemon=True).start()
         elif run.time_limit != time_limit:
             raise HTTPException(409, "Mã lượt giải đã được dùng với giới hạn khác.")
     response.status_code = 202
@@ -341,7 +397,9 @@ def export_timetable(grid: WeeklyGrid):
 
 
 if __name__ == "__main__":
-    # stdout chứa JSON trả về cho tiến trình cha, log đi qua stderr.
+    # Chuyển mọi print phụ sang stderr, chỉ ghi JSON sạch ra stdout ban đầu.
+    real_stdout = sys.stdout
+    sys.stdout = sys.stderr
     log_config_path = Path(__file__).resolve().parents[2] / "uvicorn-log.json"
     dictConfig(json.loads(log_config_path.read_text(encoding="utf-8")))
-    print(json.dumps(_solve_timetable_request(int(sys.argv[1]))))
+    real_stdout.write(json.dumps(_solve_timetable_request(int(sys.argv[1])), separators=(",", ":")))

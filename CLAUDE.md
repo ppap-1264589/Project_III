@@ -4,7 +4,7 @@
 
 Local Vietnamese web app for managing school data in SQLite and generating a lower-secondary school timetable. Reply in Vietnamese and preserve existing API field names where possible.
 
-Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQLAlchemy, SQLite, OpenPyXL (for timetable export), and OR-Tools CP-SAT. The runtime serves the checked-in admin bundle. Rebuild it with `node frontend/build_admin.cjs` after changing an admin source module. Static assets and HTML pages send `Cache-Control: no-cache` with ETag revalidation, so no `?v=` query strings are needed.
+Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQLAlchemy, SQLite, OpenPyXL (for timetable export), and OR-Tools CP-SAT. `/admin` loads `frontend/admin.js` and its ES modules directly (no Node/bundle build step needed). Static assets and HTML pages send `Cache-Control: no-cache` with ETag revalidation, so no `?v=` query strings are needed.
 
 | Page | Purpose |
 | --- | --- |
@@ -42,6 +42,6 @@ Run `run.bat` from the repository root. The stack uses Python 3.10+, FastAPI, SQ
 ## Weekly results, shared statistics, and export
 
 - `/api/solve` supports inline and background subprocess execution (`run_id`), SSE events (`/api/solve/{run_id}/events`), and cancellation (`DELETE /api/solve/{run_id}`).
-- `/api/timetable/saved` stores and reloads the single saved SQLite snapshot; `/api/timetable/stats` serves shared sample-week statistics computed by `timetable_stats.py` (including `day_totals` per weekday with automatic backfill for older saved snapshots).
+- `/api/timetable/saved` stores and reloads the single saved SQLite snapshot; `/api/timetable/stats` serves shared sample-week statistics computed by `timetable_stats.py` (including `day_totals` per weekday).
 - `frontend/teacher-subject-loads.js` renders the shared stats tables on both `/` and `/timetable`: the teacher stats table labels gaps as `Tiết trống xen kẽ` with a `<tfoot>` totals row (weekly periods + total interleaved gaps), and the teacher daily distribution table includes a `<tfoot>` row summarizing per-day taught periods (`day_totals`) and `Buổi 1 tiết` while leaving row-only columns (`Ngày dạy`, `Buổi dạy`, `Tiết/ngày`) as `—`.
 - `POST /api/timetable/export` uses `timetable_export.py` to export one displayed weekly grid (class or teacher) to XLSX.
