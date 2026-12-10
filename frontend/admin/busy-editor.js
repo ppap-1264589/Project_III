@@ -71,8 +71,21 @@ export function renderBusyEditor(
   const entities = cfg.entities(tables);
   const slots = (tables.KhungGio || []).filter((row) => row.thu);
   const lessons = slots.filter((row) => row.loai_khung === LESSON);
+  const axisBar = onSwitchAxis
+    ? `<div class="row busy-axis-bar" role="group" aria-label="Góc nhìn">${AXIS_TABS.map((axis) => {
+      const active = axis.table === table;
+      return `<button type="button" data-busy-axis="${axis.table}" aria-pressed="${active}"${active ? "" : ' class="secondary"'}>${escapeHtml(axis.label)}</button>`;
+    }).join("")}</div>`
+    : "";
+  const bindAxisTabs = () => {
+    if (!onSwitchAxis) return;
+    for (const axisButton of wrap.querySelectorAll("[data-busy-axis]")) {
+      axisButton.onclick = () => onSwitchAxis(axisButton.dataset.busyAxis);
+    }
+  };
   if (!entities.length || !lessons.length) {
-    wrap.innerHTML = `<p class="status empty-grid">${escapeHtml(cfg.emptyMessage)}</p>`;
+    wrap.innerHTML = `${axisBar}<p class="status empty-grid">${escapeHtml(cfg.emptyMessage)}</p>`;
+    bindAxisTabs();
     return;
   }
 
@@ -121,13 +134,6 @@ export function renderBusyEditor(
     }).join("");
   }
 
-  const axisBar = onSwitchAxis
-    ? `<div class="row busy-axis-bar" role="group" aria-label="Góc nhìn">${AXIS_TABS.map((axis) => {
-      const active = axis.table === table;
-      return `<button type="button" data-busy-axis="${axis.table}" aria-pressed="${active}"${active ? "" : ' class="secondary"'}>${escapeHtml(axis.label)}</button>`;
-    }).join("")}</div>`
-    : "";
-
   wrap.innerHTML = `
     ${axisBar}
     <div class="ts-tools">
@@ -141,11 +147,7 @@ export function renderBusyEditor(
     <div class="busy-timeline">${renderWeeklyTimeline(days, dayHeading, daySlots)}</div>
     <aside class="busy-inspector" data-busy-inspector role="dialog" aria-label="Chi tiết khung giờ" hidden></aside>`;
 
-  if (onSwitchAxis) {
-    for (const axisButton of wrap.querySelectorAll("[data-busy-axis]")) {
-      axisButton.onclick = () => onSwitchAxis(axisButton.dataset.busyAxis);
-    }
-  }
+  bindAxisTabs();
 
   const picker = wrap.querySelector("[data-busy-picker]");
   const board = wrap.querySelector(".ts-board");

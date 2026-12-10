@@ -96,11 +96,15 @@ def apply_table_changes(session: Session, before: dict, after: dict) -> None:
 
     for model, removed, _, _ in reversed(changes.values()):
         for key in removed:
-            session.delete(session.get(model, key))
+            row = session.get(model, key)
+            if row is not None:
+                session.delete(row)
         session.flush()
     for model, _, added, updated in changes.values():
         for key, values in updated.items():
             row = session.get(model, key)
+            if row is None:
+                continue
             for attr, value in values.items():
                 setattr(row, attr, value)
         session.add_all(model(**values) for values in added)

@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import json
 import logging
 from pathlib import Path
@@ -49,3 +50,39 @@ def checkpoint_database(target_engine=engine, mode: str = "TRUNCATE") -> None:
 
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def _begin_sqlite_transaction(session, statement: str) -> None:
+    bind = session.get_bind()
+    if bind is None or bind.dialect.name != "sqlite":
+        return
+    connection = session.connection()
+    raw = getattr(connection.connection, "driver_connection", None)
+    if raw is None or not getattr(raw, "in_transaction", False):
+        connection.exec_driver_sql(statement)
+
+
+@contextmanager
+def read_session(session_factory=None):
+    """Mở phiên chỉ đọc trong cùng một snapshot SQLite và rollback sạch khi thoát."""
+    factory = SessionLocal if session_factory is None else session_factory
+    with factory() as session:
+        _begin_sqlite_transaction(session, "BEGIN")
+        try:
+            yield session
+        finally:
+            session.rollback()
+
+
+@contextmanager
+def write_session(session_factory=None):
+    """Mở phiên ghi với khóa `BEGIN IMMEDIATE` trên SQLite, tự commit/rollback."""
+    factory = SessionLocal if session_factory is None else session_factory
+    with factory() as session:
+        _begin_sqlite_transaction(session, "BEGIN IMMEDIATE")
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise

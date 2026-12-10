@@ -923,6 +923,10 @@ button[data-indirect-locked="true"]:not(.busy-lesson):hover {
   padding: 12px 14px 2px;
 }
 
+.busy-axis-bar + .empty-grid {
+  margin: 10px 14px 14px;
+}
+
 .busy-impact { margin: 0 14px 12px; }
 .busy-impact-summary { font-weight: 600; }
 .busy-impact-warnings { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }

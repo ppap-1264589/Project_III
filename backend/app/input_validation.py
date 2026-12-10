@@ -179,6 +179,7 @@ def validate_tables(tables: dict[str, list[dict]]) -> dict[str, Any]:
         errors.append(_error("SEMESTER_ROW_COUNT", "Cần đúng một dòng cấu hình học kỳ đang sử dụng.", "HocKy"))
     else:
         sem = semester_rows[0]
+        require("HocKy", 1, sem, "hoc_ky_id")
         require("HocKy", 1, sem, "ten_hoc_ky")
         if not _valid_iso_date(sem.get("ngay_bat_dau")):
             errors.append(_error("INVALID_SEMESTER_START_DATE", "Ngày bắt đầu học kỳ phải là một ngày hợp lệ.", "HocKy", 1, "ngay_bat_dau"))
@@ -186,6 +187,7 @@ def validate_tables(tables: dict[str, list[dict]]) -> dict[str, Any]:
             errors.append(_error("INVALID_SEMESTER_WEEKS", "Số tuần học kỳ phải là số nguyên từ 1 đến 52.", "HocKy", 1, "so_tuan"))
 
     for i, row in enumerate(parsed["NgayNghi"], 1):
+        require("NgayNghi", i, row, "ngay_nghi_id")
         require("NgayNghi", i, row, "ten_ngay_nghi")
         if not _valid_iso_date(row.get("ngay")):
             msg = "Chưa nhập ngày nghỉ." if is_empty(row.get("ngay")) else "Ngày nghỉ không tồn tại hoặc sai định dạng."

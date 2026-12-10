@@ -1,14 +1,15 @@
 """API quản lý dữ liệu đầu vào: sửa trên lưới, cài đặt, thống kê."""
 import re
 from datetime import timedelta
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from .. import models
-from ..database import SessionLocal
+from ..database import SessionLocal, read_session, write_session
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY,
     OBJECTIVE_MODE_KEY, apply_table_changes, clear_all, get_maximum, get_minimum, get_objective_mode,
@@ -17,11 +18,13 @@ from ..db_io import (
 from ..input_schema import SHEETS
 from ..input_validation import validate_tables
 from .data_storage import prune_removed_references
+from .lesson_blocks import BlockChoice, apply_block_rules_in_session
 
 router = APIRouter(prefix="/api")
 TEACHING_LOAD_PATH = "/timetable/constraints/teaching-load"
 OBJECTIVE_PATH = "/timetable/objective"
 ADMIN_DATA_PATH = "/timetable/admin-data"
+ADMIN_SAVE_ALL_PATH = "/timetable/admin-save-all"
 
 
 class TeachingLoadUpdate(BaseModel):
@@ -44,38 +47,40 @@ def read_teaching_load(session) -> dict:
     }
 
 
+def _apply_teaching_load_in_session(session, changes: dict) -> dict:
+    settings = read_teaching_load(session) | changes
+    for min_key, max_key, unit in [
+        (MINIMUM_KEY, MAXIMUM_KEY, "tuần"),
+        (DAILY_MINIMUM_KEY, DAILY_MAXIMUM_KEY, "ngày"),
+    ]:
+        minimum, maximum = settings[min_key], settings[max_key]
+        if minimum is not None and maximum is not None and minimum > maximum:
+            raise HTTPException(422, f"Mức tối thiểu theo {unit} không được lớn hơn mức tối đa.")
+    for key, value in changes.items():
+        item = session.get(models.AppSetting, key)
+        if key == MINIMUM_KEY and value is None:
+            value = ""  # Phân biệt bỏ giới hạn với chưa từng cấu hình.
+        if value is None:
+            if item is not None:
+                session.delete(item)
+        elif item is None:
+            session.add(models.AppSetting(key=key, value=str(value)))
+        else:
+            item.value = str(value)
+    return settings
+
+
 @router.get(TEACHING_LOAD_PATH)
 def get_teaching_load() -> dict:
-    with SessionLocal() as session:
-        session.execute(text("BEGIN"))
+    with read_session(SessionLocal) as session:
         return read_teaching_load(session)
 
 
 @router.patch(TEACHING_LOAD_PATH)
 def update_teaching_load(payload: TeachingLoadUpdate) -> dict:
     changes = payload.model_dump(exclude_unset=True)
-    with SessionLocal.begin() as session:
-        session.execute(text("BEGIN IMMEDIATE"))
-        settings = read_teaching_load(session) | changes
-        for min_key, max_key, unit in [
-            (MINIMUM_KEY, MAXIMUM_KEY, "tuần"),
-            (DAILY_MINIMUM_KEY, DAILY_MAXIMUM_KEY, "ngày"),
-        ]:
-            minimum, maximum = settings[min_key], settings[max_key]
-            if minimum is not None and maximum is not None and minimum > maximum:
-                raise HTTPException(422, f"Mức tối thiểu theo {unit} không được lớn hơn mức tối đa.")
-        for key, value in changes.items():
-            item = session.get(models.AppSetting, key)
-            if key == MINIMUM_KEY and value is None:
-                value = ""  # Phân biệt bỏ giới hạn với chưa từng cấu hình.
-            if value is None:
-                if item is not None:
-                    session.delete(item)
-            elif item is None:
-                session.add(models.AppSetting(key=key, value=str(value)))
-            else:
-                item.value = str(value)
-    return settings
+    with write_session(SessionLocal) as session:
+        return _apply_teaching_load_in_session(session, changes)
 
 
 class ObjectiveUpdate(BaseModel):
@@ -85,14 +90,13 @@ class ObjectiveUpdate(BaseModel):
 
 @router.get(OBJECTIVE_PATH)
 def get_objective() -> dict:
-    with SessionLocal() as session:
+    with read_session(SessionLocal) as session:
         return {OBJECTIVE_MODE_KEY: get_objective_mode(session)}
 
 
 @router.put(OBJECTIVE_PATH)
 def update_objective(payload: ObjectiveUpdate) -> dict:
-    with SessionLocal.begin() as session:
-        session.execute(text("BEGIN IMMEDIATE"))
+    with write_session(SessionLocal) as session:
         session.merge(models.AppSetting(key=OBJECTIVE_MODE_KEY, value=str(payload.objective_mode)))
     return payload.model_dump()
 
@@ -101,7 +105,7 @@ def update_objective(payload: ObjectiveUpdate) -> dict:
 
 @router.get("/data/summary")
 def data_summary() -> dict:
-    with SessionLocal() as session:
+    with read_session(SessionLocal) as session:
         def count(model):
             return session.scalar(select(func.count()).select_from(model)) or 0
 
@@ -132,8 +136,7 @@ def data_summary() -> dict:
 @router.get(ADMIN_DATA_PATH)
 def get_admin_data() -> dict:
     """Trả toàn bộ bảng dữ liệu và giờ bận trong một request cho trang /admin."""
-    with SessionLocal() as session:
-        session.execute(text("BEGIN"))
+    with read_session(SessionLocal) as session:
         tables = read_all(session)
         has_clearable_data = any(tables.values()) or has_saved_timetable(session)
         return {
@@ -148,7 +151,22 @@ AUTO_ID = {
     "Lop": ("lop_id", "CLS-"),
     "Mon": ("mon_id", "SUB-"),
     "GiaoVien": ("giao_vien_id", "TCH-"),
+    "HocKy": ("hoc_ky_id", "HK-"),
+    "NgayNghi": ("ngay_nghi_id", "NN-"),
 }
+
+
+class AdminDataPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tables: dict[str, list[dict[str, Any]]] = Field(min_length=1)
+
+
+class AdminSaveAllPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tables: dict[str, list[dict[str, Any]]] | None = None
+    teaching_load: TeachingLoadUpdate | None = None
+    lesson_blocks: list[BlockChoice] | None = None
+    objective_mode: int | None = Field(default=None, ge=0, le=1)
 
 
 def fill_auto_ids(tables: dict) -> None:
@@ -169,16 +187,13 @@ def fill_auto_ids(tables: dict) -> None:
             next_number += 1
 
 
-@router.patch(ADMIN_DATA_PATH)
-def save_admin_changes(payload: dict) -> dict:
-    """Kiểm tra và lưu một hoặc nhiều bảng dữ liệu/giờ bận trong cùng một giao dịch."""
-    changes = payload.get("tables")
+def _normalize_table_changes(changes: Any) -> dict[str, list[dict[str, Any]]]:
     if not isinstance(changes, dict) or not changes or set(changes) - SHEETS.keys():
         raise HTTPException(422, "Cần gửi ít nhất một bảng dữ liệu hợp lệ.")
     for name, rows in changes.items():
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise HTTPException(422, f"Bảng {name} phải là danh sách các dòng dữ liệu.")
-    changes = {
+    return {
         name: [
             row for row in rows
             if any(
@@ -189,51 +204,106 @@ def save_admin_changes(payload: dict) -> dict:
         for name, rows in changes.items()
     }
 
+
+def _apply_admin_tables_in_session(
+    session,
+    changes: dict[str, list[dict[str, Any]]],
+    *,
+    upcoming_block_keys: set[tuple[str, str]] | None = None,
+) -> dict:
+    before = read_all(session)
+    tables = before | changes
+    fill_auto_ids(tables)
+    removed, removed_references = prune_removed_references(tables, before)
+    validation = validate_tables(tables)
+    errors = validation["errors"]
+    if "HocKy" not in changes and not before["HocKy"]:
+        errors = [issue for issue in errors if issue["code"] != "SEMESTER_ROW_COUNT"]
+    if errors:
+        raise HTTPException(422, detail={
+            "message": "Có lỗi dữ liệu. Chưa lưu thay đổi.",
+            "errors": errors,
+        })
+    affected = changes.keys() | removed.keys()
+    after = before | {name: validation["data"][name] for name in affected}
+
+    after_classes = {r["lop_id"] for r in after["Lop"]}
+    after_subjects = {r["mon_id"] for r in after["Mon"]}
+    before_demands = {(r["lop_id"], r["mon_id"]): int(r["so_tiet_tuan"]) for r in before["NhuCau"]}
+    after_demands = {(r["lop_id"], r["mon_id"]): int(r["so_tiet_tuan"]) for r in after["NhuCau"]}
+    pending_keys = upcoming_block_keys or set()
+    removed_blocks = outdated_blocks = 0
+    for rule in session.scalars(select(models.LessonBlockRule)):
+        key = (rule.class_id, rule.subject_id)
+        if rule.class_id not in after_classes or rule.subject_id not in after_subjects:
+            removed_blocks += 1
+        elif key in before_demands and key not in after_demands:
+            session.delete(rule)
+            removed_blocks += 1
+        elif "NhuCau" in affected and key in after_demands and key not in pending_keys and sum(rule.sizes) != after_demands[key]:
+            outdated_blocks += 1
+    if removed_blocks:
+        session.flush()
+        removed["CumTiet"] = removed_blocks
+
+    apply_table_changes(session, before, after)
+    return {
+        "tables": read_all(session, affected),
+        "removed": removed,
+        "removed_references": removed_references,
+        "outdated_block_rules": outdated_blocks,
+        "has_clearable_data": any(after.values()) or has_saved_timetable(session),
+    }
+
+
+@router.patch(ADMIN_DATA_PATH)
+def save_admin_changes(payload: AdminDataPatch) -> dict:
+    """Kiểm tra và lưu một hoặc nhiều bảng dữ liệu/giờ bận trong cùng một giao dịch."""
+    raw_changes = payload.tables if isinstance(payload, AdminDataPatch) else payload.get("tables")
+    changes = _normalize_table_changes(raw_changes)
     try:
-        with SessionLocal.begin() as session:
-            session.execute(text("BEGIN IMMEDIATE"))
-            before = read_all(session)
-            tables = before | changes
-            fill_auto_ids(tables)
-            removed, removed_references = prune_removed_references(tables, before)
-            validation = validate_tables(tables)
-            errors = validation["errors"]
-            if "HocKy" not in changes and not before["HocKy"]:
-                errors = [issue for issue in errors if issue["code"] != "SEMESTER_ROW_COUNT"]
-            if errors:
-                raise HTTPException(422, detail={
-                    "message": "Có lỗi dữ liệu. Chưa lưu thay đổi.",
-                    "errors": errors,
-                })
-            affected = changes.keys() | removed.keys()
-            after = before | {name: validation["data"][name] for name in affected}
+        with write_session(SessionLocal) as session:
+            return _apply_admin_tables_in_session(session, changes)
+    except IntegrityError as exc:
+        raise HTTPException(409, "Không thể lưu do dữ liệu trùng hoặc vi phạm khóa.") from exc
 
-            after_classes = {r["lop_id"] for r in after["Lop"]}
-            after_subjects = {r["mon_id"] for r in after["Mon"]}
-            before_demands = {(r["lop_id"], r["mon_id"]): int(r["so_tiet_tuan"]) for r in before["NhuCau"]}
-            after_demands = {(r["lop_id"], r["mon_id"]): int(r["so_tiet_tuan"]) for r in after["NhuCau"]}
-            removed_blocks = outdated_blocks = 0
-            for rule in session.scalars(select(models.LessonBlockRule)):
-                key = (rule.class_id, rule.subject_id)
-                if rule.class_id not in after_classes or rule.subject_id not in after_subjects:
-                    removed_blocks += 1
-                elif key in before_demands and key not in after_demands:
-                    session.delete(rule)
-                    removed_blocks += 1
-                elif "NhuCau" in affected and key in after_demands and sum(rule.sizes) != after_demands[key]:
-                    outdated_blocks += 1
-            if removed_blocks:
-                session.flush()
-                removed["CumTiet"] = removed_blocks
 
-            apply_table_changes(session, before, after)
-            return {
-                "tables": read_all(session, affected),
-                "removed": removed,
-                "removed_references": removed_references,
-                "outdated_block_rules": outdated_blocks,
-                "has_clearable_data": any(after.values()) or has_saved_timetable(session),
-            }
+@router.post(ADMIN_SAVE_ALL_PATH)
+def save_all_admin_changes(payload: AdminSaveAllPayload) -> dict:
+    """Lưu nguyên tử (1 giao dịch) toàn bộ bảng dữ liệu, định mức tiết, cụm tiết và hàm mục tiêu."""
+    if (
+        payload.tables is None
+        and payload.teaching_load is None
+        and payload.lesson_blocks is None
+        and payload.objective_mode is None
+    ):
+        raise HTTPException(422, "Không có thay đổi nào để lưu.")
+
+    normalized_tables = _normalize_table_changes(payload.tables) if payload.tables is not None else None
+    teaching_load_changes = (
+        payload.teaching_load.model_dump(exclude_unset=True)
+        if payload.teaching_load is not None else None
+    )
+    upcoming_block_keys = {
+        (choice.class_id, choice.subject_id)
+        for choice in (payload.lesson_blocks or ())
+    }
+
+    try:
+        with write_session(SessionLocal) as session:
+            result: dict[str, Any] = {}
+            if normalized_tables is not None:
+                result["grid"] = _apply_admin_tables_in_session(
+                    session, normalized_tables, upcoming_block_keys=upcoming_block_keys,
+                )
+            if teaching_load_changes is not None:
+                result["teaching_load"] = _apply_teaching_load_in_session(session, teaching_load_changes)
+            if payload.lesson_blocks is not None:
+                result["lesson_blocks"] = apply_block_rules_in_session(session, payload.lesson_blocks)
+            if payload.objective_mode is not None:
+                session.merge(models.AppSetting(key=OBJECTIVE_MODE_KEY, value=str(payload.objective_mode)))
+                result["objective_mode"] = payload.objective_mode
+            return result
     except IntegrityError as exc:
         raise HTTPException(409, "Không thể lưu do dữ liệu trùng hoặc vi phạm khóa.") from exc
 
@@ -241,7 +311,7 @@ def save_admin_changes(payload: dict) -> dict:
 @router.delete(ADMIN_DATA_PATH)
 def clear_all_data() -> dict:
     """Xóa sạch dữ liệu đầu vào và các ràng buộc cụm theo lớp–môn."""
-    with SessionLocal.begin() as session:
+    with write_session(SessionLocal) as session:
         clear_all(session)
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None:

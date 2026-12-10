@@ -1,10 +1,11 @@
 """API xếp thời khóa biểu: giải 1 tuần mẫu rồi nhân ra cả học kỳ."""
+import asyncio
+from collections import deque
 import datetime as dt
 import json
 import logging
 import sys
-from asyncio import sleep
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from logging.config import dictConfig
 from pathlib import Path
@@ -17,12 +18,12 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
 from .. import models
 from ..calendar_expand import expand_to_semester
-from ..database import SessionLocal
+from ..database import SessionLocal, read_session, write_session
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, compute_input_fingerprint,
     get_maximum, get_minimum, get_objective_mode, get_optional_limit, has_saved_timetable,
@@ -47,6 +48,7 @@ class SolveRun:
     status_code: int = 200
     result: dict | None = None
     expires_at: float | None = None
+    subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = field(default_factory=set)
 
 
 solve_runs: dict[UUID, SolveRun] = {}
@@ -105,7 +107,7 @@ def _hydrate_saved(raw: dict, session) -> dict:
 
 @router.head("/timetable/saved")
 def saved_timetable_status():
-    with SessionLocal() as session:
+    with read_session(SessionLocal) as session:
         exists = has_saved_timetable(session)
     return Response(status_code=200 if exists else 204)
 
@@ -113,8 +115,7 @@ def saved_timetable_status():
 @router.get("/timetable/stats")
 def get_timetable_stats() -> dict:
     """Trả thống kê tuần mẫu của thời khóa biểu đã lưu (gọn nhẹ cho Trang chủ)."""
-    with SessionLocal() as session:
-        session.execute(text("BEGIN"))
+    with read_session(SessionLocal) as session:
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is not None and isinstance(saved.result, dict) and isinstance(saved.result.get("stats"), dict):
             fp = saved.result.get("input_fingerprint")
@@ -141,8 +142,7 @@ def get_timetable_stats() -> dict:
 
 @router.get("/timetable/saved")
 def load_saved_timetable() -> dict:
-    with SessionLocal() as session:
-        session.execute(text("BEGIN"))
+    with read_session(SessionLocal) as session:
         saved = session.get(models.SavedTimetable, models.SAVED_TIMETABLE_ID)
         if saved is None:
             raise HTTPException(status_code=404, detail="Chưa có thời khóa biểu đã lưu.")
@@ -155,8 +155,7 @@ def save_timetable(payload: SavedResult) -> dict:
         raise HTTPException(422, "Thiếu dữ liệu thời khóa biểu để lưu.")
     compact = _compact_saved(payload.model_dump(exclude_none=True))
     statement = insert(models.SavedTimetable).values(id=models.SAVED_TIMETABLE_ID, result=compact)
-    with SessionLocal.begin() as session:
-        session.execute(text("BEGIN IMMEDIATE"))
+    with write_session(SessionLocal) as session:
         session.execute(statement.on_conflict_do_update(index_elements=["id"], set_={"result": statement.excluded.result}))
     return {"saved": True}
 
@@ -193,8 +192,7 @@ def load_solver_input(session) -> dict:
 
 
 def _solve_timetable_request(time_limit: int) -> dict:
-    with SessionLocal() as session:
-        session.execute(text("BEGIN"))
+    with read_session(SessionLocal) as session:
         semester = session.scalars(select(models.SemesterConfig)).first()
         if semester is None:
             return missing_semester_result()
@@ -259,13 +257,53 @@ def _terminate_process(process: Popen, timeout: float) -> None:
         process.wait()
 
 
+def _notify_subscribers(subscribers: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]]) -> None:
+    for loop, event in subscribers:
+        try:
+            loop.call_soon_threadsafe(event.set)
+        except RuntimeError:
+            pass
+
+
+def _drain_stderr(stream, tail: deque[str]) -> None:
+    if stream is None:
+        return
+    try:
+        for raw_line in iter(stream.readline, b""):
+            text_line = raw_line.decode("utf-8", errors="replace")
+            tail.append(text_line.rstrip())
+            try:
+                sys.stderr.write(text_line)
+                sys.stderr.flush()
+            except OSError:
+                pass
+    finally:
+        try:
+            stream.close()
+        except OSError:
+            pass
+
+
 def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
     process = run.process
+    stderr_tail: deque[str] = deque(maxlen=20)
+    stderr_thread = None
+    if process.stderr is not None:
+        stderr_thread = Thread(target=_drain_stderr, args=(process.stderr, stderr_tail), daemon=True)
+        stderr_thread.start()
     try:
-        output, _ = process.communicate()
+        output = process.stdout.read() if process.stdout is not None else b""
+        if process.stdout is not None:
+            process.stdout.close()
+        process.wait()
+        if stderr_thread is not None:
+            stderr_thread.join(timeout=2)
         if process.returncode == 0:
             status_code, result = 200, json.loads(output)
         else:
+            if stderr_tail and not run.cancelled:
+                logger.error("Tiến trình bộ giải thoát lỗi (mã %s) | run_id=%s\n%s",
+                             process.returncode, run_id.hex, "\n".join(stderr_tail))
             status_code, result = 500, {"detail": "Bộ giải đã kết thúc mà chưa trả kết quả."}
     except Exception:
         logger.exception("Lỗi khi đọc kết quả xếp lịch | run_id=%s", run_id.hex)
@@ -280,17 +318,24 @@ def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
         run.status_code = status_code
         run.result = result
         run.expires_at = monotonic() + SOLVE_RESULT_TTL
+        subscribers = list(run.subscribers)
+        run.subscribers.clear()
+    _notify_subscribers(subscribers)
     logger.info("Đã kết thúc xếp lịch | run_id=%s | trạng thái=%s",
                 run_id.hex, result.get("status", f"HTTP {status_code}"))
 
 
 def shutdown_solve_runs() -> None:
     """Dừng các tiến trình bộ giải đang chạy khi máy chủ tắt."""
+    subscribers = []
     with solve_runs_lock:
         active = [run for run in solve_runs.values() if run.result is None and run.process.poll() is None]
         for run in active:
             run.cancelled = True
             run.process.terminate()
+            subscribers.extend(run.subscribers)
+            run.subscribers.clear()
+    _notify_subscribers(subscribers)
     for run in active:
         _terminate_process(run.process, timeout=3)
 
@@ -334,6 +379,7 @@ def solve(
                 [sys.executable, "-m", "app.routes.timetable", str(time_limit)],
                 cwd=Path(__file__).resolve().parents[2],
                 stdout=PIPE,
+                stderr=PIPE,
             )
             run = solve_runs[run_id] = SolveRun(process, time_limit, now)
             Thread(target=collect_solve_result, args=(run_id, run), daemon=True).start()
@@ -345,7 +391,7 @@ def solve(
 
 
 @router.get("/solve/{run_id}")
-async def get_solve_result(run_id: UUID, response: Response) -> dict:
+def get_solve_result(run_id: UUID, response: Response) -> dict:
     response.headers["Cache-Control"] = "no-store"
     with solve_runs_lock:
         run = _get_run_locked(run_id)
@@ -358,22 +404,32 @@ async def get_solve_result(run_id: UUID, response: Response) -> dict:
 
 @router.get("/solve/{run_id}/events")
 async def solve_events(run_id: UUID) -> StreamingResponse:
+    loop = asyncio.get_running_loop()
+    done_event = asyncio.Event()
+    subscriber = (loop, done_event)
     with solve_runs_lock:
         run = _get_run_locked(run_id)
+        if run.result is not None:
+            done_event.set()
+        else:
+            run.subscribers.add(subscriber)
 
     async def events():
-        next_heartbeat = monotonic()
-        while True:
-            with solve_runs_lock:
-                finished = run.result is not None
-            if finished:
+        try:
+            if done_event.is_set():
                 yield "event: complete\ndata: {}\n\n"
                 return
-            now = monotonic()
-            if now >= next_heartbeat:
-                yield "event: heartbeat\ndata: {}\n\n"
-                next_heartbeat = now + 10
-            await sleep(0.5)
+            yield "event: heartbeat\ndata: {}\n\n"
+            while True:
+                try:
+                    await asyncio.wait_for(done_event.wait(), timeout=10.0)
+                    yield "event: complete\ndata: {}\n\n"
+                    return
+                except asyncio.TimeoutError:
+                    yield "event: heartbeat\ndata: {}\n\n"
+        finally:
+            with solve_runs_lock:
+                run.subscribers.discard(subscriber)
 
     return StreamingResponse(
         events(),
@@ -383,7 +439,7 @@ async def solve_events(run_id: UUID) -> StreamingResponse:
 
 
 @router.delete("/solve/{run_id}", status_code=204)
-async def stop_solve(run_id: UUID) -> Response:
+def stop_solve(run_id: UUID) -> Response:
     with solve_runs_lock:
         run = _get_run_locked(run_id, no_store_error=False)
         if run.result is None and not run.cancelled and run.process.poll() is None:

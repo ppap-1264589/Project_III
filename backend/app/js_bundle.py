@@ -11,30 +11,26 @@ import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 
 from fastapi import HTTPException, Request, Response
 
 ALLOWED_ENTRIES = frozenset({"app.js", "admin.js", "timetable.js"})
 
 _IMPORT_NAMED_RE = re.compile(
-    r"^[ \t]*import\s*\{([^}]*)\}\s*from\s*([\"'])([^\"']+)\2\s*;?[ \t]*(?:\r?\n|$)",
-    re.MULTILINE,
+    r"[ \t]*import\s*\{([^}]*)\}\s*from\s*([\"'])([^\"']+)\2\s*;?[ \t]*(?:\r?\n|$)",
 )
 _IMPORT_SIDE_EFFECT_RE = re.compile(
-    r"^[ \t]*import\s*([\"'])([^\"']+)\1\s*;?[ \t]*(?:\r?\n|$)",
-    re.MULTILINE,
+    r"[ \t]*import\s*([\"'])([^\"']+)\1\s*;?[ \t]*(?:\r?\n|$)",
 )
 _EXPORT_FN_CLASS_RE = re.compile(
-    r"^([ \t]*)export\s+((?:async\s+)?function|class)\s+([A-Za-z_$][\w$]*)",
-    re.MULTILINE,
+    r"([ \t]*)export\s+((?:async\s+)?function|class)\s+([A-Za-z_$][\w$]*)",
 )
 _EXPORT_VAR_RE = re.compile(
-    r"^([ \t]*)export\s+(const|let|var)\s+",
-    re.MULTILINE,
+    r"([ \t]*)export\s+(const|let|var)\s+",
 )
 _EXPORT_LIST_RE = re.compile(
-    r"^[ \t]*export\s*\{([^}]*)\}\s*;?[ \t]*(?:\r?\n|$)",
-    re.MULTILINE,
+    r"[ \t]*export\s*\{([^}]*)\}\s*;?[ \t]*(?:\r?\n|$)",
 )
 
 _REGEX_PREV_CHARS = frozenset("(,=:![!&|?{};~^+-*%<>")
@@ -51,6 +47,7 @@ class _BundleCacheEntry:
 
 
 _bundle_cache: dict[tuple[Path, str], _BundleCacheEntry] = {}
+_bundle_cache_lock = Lock()
 
 
 def _resolve_module_id(current_id: str, specifier: str) -> str:
@@ -236,11 +233,68 @@ def _transform_module(module_id: str, source: str) -> tuple[str, list[str]]:
                 exported.append((spec, spec))
         return ""
 
-    transformed = _IMPORT_NAMED_RE.sub(replace_named_import, source)
-    transformed = _IMPORT_SIDE_EFFECT_RE.sub(replace_side_effect_import, transformed)
-    transformed = _EXPORT_FN_CLASS_RE.sub(replace_fn_or_class, transformed)
-    transformed = _EXPORT_VAR_RE.sub(replace_var_export, transformed)
-    transformed = _EXPORT_LIST_RE.sub(replace_export_list, transformed)
+    out: list[str] = []
+    n = len(source)
+    i = 0
+    at_line_start = True
+    brace_depth = 0
+
+    while i < n:
+        if at_line_start and brace_depth == 0:
+            if m := _IMPORT_NAMED_RE.match(source, i):
+                out.append(replace_named_import(m))
+                i = m.end()
+                at_line_start = True
+                continue
+            if m := _IMPORT_SIDE_EFFECT_RE.match(source, i):
+                out.append(replace_side_effect_import(m))
+                i = m.end()
+                at_line_start = True
+                continue
+            if m := _EXPORT_FN_CLASS_RE.match(source, i):
+                out.append(replace_fn_or_class(m))
+                i = m.end()
+                at_line_start = False
+                continue
+            if m := _EXPORT_VAR_RE.match(source, i):
+                out.append(replace_var_export(m))
+                i = m.end()
+                at_line_start = False
+                continue
+            if m := _EXPORT_LIST_RE.match(source, i):
+                out.append(replace_export_list(m))
+                i = m.end()
+                at_line_start = True
+                continue
+
+        nxt = _skip_js_literal_or_comment(source, i)
+        if nxt != i:
+            chunk = source[i:nxt]
+            out.append(chunk)
+            if chunk.endswith("\n"):
+                at_line_start = True
+            elif "\n" in chunk:
+                at_line_start = chunk.rsplit("\n", 1)[1].strip() == ""
+            else:
+                at_line_start = False
+            i = nxt
+            continue
+
+        ch = source[i]
+        out.append(ch)
+        if ch == "{":
+            brace_depth += 1
+            at_line_start = False
+        elif ch == "}":
+            brace_depth = max(0, brace_depth - 1)
+            at_line_start = False
+        elif ch == "\n":
+            at_line_start = True
+        elif ch not in " \t\r":
+            at_line_start = False
+        i += 1
+
+    transformed = "".join(out)
 
     if exported:
         seen = set()
@@ -278,7 +332,7 @@ def _collect_bundle(static_dir: Path, entry: str) -> tuple[bytes, tuple[tuple[st
 
     visit(entry)
     definitions = [
-        f'{json.dumps(module_id)}: function (__load) {{\n"use strict";\n{body}\n}}'
+        f'// --- {module_id} ---\n{json.dumps(module_id)}: function (__load) {{\n"use strict";\n{body}\n}}'
         for module_id, body in modules.items()
     ]
     bundle_text = (
@@ -288,14 +342,22 @@ def _collect_bundle(static_dir: Path, entry: str) -> tuple[bytes, tuple[tuple[st
         + ",\n".join(definitions)
         + "\n};\n"
         "const __cache = new Map();\n"
+        "const __loading = new Set();\n"
         "function __load(id) {\n"
         "  if (__cache.has(id)) return __cache.get(id);\n"
-        "  const exports = __modules[id](__load);\n"
-        "  __cache.set(id, exports);\n"
-        "  return exports;\n"
+        '  if (__loading.has(id)) throw new Error("Circular module dependency: " + id);\n'
+        "  __loading.add(id);\n"
+        "  try {\n"
+        "    const exports = __modules[id](__load);\n"
+        "    __cache.set(id, exports);\n"
+        "    return exports;\n"
+        "  } finally {\n"
+        "    __loading.delete(id);\n"
+        "  }\n"
         "}\n"
         f"__load({json.dumps(entry)});\n"
         "})();\n"
+        f"//# sourceURL=/bundles/{entry}\n"
     )
     return bundle_text.encode("utf-8"), tuple(signature_items)
 
@@ -317,14 +379,15 @@ def build_bundle(static_dir: Path, entry: str) -> tuple[bytes, str]:
     if entry not in ALLOWED_ENTRIES:
         raise HTTPException(404, "Không tìm thấy gói JavaScript yêu cầu.")
     key = (static_dir.resolve(), entry)
-    cached = _bundle_cache.get(key)
-    if cached is not None and _signature_matches(static_dir, cached.signature):
-        return cached.content, cached.etag
+    with _bundle_cache_lock:
+        cached = _bundle_cache.get(key)
+        if cached is not None and _signature_matches(static_dir, cached.signature):
+            return cached.content, cached.etag
 
-    content, signature = _collect_bundle(static_dir, entry)
-    etag = f'"{hashlib.sha256(content).hexdigest()[:16]}"'
-    _bundle_cache[key] = _BundleCacheEntry(signature=signature, content=content, etag=etag)
-    return content, etag
+        content, signature = _collect_bundle(static_dir, entry)
+        etag = f'"{hashlib.sha256(content).hexdigest()[:16]}"'
+        _bundle_cache[key] = _BundleCacheEntry(signature=signature, content=content, etag=etag)
+        return content, etag
 
 
 def _etag_matches(header_value: str | None, etag: str) -> bool:

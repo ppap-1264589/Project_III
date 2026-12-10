@@ -103,13 +103,7 @@ function buildPairs(data, state) {
   return pairs;
 }
 
-async function commitBlockRules(data, pending) {
-  const { rules } = await request({
-    rules: pending.map((row) => ({
-      class_id: row.classId, subject_id: row.subjectId,
-      sizes: row.sizes.map(Number), teacher_groups: row.teacherGroups, distribution: row.distribution,
-    })),
-  });
+function syncSavedBlockRules(data, pending, rules) {
   const saved = new Map(rules.map((rule) => [JSON.stringify([rule.class_id, rule.subject_id]), rule]));
   const changedKeys = new Set(pending.map(pairKey));
   data.rules = data.rules.filter((rule) => !changedKeys.has(keyOf(rule.class_id, rule.subject_id))).concat(rules);
@@ -121,6 +115,21 @@ async function commitBlockRules(data, pending) {
     row.distribution = rule?.distribution ?? "same_session";
     resetCard(row);
   }
+}
+
+function buildRulesPayload(pending) {
+  return pending.map((row) => ({
+    class_id: row.classId,
+    subject_id: row.subjectId,
+    sizes: row.sizes.map(Number),
+    teacher_groups: row.teacherGroups,
+    distribution: row.distribution,
+  }));
+}
+
+async function commitBlockRules(data, pending) {
+  const { rules } = await request({ rules: buildRulesPayload(pending) });
+  syncSavedBlockRules(data, pending, rules);
 }
 
 export function hasBlockChanges() {
@@ -145,12 +154,12 @@ export function validateBlockDrafts(demandChanging = false) {
   }
 }
 
-export async function saveBlockDrafts() {
+export async function prepareBlockSavePayload(demandChanging = false) {
   if (activeBlockSession?.isVisible()) {
-    return activeBlockSession.save();
+    return activeBlockSession.preparePayload(demandChanging);
   }
   const state = editorState();
-  if (!Object.values(state.drafts).some(draftChanged)) return false;
+  if (!Object.values(state.drafts).some(draftChanged)) return null;
   const data = await readEditorData();
   const pairs = buildPairs(data, state);
   const pending = [...pairs.values()].filter(changed);
@@ -159,12 +168,34 @@ export async function saveBlockDrafts() {
     if (!row || !changed(row)) delete state.drafts[key];
   }
   persistEditorState(state);
-  if (!pending.length) return false;
-  if (pending.some((row) => row.sizes.length && !validSplit(row))) {
+  if (!pending.length) return null;
+  if (!demandChanging && pending.some((row) => row.sizes.length && !validSplit(row))) {
     throw new Error("Có cách chia cụm chưa khớp số tiết/tuần trong bảng “Cụm tiết liền nhau theo lớp / môn”.");
   }
-  await commitBlockRules(data, pending);
-  for (const row of pending) delete state.drafts[pairKey(row)];
+  return { fromSession: false, data, pending, rulesPayload: buildRulesPayload(pending) };
+}
+
+export function applySavedBlockRules(prepared, rules) {
+  if (!prepared) return;
+  if (prepared.fromSession && prepared.applySaved) {
+    prepared.applySaved(rules);
+    return;
+  }
+  syncSavedBlockRules(prepared.data, prepared.pending, rules);
+  const state = editorState();
+  for (const row of prepared.pending) delete state.drafts[pairKey(row)];
+  persistEditorState(state);
+}
+
+export async function saveBlockDrafts() {
+  if (activeBlockSession?.isVisible()) {
+    return activeBlockSession.save();
+  }
+  const prepared = await prepareBlockSavePayload(false);
+  if (!prepared) return false;
+  await commitBlockRules(prepared.data, prepared.pending);
+  const state = editorState();
+  for (const row of prepared.pending) delete state.drafts[pairKey(row)];
   persistEditorState(state);
   return true;
 }
@@ -751,16 +782,28 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
         throw new Error("Có cách chia cụm chưa khớp số tiết/tuần trong bảng “Cụm tiết liền nhau theo lớp / môn”.");
       }
     },
-    save: async () => {
-      activeBlockSession.validateBeforeSave(false);
+    preparePayload: (demandChanging) => {
+      activeBlockSession.validateBeforeSave(demandChanging);
       const pending = [...pairs.values()].filter(changed);
-      if (!pending.length) return false;
-      await commitBlockRules(data, pending);
-      undoStack.length = 0;
-      drawOverview();
-      drawEditor();
-      rememberState();
-      showMessage("");
+      if (!pending.length) return null;
+      return {
+        fromSession: true,
+        rulesPayload: buildRulesPayload(pending),
+        applySaved: (rules) => {
+          syncSavedBlockRules(data, pending, rules);
+          undoStack.length = 0;
+          drawOverview();
+          drawEditor();
+          rememberState();
+          showMessage("");
+        },
+      };
+    },
+    save: async () => {
+      const prepared = activeBlockSession.preparePayload(false);
+      if (!prepared) return false;
+      const { rules } = await request({ rules: prepared.rulesPayload });
+      prepared.applySaved(rules);
       return true;
     },
   };

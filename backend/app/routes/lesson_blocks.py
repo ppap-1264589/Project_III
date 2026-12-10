@@ -3,11 +3,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
 from .. import models
-from ..database import SessionLocal
+from ..database import SessionLocal, read_session, write_session
 
 router = APIRouter(prefix="/api/timetable/constraints/lesson-blocks")
 PositiveSize = Annotated[int, Field(strict=True, ge=1)]
@@ -59,10 +59,42 @@ def _rule_values(choice):
     return values
 
 
+def apply_block_rules_in_session(session, choices: list[BlockChoice]) -> list[dict]:
+    """Ghi danh sách quy tắc cụm tiết trong phiên đang mở (dùng chung cho PUT lẻ và lưu tất cả)."""
+    if len({(choice.class_id, choice.subject_id) for choice in choices}) != len(choices):
+        raise HTTPException(422, "Danh sách có cặp lớp và môn bị trùng.")
+    saved_rules = []
+    for choice in choices:
+        if session.get(models.Subject, choice.subject_id) is None:
+            raise HTTPException(422, "Môn học không còn tồn tại. Hãy tải lại trang.")
+        school_class = session.get(models.SchoolClass, choice.class_id)
+        if school_class is None:
+            raise HTTPException(422, "Lớp không còn tồn tại. Hãy tải lại trang.")
+        key = (choice.class_id, choice.subject_id)
+        values = _rule_values(choice)
+        if not choice.sizes:
+            rule = session.get(models.LessonBlockRule, key)
+            if rule is not None:
+                session.delete(rule)
+            continue
+        demand = session.get(models.ClassSubjectDemand, key)
+        if demand is None or sum(choice.sizes) != demand.periods_per_week:
+            raise HTTPException(422, f"Tổng số tiết trong các cụm của lớp {school_class.name} "
+                                "phải bằng nhu cầu tiết học đã lưu. Hãy tải lại nếu nhu cầu vừa thay đổi.")
+        statement = insert(models.LessonBlockRule).values(
+            class_id=choice.class_id, subject_id=choice.subject_id,
+            **({"distribution": "same_session"} | values),
+        )
+        saved = session.scalars(statement.on_conflict_do_update(
+            index_elements=["class_id", "subject_id"], set_=values,
+        ).returning(models.LessonBlockRule)).one()
+        saved_rules.append(rule_data(saved))
+    return saved_rules
+
+
 @router.get("")
 def read_block_editor() -> dict:
-    with SessionLocal() as session:
-        session.execute(text("BEGIN"))
+    with read_session(SessionLocal) as session:
         return {
             "subjects": [{"id": row.id, "name": row.name}
                          for row in session.scalars(select(models.Subject).order_by(models.Subject.id))],
@@ -76,35 +108,6 @@ def read_block_editor() -> dict:
 
 @router.put("")
 def save_block_rules(payload: BlockBatchUpdate) -> dict:
-    choices = payload.rules
-    if len({(choice.class_id, choice.subject_id) for choice in choices}) != len(choices):
-        raise HTTPException(422, "Danh sách có cặp lớp và môn bị trùng.")
-    saved_rules = []
-    with SessionLocal.begin() as session:
-        session.execute(text("BEGIN IMMEDIATE"))
-        for choice in choices:
-            if session.get(models.Subject, choice.subject_id) is None:
-                raise HTTPException(422, "Môn học không còn tồn tại. Hãy tải lại trang.")
-            school_class = session.get(models.SchoolClass, choice.class_id)
-            if school_class is None:
-                raise HTTPException(422, "Lớp không còn tồn tại. Hãy tải lại trang.")
-            key = (choice.class_id, choice.subject_id)
-            values = _rule_values(choice)
-            if not choice.sizes:
-                rule = session.get(models.LessonBlockRule, key)
-                if rule is not None:
-                    session.delete(rule)
-                continue
-            demand = session.get(models.ClassSubjectDemand, key)
-            if demand is None or sum(choice.sizes) != demand.periods_per_week:
-                raise HTTPException(422, f"Tổng số tiết trong các cụm của lớp {school_class.name} "
-                                    "phải bằng nhu cầu tiết học đã lưu. Hãy tải lại nếu nhu cầu vừa thay đổi.")
-            statement = insert(models.LessonBlockRule).values(
-                class_id=choice.class_id, subject_id=choice.subject_id,
-                **({"distribution": "same_session"} | values),
-            )
-            saved = session.scalars(statement.on_conflict_do_update(
-                index_elements=["class_id", "subject_id"], set_=values,
-            ).returning(models.LessonBlockRule)).one()
-            saved_rules.append(rule_data(saved))
+    with write_session(SessionLocal) as session:
+        saved_rules = apply_block_rules_in_session(session, payload.rules)
     return {"saved": True, "rules": saved_rules}

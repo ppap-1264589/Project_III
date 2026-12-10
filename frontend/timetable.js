@@ -22,8 +22,12 @@ function semesterEndDate(semester) {
 
 const dayNames = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"];
 const periodKey = ({ session, period }) => JSON.stringify([session, period]);
+const lessonsDetails = document.querySelector(".timetable-lessons");
 let schedule;
 let currentGrid;
+let currentWeek = null;
+let currentWeekLessons = [];
+let renderedLessonsWeek = null;
 
 function subjectEntries() {
   const fromStats = schedule.stats?.class_subject_matrix?.subjects;
@@ -39,7 +43,7 @@ function subjectEntries() {
     .map((name) => [name, name]);
 }
 
-function populateEntities() {
+function populateEntities(renderNow = true) {
   const view = $("viewSelect").value;
   let entries;
   if (view === "class") {
@@ -58,10 +62,12 @@ function populateEntities() {
   $("entitySelect").replaceChildren(...entries.map(([id, name]) => new Option(
     view === "teacher" ? formatTeacherLabel(id, name) : (name || id), id,
   )));
-  showWeek();
+  if (renderNow) showGrid();
 }
 
-function showGrid(week, lessons) {
+function showGrid(week = currentWeek, lessons = currentWeekLessons) {
+  if (!week) return;
+  $("exportStatus").hidden = true;
   const view = $("viewSelect").value;
   const entity = $("entitySelect").selectedOptions[0];
   const selected = lessons.filter((lesson) => (
@@ -122,16 +128,29 @@ function showGrid(week, lessons) {
       </tr>`).join("")}</tbody></table>` : '<p class="empty-grid">Không có khung giờ để hiển thị.</p>';
 }
 
-function showWeek() {
-  $("exportStatus").hidden = true;
-  const week = schedule.weeks.find((item) => item.week === Number($("weekSelect").value));
-  const lessons = schedule.lessons.filter((lesson) => lesson.week === week.week);
-  showGrid(week, lessons);
-  const rows = lessons.map((x) =>
+function renderWeekLessons() {
+  if (!currentWeek) return;
+  const rows = currentWeekLessons.map((x) =>
     `<tr><td>${vnDate(x.date)}</td><td>${esc(x.weekday)}</td><td>${esc(x.session)}</td><td>${x.period}</td>` +
     `<td>${esc(x.class)}</td><td>${esc(x.subject)}</td><td>${esc(x.teacher)}</td></tr>`).join("");
   $("lessons").innerHTML = '<table><thead><tr><th>Ngày</th><th>Thứ</th><th>Buổi</th><th>Tiết</th>' +
     `<th>Lớp</th><th>Môn</th><th>Giáo viên</th></tr></thead><tbody>${rows}</tbody></table>`;
+  renderedLessonsWeek = currentWeek.week;
+}
+
+function showWeek() {
+  $("exportStatus").hidden = true;
+  currentWeek = schedule.weeks.find((item) => item.week === Number($("weekSelect").value)) || null;
+  currentWeekLessons = currentWeek
+    ? schedule.lessons.filter((lesson) => lesson.week === currentWeek.week)
+    : [];
+  renderedLessonsWeek = null;
+  showGrid(currentWeek, currentWeekLessons);
+  if (lessonsDetails?.open) {
+    renderWeekLessons();
+  } else {
+    $("lessons").innerHTML = "";
+  }
 }
 
 async function exportWeek() {
@@ -188,11 +207,15 @@ function renderSchedule(data, message) {
   $("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily);
 
   schedule = data;
+  currentWeek = null;
+  currentWeekLessons = [];
+  renderedLessonsWeek = null;
   $("exportStatus").hidden = true;
   $("weekSelect").innerHTML = data.weeks.map((w) =>
     `<option value="${w.week}">Tuần ${w.week}: ${vnDate(w.start)} – ${vnDate(w.end)} · ${w.lesson_count} tiết` +
     `${w.holidays.length ? " · nghỉ: " + esc(w.holidays.join(", ")) : ""}</option>`).join("");
-  populateEntities();
+  populateEntities(false);
+  showWeek();
   $("detail").hidden = false;
 }
 
@@ -312,7 +335,9 @@ async function waitForRun(runId, limitSeconds, startedAt, label = "Đang xếp t
     const renderProgress = () => {
       if (stopButton.disabled) return;
       const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-      box.textContent = `${label} (${elapsed} / ${limitSeconds} giây)`;
+      box.textContent = elapsed >= limitSeconds
+        ? `${label} (${limitSeconds} / ${limitSeconds} giây · đang tổng hợp kết quả…)`
+        : `${label} (${elapsed} / ${limitSeconds} giây)`;
     };
     renderProgress();
     elapsedTimer = setInterval(renderProgress, 1000);
@@ -403,8 +428,13 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 $("weekSelect").onchange = showWeek;
-$("viewSelect").onchange = populateEntities;
-$("entitySelect").onchange = showWeek;
+$("viewSelect").onchange = () => populateEntities(true);
+$("entitySelect").onchange = () => showGrid();
+lessonsDetails?.addEventListener("toggle", () => {
+  if (lessonsDetails.open && currentWeek && renderedLessonsWeek !== currentWeek.week) {
+    renderWeekLessons();
+  }
+});
 $("export").onclick = exportWeek;
 $("solve").onclick = solve;
 $("stopSolve").onclick = stopSolve;
