@@ -25,8 +25,8 @@ from .. import models
 from ..calendar_expand import expand_to_semester
 from ..database import SessionLocal, read_session, write_session
 from ..db_io import (
-    DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, compute_input_fingerprint,
-    get_maximum, get_minimum, get_objective_mode, get_optional_limit, has_saved_timetable,
+    DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, compute_input_fingerprint,
+    get_minimum, get_objective_mode, get_optional_limit, has_saved_timetable,
 )
 from ..helpers import natural_sort_key, session_order, weekday_index
 from ..solver import solve_timetable
@@ -124,13 +124,13 @@ def get_timetable_stats() -> dict:
                 "is_stale": bool(fp and fp != compute_input_fingerprint(session)),
                 **saved.result["stats"],
             }
-        teachers = sorted(session.scalars(select(models.Teacher)), key=lambda t: natural_sort_key(t.id))
+        teachers = sorted(session.scalars(select(models.Teacher)), key=lambda t: natural_sort_key(t.teacher_id))
         return {
             "has_saved_timetable": False,
             "is_stale": False,
             "teachers": [
                 {
-                    "id": t.id, "name": t.display_name, "assigned_periods": 0,
+                    "id": t.teacher_id, "name": t.display_name, "assigned_periods": 0,
                     "gaps": None, "subject_periods": {}, "class_count": 0, "classes": [],
                 }
                 for t in teachers
@@ -169,7 +169,7 @@ def load_solver_input(session) -> dict:
         "teacher_subjects": {(r.teacher_id, r.subject_id) for r in teacher_subjects},
         "teacher_subject_excluded_classes": {(r.teacher_id, r.subject_id): set(r.excluded_class_ids)
                                              for r in teacher_subjects if r.excluded_class_ids},
-        "slots": [{"id": s.id, "weekday": s.weekday, "session": s.session, "period": s.period_number}
+        "slots": [{"id": s.time_slot_id, "weekday": s.weekday, "session": s.session, "period": s.period_number}
                   for s in session.scalars(select(models.TimeSlot)) if s.slot_type == "Tiết học"],
         "teacher_busy": {(r.teacher_id, r.weekday, r.session, r.period_number)
                          for r in session.scalars(select(models.TeacherUnavailableSlot))},
@@ -177,11 +177,11 @@ def load_solver_input(session) -> dict:
                        for r in session.scalars(select(models.ClassUnavailableSlot))},
         "subject_busy": {(r.subject_id, r.weekday, r.session, r.period_number)
                          for r in session.scalars(select(models.SubjectUnavailableSlot))},
-        "teacher_names": {t.id: t.display_name for t in session.scalars(select(models.Teacher))},
-        "class_names": {c.id: c.name for c in session.scalars(select(models.SchoolClass))},
-        "subject_names": {s.id: s.name for s in session.scalars(select(models.Subject))},
+        "teacher_names": {t.teacher_id: t.display_name for t in session.scalars(select(models.Teacher))},
+        "class_names": {c.class_id: c.name for c in session.scalars(select(models.SchoolClass))},
+        "subject_names": {s.subject_id: s.name for s in session.scalars(select(models.Subject))},
         "min_periods": get_minimum(session) or 0,
-        "max_periods": get_maximum(session),
+        "max_periods": get_optional_limit(session, MAXIMUM_KEY),
         "min_daily_periods": get_optional_limit(session, DAILY_MINIMUM_KEY) or 0,
         "max_daily_periods": get_optional_limit(session, DAILY_MAXIMUM_KEY),
         "block_rules": {

@@ -110,9 +110,9 @@ function bindDemandSelection(wrap, classes) {
     event.preventDefault();
     const row = heading.closest("tr").sectionRowIndex;
     const source = classes[row];
-    const grade = String(source.khoi ?? "").trim();
+    const grade = String(source.grade ?? "").trim();
     const targets = classes.map((candidate, index) =>
-      index !== row && grade && String(candidate.khoi ?? "").trim() === grade ? index : -1,
+      index !== row && grade && String(candidate.grade ?? "").trim() === grade ? index : -1,
     ).filter((index) => index >= 0);
     popup.hidePopover();
     action.textContent = "Sao chép phân môn cùng khối";
@@ -127,11 +127,11 @@ function bindDemandSelection(wrap, classes) {
       const values = cells[row].map((cell) => cell.validity.badInput ? null : parsePeriods(cell.value));
       popup.hidePopover();
       if (values.includes(null)) {
-        feedback.textContent = "Hãy sửa số tiết không hợp lệ ở lớp " + source.ten_lop + " trước khi sao chép.";
+        feedback.textContent = "Hãy sửa số tiết không hợp lệ ở lớp " + source.name + " trước khi sao chép.";
         return;
       }
       targets.forEach((target) => values.forEach((value, col) => writeCell(cells[target][col], value)));
-      feedback.textContent = "Đã sao chép phân môn của lớp " + source.ten_lop +
+      feedback.textContent = "Đã sao chép phân môn của lớp " + source.name +
         " sang " + targets.length + " lớp cùng khối. Bấm “Kiểm tra và lưu” để ghi thay đổi.";
     };
     const bounds = heading.getBoundingClientRect();
@@ -142,47 +142,48 @@ function bindDemandSelection(wrap, classes) {
   });
 }
 
-// Bỏ các dòng NhuCau trỏ tới lớp/môn không còn trong bảng cha.
+// Bỏ các dòng class_subject_demands trỏ tới lớp/môn không còn trong bảng cha.
 export function renderDemandMatrix(wrap, tables, onChange) {
   const hasId = (value) => String(value || "").trim() !== "";
-  const classes = (tables.Lop || []).filter((c) => hasId(c.lop_id)).sort((a, b) =>
-    (Number(a.khoi) - Number(b.khoi)) || String(a.ten_lop).localeCompare(String(b.ten_lop), "vi", { numeric: true }));
-  const subjects = (tables.Mon || []).filter((s) => hasId(s.mon_id));
-  const unsaved = (tables.Lop || []).length - classes.length + (tables.Mon || []).length - subjects.length;
+  const classes = (tables.classes || []).filter((c) => hasId(c.class_id)).sort((a, b) =>
+    (Number(a.grade) - Number(b.grade)) || String(a.name).localeCompare(String(b.name), "vi", { numeric: true }));
+  const subjects = (tables.subjects || []).filter((s) => hasId(s.subject_id));
+  const unsaved = (tables.classes || []).length - classes.length + (tables.subjects || []).length - subjects.length;
 
-  const periods = new Map(tables.NhuCau.map((r) => [r.lop_id + "|" + r.mon_id, String(r.so_tiet_tuan)]));
-  const visibleClasses = new Set(classes.map((c) => c.lop_id));
-  const visibleSubjects = new Set(subjects.map((subject) => subject.mon_id));
-  const classTotal = (classId) => tables.NhuCau.filter((r) => r.lop_id === classId && visibleSubjects.has(r.mon_id))
-    .reduce((sum, r) => sum + (parsePeriods(String(r.so_tiet_tuan)) || 0), 0);
-  const subjectTotal = (subjectId) => tables.NhuCau.filter((r) => r.mon_id === subjectId && visibleClasses.has(r.lop_id))
-    .reduce((sum, r) => sum + (parsePeriods(String(r.so_tiet_tuan)) || 0), 0);
-  const grandTotal = () => tables.NhuCau.filter((r) => visibleClasses.has(r.lop_id) && visibleSubjects.has(r.mon_id))
-    .reduce((sum, r) => sum + (parsePeriods(String(r.so_tiet_tuan)) || 0), 0);
+  const demands = tables.class_subject_demands;
+  const periods = new Map(demands.map((r) => [r.class_id + "|" + r.subject_id, String(r.periods_per_week)]));
+  const visibleClasses = new Set(classes.map((c) => c.class_id));
+  const visibleSubjects = new Set(subjects.map((subject) => subject.subject_id));
+  const classTotal = (classId) => demands.filter((r) => r.class_id === classId && visibleSubjects.has(r.subject_id))
+    .reduce((sum, r) => sum + (parsePeriods(String(r.periods_per_week)) || 0), 0);
+  const subjectTotal = (subjectId) => demands.filter((r) => r.subject_id === subjectId && visibleClasses.has(r.class_id))
+    .reduce((sum, r) => sum + (parsePeriods(String(r.periods_per_week)) || 0), 0);
+  const grandTotal = () => demands.filter((r) => visibleClasses.has(r.class_id) && visibleSubjects.has(r.subject_id))
+    .reduce((sum, r) => sum + (parsePeriods(String(r.periods_per_week)) || 0), 0);
 
   let html = unsaved
     ? '<p class="muted empty-grid">Có ' + unsaved + ' lớp/môn mới chưa có mã nên chưa hiện ở đây. Hãy bấm “Kiểm tra và lưu” trước.</p>'
     : "";
   html += '<p class="muted matrix-note">Mỗi ô là số tiết/tuần. Kéo chuột để chọn vùng ô hoặc bấm tên lớp để chọn cả hàng, rồi dùng Ctrl+C và Ctrl+V. Bấm chuột phải vào tên lớp để sao chép cùng khối.</p>';
   html += '<table class="edit-grid demand-matrix"><thead><tr><th>Lớp</th>' +
-    subjects.map((s) => "<th>" + escapeHtml(s.ten_mon) + "</th>").join("") + "<th>Tổng/tuần</th></tr></thead><tbody>";
+    subjects.map((s) => "<th>" + escapeHtml(s.name) + "</th>").join("") + "<th>Tổng/tuần</th></tr></thead><tbody>";
   for (const c of classes) {
     html += '<tr><th scope="row"><button type="button" class="demand-class" title="Bấm để chọn hàng, bấm chuột phải để sao chép cùng khối">' +
-      escapeHtml(c.ten_lop) + "</button></th>";
+      escapeHtml(c.name) + "</button></th>";
     for (const s of subjects) {
-      const value = periods.get(c.lop_id + "|" + s.mon_id) || "";
+      const value = periods.get(c.class_id + "|" + s.subject_id) || "";
       html += '<td><input class="demand-cell' + (parsePeriods(value) === null ? " invalid" : "") +
         '" type="number" min="0" max="40" step="1" placeholder="0" value="' + escapeHtml(value) + '"' +
-        ' data-class-id="' + escapeHtml(c.lop_id) + '" data-subject-id="' + escapeHtml(s.mon_id) +
-        '" aria-label="' + escapeHtml(c.ten_lop + " - " + s.ten_mon) + '"></td>';
+        ' data-class-id="' + escapeHtml(c.class_id) + '" data-subject-id="' + escapeHtml(s.subject_id) +
+        '" aria-label="' + escapeHtml(c.name + " - " + s.name) + '"></td>';
     }
-    html += '<td class="total" data-total-for="' + escapeHtml(c.lop_id) + '">' + classTotal(c.lop_id) + "</td></tr>";
+    html += '<td class="total" data-total-for="' + escapeHtml(c.class_id) + '">' + classTotal(c.class_id) + "</td></tr>";
   }
   html += "</tbody>";
   if (classes.length && subjects.length) {
     html += '<tfoot><tr><th scope="row">Tổng/môn</th>' +
-      subjects.map((s) => '<td class="total" data-subject-total-for="' + escapeHtml(s.mon_id) + '">' +
-        subjectTotal(s.mon_id) + "</td>").join("") +
+      subjects.map((s) => '<td class="total" data-subject-total-for="' + escapeHtml(s.subject_id) + '">' +
+        subjectTotal(s.subject_id) + "</td>").join("") +
       '<td class="total grand-total" data-grand-total>' + grandTotal() + "</td></tr></tfoot>";
   }
   html += "</table>";
@@ -201,15 +202,15 @@ export function renderDemandMatrix(wrap, tables, onChange) {
     const valid = n !== null;
     input.classList.toggle("invalid", !valid);
     const { classId, subjectId } = input.dataset;
-    const rows = tables.NhuCau;
-    const index = rows.findIndex((r) => r.lop_id === classId && r.mon_id === subjectId);
+    const rows = tables.class_subject_demands;
+    const index = rows.findIndex((r) => r.class_id === classId && r.subject_id === subjectId);
     const value = valid ? n : input.value || "invalid";
     if (n === 0) {
       if (input.value.trim() !== "") input.value = "";
       if (index >= 0) rows.splice(index, 1);
     }
-    else if (index >= 0) rows[index].so_tiet_tuan = value;
-    else rows.push({ lop_id: classId, mon_id: subjectId, so_tiet_tuan: value });
+    else if (index >= 0) rows[index].periods_per_week = value;
+    else rows.push({ class_id: classId, subject_id: subjectId, periods_per_week: value });
     const total = wrap.querySelector('[data-total-for="' + CSS.escape(classId) + '"]');
     if (total) total.textContent = classTotal(classId);
     const subTotal = wrap.querySelector('[data-subject-total-for="' + CSS.escape(subjectId) + '"]');

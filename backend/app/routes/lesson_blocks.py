@@ -11,7 +11,8 @@ from ..database import SessionLocal, read_session, write_session
 
 router = APIRouter(prefix="/api/timetable/constraints/lesson-blocks")
 PositiveSize = Annotated[int, Field(strict=True, ge=1)]
-Distribution = Literal["same_session", "different_sessions", "different_days"]
+Distribution = Literal["different_sessions", "different_days"]
+DEFAULT_DISTRIBUTION: Distribution = "different_sessions"
 
 
 def rule_data(rule):
@@ -35,7 +36,7 @@ def _rule_values(choice):
     """Giá trị cần ghi cho một cách chia cụm hợp lệ.
 
     Cụm sắp từ dài đến ngắn, chỉ số trong nhóm được chuyển theo thứ tự mới.
-    Không gửi distribution thì giữ phân bố đang lưu (dòng mới mặc định "same_session").
+    Không gửi distribution thì giữ phân bố đang lưu (dòng mới mặc định "different_sessions").
     """
     order = sorted(range(len(choice.sizes)), key=choice.sizes.__getitem__, reverse=True)
     sizes = [choice.sizes[index] for index in order]
@@ -48,7 +49,7 @@ def _rule_values(choice):
     values = {"sizes": sizes, "teacher_groups": groups}
     if len(sizes) == 1:
         values["teacher_groups"] = []
-        values["distribution"] = "same_session"
+        values["distribution"] = DEFAULT_DISTRIBUTION
     elif choice.distribution is not None:
         values["distribution"] = choice.distribution
     return values
@@ -78,7 +79,7 @@ def apply_block_rules_in_session(session, choices: list[BlockChoice]) -> list[di
                                 "phải bằng nhu cầu tiết học đã lưu. Hãy tải lại nếu nhu cầu vừa thay đổi.")
         statement = insert(models.LessonBlockRule).values(
             class_id=choice.class_id, subject_id=choice.subject_id,
-            **({"distribution": "same_session"} | values),
+            **({"distribution": DEFAULT_DISTRIBUTION} | values),
         )
         saved = session.scalars(statement.on_conflict_do_update(
             index_elements=["class_id", "subject_id"], set_=values,
@@ -91,9 +92,9 @@ def apply_block_rules_in_session(session, choices: list[BlockChoice]) -> list[di
 def read_block_editor() -> dict:
     with read_session(SessionLocal) as session:
         return {
-            "subjects": [{"id": row.id, "name": row.name}
-                         for row in session.scalars(select(models.Subject).order_by(models.Subject.id))],
-            "classes": [{"id": row.id, "name": row.name, "grade": row.grade}
+            "subjects": [{"id": row.subject_id, "name": row.name}
+                         for row in session.scalars(select(models.Subject).order_by(models.Subject.subject_id))],
+            "classes": [{"id": row.class_id, "name": row.name, "grade": row.grade}
                         for row in session.scalars(select(models.SchoolClass).order_by(models.SchoolClass.name))],
             "demands": [{"class_id": row.class_id, "subject_id": row.subject_id, "periods": row.periods_per_week}
                         for row in session.scalars(select(models.ClassSubjectDemand))],

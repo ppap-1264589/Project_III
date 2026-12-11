@@ -7,61 +7,61 @@ import { renderWeeklyTimeline, timelineDays } from "./weekly-timeline.js";
 const BUSY_NOTE = "Bấm chuột trái vào ô tiết để xem đầy đủ chi tiết và cấm/bỏ cấm; bấm đúp để cấm/bỏ cấm nhanh; bấm buổi hoặc ngày để chặn cả nhóm.";
 
 const BUSY_CONFIG = {
-  GV_Ban: {
+  teacher_unavailable_slots: {
     mode: "teacher",
-    idField: "giao_vien_id",
+    idField: "teacher_id",
     label: "Giáo viên",
     copyLabel: "Sao chép cấu hình giáo viên",
     clearCurrentLabel: "Xóa ràng buộc của giáo viên hiện tại",
     clearAllLabel: "Xóa ràng buộc của tất cả giáo viên",
     emptyMessage: "Hãy lưu ít nhất một giáo viên và tạo tiết trong bảng Khung giờ học.",
     note: BUSY_NOTE,
-    entities: (tables) => (tables.GiaoVien || [])
-      .filter((row) => row.giao_vien_id)
-      .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }))
-      .map((row) => ({ id: row.giao_vien_id, name: formatTeacherLabel(row.giao_vien_id, row.ten_hien_thi) })),
-    makeRow: (id, slot) => ({ giao_vien_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
+    entities: (tables) => (tables.teachers || [])
+      .filter((row) => row.teacher_id)
+      .sort((a, b) => String(a.teacher_id).localeCompare(String(b.teacher_id), "vi", { numeric: true }))
+      .map((row) => ({ id: row.teacher_id, name: formatTeacherLabel(row.teacher_id, row.display_name) })),
+    makeRow: (id, slot) => ({ teacher_id: id, weekday: slot.weekday, session: slot.session, period_number: Number(slot.period_number) }),
   },
-  Lop_Ban: {
+  class_unavailable_slots: {
     mode: "class",
-    idField: "lop_id",
+    idField: "class_id",
     label: "Lớp",
     copyLabel: "Sao chép cấu hình lớp",
     clearCurrentLabel: "Xóa ràng buộc của lớp hiện tại",
     clearAllLabel: "Xóa ràng buộc của tất cả các lớp",
     emptyMessage: "Hãy lưu ít nhất một lớp và tạo tiết trong bảng Khung giờ học.",
     note: BUSY_NOTE,
-    entities: (tables) => (tables.Lop || [])
-      .filter((row) => row.lop_id)
-      .sort((a, b) => (Number(a.khoi) - Number(b.khoi))
-        || String(a.ten_lop || a.lop_id).localeCompare(String(b.ten_lop || b.lop_id), "vi", { numeric: true }))
+    entities: (tables) => (tables.classes || [])
+      .filter((row) => row.class_id)
+      .sort((a, b) => (Number(a.grade) - Number(b.grade))
+        || String(a.name || a.class_id).localeCompare(String(b.name || b.class_id), "vi", { numeric: true }))
       .map((row) => ({
-        id: row.lop_id,
-        name: row.ten_lop || row.lop_id,
-        grade: String(row.khoi || String(row.ten_lop || row.lop_id).trim().match(/^\d+/)?.[0] || "").trim(),
+        id: row.class_id,
+        name: row.name || row.class_id,
+        grade: String(row.grade || String(row.name || row.class_id).trim().match(/^\d+/)?.[0] || "").trim(),
       })),
-    makeRow: (id, slot) => ({ lop_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
+    makeRow: (id, slot) => ({ class_id: id, weekday: slot.weekday, session: slot.session, period_number: Number(slot.period_number) }),
   },
-  Mon_Ban: {
+  subject_unavailable_slots: {
     mode: "subject",
-    idField: "mon_id",
+    idField: "subject_id",
     label: "Môn học",
     copyLabel: "Sao chép cấu hình môn",
     clearCurrentLabel: "Xóa ràng buộc của môn hiện tại",
     clearAllLabel: "Xóa ràng buộc của tất cả các môn",
     emptyMessage: "Hãy lưu ít nhất một môn học và tạo tiết trong bảng Khung giờ học.",
     note: BUSY_NOTE,
-    entities: (tables) => (tables.Mon || [])
-      .filter((row) => row.mon_id)
-      .map((row) => ({ id: row.mon_id, name: row.ten_mon || row.mon_id })),
-    makeRow: (id, slot) => ({ mon_id: id, thu: slot.thu, buoi: slot.buoi, tiet_so: Number(slot.tiet_so) }),
+    entities: (tables) => (tables.subjects || [])
+      .filter((row) => row.subject_id)
+      .map((row) => ({ id: row.subject_id, name: row.name || row.subject_id })),
+    makeRow: (id, slot) => ({ subject_id: id, weekday: slot.weekday, session: slot.session, period_number: Number(slot.period_number) }),
   },
 };
 
 const AXIS_TABS = [
-  { table: "Lop_Ban", label: "Theo lớp" },
-  { table: "Mon_Ban", label: "Theo môn" },
-  { table: "GV_Ban", label: "Theo giáo viên" },
+  { table: "class_unavailable_slots", label: "Theo lớp" },
+  { table: "subject_unavailable_slots", label: "Theo môn" },
+  { table: "teacher_unavailable_slots", label: "Theo giáo viên" },
 ];
 
 export function renderBusyEditor(
@@ -69,8 +69,8 @@ export function renderBusyEditor(
 ) {
   const cfg = BUSY_CONFIG[table];
   const entities = cfg.entities(tables);
-  const slots = (tables.KhungGio || []).filter((row) => row.thu);
-  const lessons = slots.filter((row) => row.loai_khung === LESSON);
+  const slots = (tables.time_slots || []).filter((row) => row.weekday);
+  const lessons = slots.filter((row) => row.slot_type === LESSON);
   const axisBar = onSwitchAxis
     ? `<div class="row busy-axis-bar" role="group" aria-label="Góc nhìn">${AXIS_TABS.map((axis) => {
       const active = axis.table === table;
@@ -91,7 +91,7 @@ export function renderBusyEditor(
 
   let selectedId = entities.some((item) => item.id === preferredId) ? preferredId : entities[0].id;
   const entityNameById = new Map(entities.map((item) => [item.id, item.name]));
-  const days = timelineDays(slots.map((row) => row.thu));
+  const days = timelineDays(slots.map((row) => row.weekday));
   const groups = [];
   const slotByKey = new Map();
 
@@ -103,30 +103,30 @@ export function renderBusyEditor(
   }
 
   function dayHeading(day) {
-    const rows = lessons.filter((row) => row.thu === day);
-    const sessions = ["Sáng", "Chiều"].filter((session) => rows.some((row) => row.buoi === session));
+    const rows = lessons.filter((row) => row.weekday === day);
+    const sessions = ["Sáng", "Chiều"].filter((session) => rows.some((row) => row.session === session));
     const sub = rows.length ? "Cả ngày" : "Không có tiết";
     return groupButton(`${day} · Cả ngày`, rows, "busy-day", "",
       `<span>${escapeHtml(day)}</span><small>${sub}</small>`) +
       '<div class="busy-sessions">' + sessions.map((session) => groupButton(`${day} · ${session}`,
-        rows.filter((row) => row.buoi === session), "secondary", "", escapeHtml(session))).join("") + "</div>";
+        rows.filter((row) => row.session === session), "secondary", "", escapeHtml(session))).join("") + "</div>";
   }
 
   function daySlots(day) {
-    return slots.filter((row) => row.thu === day).map((row) => {
+    return slots.filter((row) => row.weekday === day).map((row) => {
       const block = blockFromRow(row, 0);
       const compact = block.dur < 25 ? " compact" : "";
       const style = `top:${timeTop(block.start)}px;height:${block.dur * PPM}px`;
-      if (row.loai_khung !== LESSON) {
+      if (row.slot_type !== LESSON) {
         return `<div class="ts-block busy-activity${compact}" style="${style}">
           <span class="ts-block-title">Truy bài</span>
           <small>${timeRange(block)}</small></div>`;
       }
       const key = busySlotKey(row);
-      const label = `${day} · ${row.buoi} · Tiết ${row.tiet_so}`;
+      const label = `${day} · ${row.session} · Tiết ${row.period_number}`;
       slotByKey.set(key, { row, label, range: timeRange(block) });
       return groupButton(label, [row], `ts-block busy-lesson${compact}`, style,
-        `<span class="ts-block-title">Tiết ${escapeHtml(row.tiet_so)}</span>
+        `<span class="ts-block-title">Tiết ${escapeHtml(row.period_number)}</span>
          <small>${timeRange(block)}</small>
          <span class="busy-mark" aria-hidden="true">X</span>
          <span class="busy-indirect-mark" aria-hidden="true">!</span>`,

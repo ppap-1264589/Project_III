@@ -33,7 +33,7 @@ export function renderCopyPreviewList(items) {
     </li>`).join("")}</ul>`;
 }
 
-export function bindClassTargetSelection(form, targetSelector, sameGrade) {
+function bindClassTargetSelection(form, targetSelector, sameGrade) {
   const targets = [...form.querySelectorAll(targetSelector)];
   const groups = [
     [form.querySelector("[data-all-classes]"), targets],
@@ -107,8 +107,8 @@ export function createCopyDialog(anchor, placement = "append") {
 export function bindBusyCopy(wrap, { tables, table, idField, options, picker, onCopy }) {
   const button = wrap.querySelector("[data-copy-busy]");
   const modal = createCopyDialog(wrap);
-  const isClass = table === "Lop_Ban";
-  const sourceLabel = isClass ? "Lớp nguồn" : table === "Mon_Ban" ? "Môn nguồn" : "Giáo viên nguồn";
+  const isClass = table === "class_unavailable_slots";
+  const sourceLabel = isClass ? "Lớp nguồn" : table === "subject_unavailable_slots" ? "Môn nguồn" : "Giáo viên nguồn";
 
   function buildPreview(source, selectedTargets) {
     const rows = tables[table] || [];

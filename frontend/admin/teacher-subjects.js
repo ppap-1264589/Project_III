@@ -37,24 +37,24 @@ const hasId = (value) => String(value || "").trim() !== "";
 const sameClassList = (a, b) => a.length === b.length && a.every((id, index) => id === b[index]);
 
 function prepareTeacherSubjectData(tables) {
-  const teachers = (tables.GiaoVien || []).filter((t) => hasId(t.giao_vien_id))
-    .sort((a, b) => String(a.giao_vien_id).localeCompare(String(b.giao_vien_id), "vi", { numeric: true }));
-  const subjects = (tables.Mon || []).filter((s) => hasId(s.mon_id));
-  const classes = (tables.Lop || []).filter((c) => hasId(c.lop_id))
-    .sort((a, b) => (Number(a.khoi) - Number(b.khoi))
-      || String(a.ten_lop || a.lop_id).localeCompare(String(b.ten_lop || b.lop_id), "vi", { numeric: true }));
-  const teacherById = new Map(teachers.map((t) => [t.giao_vien_id, t]));
-  const nameOf = new Map(subjects.map((s) => [s.mon_id, s.ten_mon || s.mon_id]));
-  const classIds = new Set(classes.map((c) => c.lop_id));
-  const unsaved = (tables.GiaoVien || []).length - teachers.length
-    + (tables.Mon || []).length - subjects.length
-    + (tables.Lop || []).length - classes.length;
+  const teachers = (tables.teachers || []).filter((t) => hasId(t.teacher_id))
+    .sort((a, b) => String(a.teacher_id).localeCompare(String(b.teacher_id), "vi", { numeric: true }));
+  const subjects = (tables.subjects || []).filter((s) => hasId(s.subject_id));
+  const classes = (tables.classes || []).filter((c) => hasId(c.class_id))
+    .sort((a, b) => (Number(a.grade) - Number(b.grade))
+      || String(a.name || a.class_id).localeCompare(String(b.name || b.class_id), "vi", { numeric: true }));
+  const teacherById = new Map(teachers.map((t) => [t.teacher_id, t]));
+  const nameOf = new Map(subjects.map((s) => [s.subject_id, s.name || s.subject_id]));
+  const classIds = new Set(classes.map((c) => c.class_id));
+  const unsaved = (tables.teachers || []).length - teachers.length
+    + (tables.subjects || []).length - subjects.length
+    + (tables.classes || []).length - classes.length;
 
   const sortIds = (ids) => [...ids].sort((a, b) => String(nameOf.get(a)).localeCompare(String(nameOf.get(b)), "vi"));
   const findRow = (teacherId, subjectId) =>
-    (tables.GV_Mon || []).find((r) => r.giao_vien_id === teacherId && r.mon_id === subjectId);
+    (tables.teacher_subjects || []).find((r) => r.teacher_id === teacherId && r.subject_id === subjectId);
   const validExcludedIds = (row) =>
-    (Array.isArray(row?.lop_khong_day_ids) ? row.lop_khong_day_ids : []).filter((id) => classIds.has(id)).sort();
+    (Array.isArray(row?.excluded_class_ids) ? row.excluded_class_ids : []).filter((id) => classIds.has(id)).sort();
   const normalizedIds = (set) => [...set].filter((id) => classIds.has(id)).sort();
   const badgeText = (row) => {
     if (!classes.length) return "";
@@ -63,7 +63,7 @@ function prepareTeacherSubjectData(tables) {
   const pairTitle = (teacherId, subjectId) => {
     const teacher = teacherById.get(teacherId);
     if (!teacher) return "";
-    return `${formatTeacherLabel(teacher.giao_vien_id, teacher.ten_hien_thi)} - ${nameOf.get(subjectId) || subjectId}`;
+    return `${formatTeacherLabel(teacher.teacher_id, teacher.display_name)} - ${nameOf.get(subjectId) || subjectId}`;
   };
 
   return {
@@ -75,7 +75,7 @@ function prepareTeacherSubjectData(tables) {
 function groupClassesByGrade(classes) {
   const groups = new Map();
   for (const c of classes) {
-    const grade = String(c.khoi ?? "").trim() || "Khác";
+    const grade = String(c.grade ?? "").trim() || "Khác";
     if (!groups.has(grade)) groups.set(grade, []);
     groups.get(grade).push(c);
   }
@@ -91,31 +91,31 @@ function renderTeacherTableHtml(ctx, tables) {
   html += '<div class="teacher-subjects-layout"><div class="teacher-subjects-main">';
   html += '<table class="edit-grid teacher-subjects-grid"><thead><tr><th>Giáo viên</th><th>Môn có thể dạy</th><th>Thao tác</th></tr></thead><tbody>';
   for (const t of teachers) {
-    const mine = tables.GV_Mon.filter((r) => r.giao_vien_id === t.giao_vien_id && nameOf.has(r.mon_id)).map((r) => r.mon_id);
-    const rest = sortIds(subjects.map((s) => s.mon_id).filter((id) => !mine.includes(id)));
-    const teacherName = t.ten_hien_thi && t.ten_hien_thi !== t.giao_vien_id
-      ? `<div class="teacher-cell-name">${escapeHtml(t.ten_hien_thi)}</div><div class="teacher-cell-id muted">${escapeHtml(t.giao_vien_id)}</div>`
-      : `<div class="teacher-cell-name">${escapeHtml(t.giao_vien_id)}</div>`;
-    html += `<tr data-teacher-row="${escapeHtml(t.giao_vien_id)}"><td>${teacherName}</td><td>`;
+    const mine = tables.teacher_subjects.filter((r) => r.teacher_id === t.teacher_id && nameOf.has(r.subject_id)).map((r) => r.subject_id);
+    const rest = sortIds(subjects.map((s) => s.subject_id).filter((id) => !mine.includes(id)));
+    const teacherName = t.display_name && t.display_name !== t.teacher_id
+      ? `<div class="teacher-cell-name">${escapeHtml(t.display_name)}</div><div class="teacher-cell-id muted">${escapeHtml(t.teacher_id)}</div>`
+      : `<div class="teacher-cell-name">${escapeHtml(t.teacher_id)}</div>`;
+    html += `<tr data-teacher-row="${escapeHtml(t.teacher_id)}"><td>${teacherName}</td><td>`;
     html += mine.length ? "" : '<span class="muted">Chưa có môn nào</span>';
     for (const id of sortIds(mine)) {
-      const row = findRow(t.giao_vien_id, id);
-      const isSelected = selectedPair?.teacherId === t.giao_vien_id && selectedPair?.subjectId === id;
+      const row = findRow(t.teacher_id, id);
+      const isSelected = selectedPair?.teacherId === t.teacher_id && selectedPair?.subjectId === id;
       const badge = badgeText(row);
       html += `<div class="subject-line">`
-        + `<button type="button" class="secondary subject-pick-btn" data-select-teacher="${escapeHtml(t.giao_vien_id)}"`
+        + `<button type="button" class="secondary subject-pick-btn" data-select-teacher="${escapeHtml(t.teacher_id)}"`
         + ` data-select-subject="${escapeHtml(id)}" aria-pressed="${String(isSelected)}"`
         + (isSelected ? ' title="Bấm lần nữa để hủy chỉnh sửa phân công lớp"' : "") + ">"
         + `<span>${escapeHtml(nameOf.get(id))}</span>`
         + `<span class="subject-class-badge"${badge ? "" : " hidden"}>${escapeHtml(badge)}</span>`
         + "</button>"
-        + `<button type="button" class="delete-row" data-remove-subject="${escapeHtml(t.giao_vien_id)}"`
+        + `<button type="button" class="delete-row" data-remove-subject="${escapeHtml(t.teacher_id)}"`
         + ` data-subject="${escapeHtml(id)}" aria-label="Bỏ môn">×</button></div>`;
     }
     html += "</td><td>";
     if (rest.length) {
-      html += `<button type="button" class="secondary add-subject-btn" data-add-for="${escapeHtml(t.giao_vien_id)}">+</button>`
-        + `<select class="subject-picker" data-teacher="${escapeHtml(t.giao_vien_id)}" hidden>`
+      html += `<button type="button" class="secondary add-subject-btn" data-add-for="${escapeHtml(t.teacher_id)}">+</button>`
+        + `<select class="subject-picker" data-teacher="${escapeHtml(t.teacher_id)}" hidden>`
         + '<option value="">Chọn môn...</option>'
         + rest.map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(nameOf.get(id))}</option>`).join("")
         + "</select>";
@@ -150,8 +150,8 @@ function renderClassPanelHtml(title, classes, excludedSet) {
       + `<button type="button" class="secondary class-grade-toggle" data-toggle-grade="${escapeHtml(grade)}"></button></div>`
       + '<div class="class-choice-grid">'
       + members.map((c) =>
-        `<label class="class-choice"><input type="checkbox" data-class-id="${escapeHtml(c.lop_id)}"${excludedSet.has(c.lop_id) ? "" : " checked"}> `
-        + `<span>${escapeHtml(c.ten_lop || c.lop_id)}</span></label>`,
+        `<label class="class-choice"><input type="checkbox" data-class-id="${escapeHtml(c.class_id)}"${excludedSet.has(c.class_id) ? "" : " checked"}> `
+        + `<span>${escapeHtml(c.name || c.class_id)}</span></label>`,
       ).join("")
       + "</div></div>";
   }
@@ -164,7 +164,7 @@ function renderClassPanelHtml(title, classes, excludedSet) {
     + "</div></div>";
 }
 
-// Bỏ các dòng GV_Mon trỏ tới giáo viên/môn không còn trong bảng cha.
+// Bỏ các dòng teacher_subjects trỏ tới giáo viên/môn không còn trong bảng cha.
 export function renderTeacherSubjects(wrap, tables, onChange) {
   cleanupListeners();
 
@@ -223,7 +223,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
   }
 
   function updateRowBadge(row) {
-    const badge = findPickButton(row.giao_vien_id, row.mon_id)?.querySelector(".subject-class-badge");
+    const badge = findPickButton(row.teacher_id, row.subject_id)?.querySelector(".subject-class-badge");
     if (!badge) return;
     const text = badgeText(row);
     badge.textContent = text;
@@ -337,7 +337,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     }
     const nextExcluded = normalizedIds(draftExcludedIds);
     const changed = !sameClassList(validExcludedIds(row), nextExcluded);
-    row.lop_khong_day_ids = nextExcluded;
+    row.excluded_class_ids = nextExcluded;
     updateRowBadge(row);
     const title = pairTitle(teacherId, subjectId);
     const enabledCount = classes.length - nextExcluded.length;
@@ -417,7 +417,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
       if (!confirmDelete(remove)) return;
       const teacherId = remove.dataset.removeSubject;
       const subjectId = remove.dataset.subject;
-      tables.GV_Mon = tables.GV_Mon.filter((r) => !(r.giao_vien_id === teacherId && r.mon_id === subjectId));
+      tables.teacher_subjects = tables.teacher_subjects.filter((r) => !(r.teacher_id === teacherId && r.subject_id === subjectId));
       if (selectedPair?.teacherId === teacherId && selectedPair?.subjectId === subjectId) {
         selectedPair = null;
         draftExcludedIds = null;
@@ -460,7 +460,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     }
     if (event.target.closest("[data-disable-all-classes]") && selectedPair && draftExcludedIds) {
       for (const input of panel.querySelectorAll("input[data-class-id]")) input.checked = false;
-      updateDraft(new Set(classes.map((c) => c.lop_id)));
+      updateDraft(new Set(classes.map((c) => c.class_id)));
       return;
     }
     const gradeBtn = event.target.closest("[data-toggle-grade]");
@@ -493,7 +493,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     if (!picker || !picker.value) return;
     pickerAbort?.abort();
     pickerAbort = null;
-    tables.GV_Mon.push({ giao_vien_id: picker.dataset.teacher, mon_id: picker.value, lop_khong_day_ids: [] });
+    tables.teacher_subjects.push({ teacher_id: picker.dataset.teacher, subject_id: picker.value, excluded_class_ids: [] });
     selectedPair = { teacherId: picker.dataset.teacher, subjectId: picker.value };
     lastAnchorTeacherId = picker.dataset.teacher;
     panelFeedback = null;

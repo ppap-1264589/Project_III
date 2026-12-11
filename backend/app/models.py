@@ -8,20 +8,20 @@ from .database import Base
 
 class SchoolClass(Base):
     __tablename__ = "classes"
-    id: Mapped[str] = mapped_column("class_id", String(40), primary_key=True)
+    class_id: Mapped[str] = mapped_column(String(40), primary_key=True)
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     grade: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class Subject(Base):
     __tablename__ = "subjects"
-    id: Mapped[str] = mapped_column("subject_id", String(40), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(String(40), primary_key=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
 class Teacher(Base):
     __tablename__ = "teachers"
-    id: Mapped[str] = mapped_column("teacher_id", String(40), primary_key=True)
+    teacher_id: Mapped[str] = mapped_column(String(40), primary_key=True)
     display_name: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
@@ -50,7 +50,7 @@ class LessonBlockRule(Base):
 
 class SemesterConfig(Base):
     __tablename__ = "semester_config"
-    id: Mapped[str] = mapped_column("semester_id", String(50), primary_key=True)
+    semester_id: Mapped[str] = mapped_column(String(50), primary_key=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     start_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
     duration_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -58,14 +58,14 @@ class SemesterConfig(Base):
 
 class SchoolHoliday(Base):
     __tablename__ = "school_holidays"
-    id: Mapped[str] = mapped_column("holiday_id", String(50), primary_key=True)
+    holiday_id: Mapped[str] = mapped_column(String(50), primary_key=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
 class TimeSlot(Base):
     __tablename__ = "time_slots"
-    id: Mapped[str] = mapped_column("time_slot_id", String(60), primary_key=True)
+    time_slot_id: Mapped[str] = mapped_column(String(60), primary_key=True)
     weekday: Mapped[str] = mapped_column(String(20), nullable=False)
     session: Mapped[str] = mapped_column(String(20), nullable=False)
     period_number: Mapped[int] = mapped_column(Integer, nullable=False)

@@ -2,7 +2,7 @@ import "./number-wheel.js";
 import {
   byId, errorText, escapeHtml, fetchJsonWithRetry, readResponse, saveSuccessMessage, sendJson, showStatus,
 } from "./admin/helpers.js";
-import { columns, issueTitles, labels } from "./admin/labels.js";
+import { columnLabel, issueTitles, labels } from "./admin/labels.js";
 import { captureVisibleInputs, confirmDelete, editableColumns, focusCell, renderTableGrid } from "./admin/table-grid.js";
 import {
   hasUnconfirmedTeacherSubjectDraft, renderTeacherSubjects, resetTeacherSubjectsState,
@@ -39,9 +39,9 @@ let savedTeachingLimits = {};
 const adminDataUrl = "/api/timetable/admin-data";
 const adminSaveAllUrl = "/api/timetable/admin-save-all";
 const teachingLoadUrl = "/api/timetable/constraints/teaching-load";
-const adminDraftsKey = "admin.drafts.v1";
+const adminDraftsKey = "admin.drafts.v3";
 const busyOption = "busy_slots";
-const busyTables = ["Lop_Ban", "Mon_Ban", "GV_Ban"];
+const busyTables = ["class_unavailable_slots", "subject_unavailable_slots", "teacher_unavailable_slots"];
 const blockOption = "lesson_blocks";
 const settingLabels = {
   [busyOption]: "Hạn chế tiết theo lớp / môn / giáo viên",
@@ -64,9 +64,9 @@ function cleanupActiveGrid() {
   activeGridCleanup?.();
   activeGridCleanup = null;
 }
-const busySelection = { GV_Ban: "", Lop_Ban: "", Mon_Ban: "" };
+const busySelection = { teacher_unavailable_slots: "", class_unavailable_slots: "", subject_unavailable_slots: "" };
 let activeBusyAxis = sessionStorage.getItem("admin.activeBusyAxis");
-if (!busyTables.includes(activeBusyAxis)) activeBusyAxis = "Lop_Ban";
+if (!busyTables.includes(activeBusyAxis)) activeBusyAxis = "class_unavailable_slots";
 let loadSettingsRequested = false;
 let loadSettingsLoaded = false;
 
@@ -387,7 +387,7 @@ function dirtyObjective() {
 
 function countDirtyItems() {
   const dirtyGridCount = Object.keys(savedTables).filter(dirtyTable).length
-    + Number(!dirtyTable("GV_Mon") && hasUnconfirmedTeacherSubjectDraft());
+    + Number(!dirtyTable("teacher_subjects") && hasUnconfirmedTeacherSubjectDraft());
   return dirtyGridCount
     + Number(dirtyTeachingLoad("tuần"))
     + Number(dirtyTeachingLoad("ngày"))
@@ -454,14 +454,15 @@ function renderGrid() {
     updateSaveAllBadge();
     return;
   }
-  byId("addRow").hidden = isCustomSetting || activeTable === busyOption || ["GV_Mon", "NhuCau", "KhungGio"].includes(activeTable);
+  byId("addRow").hidden = isCustomSetting || activeTable === busyOption
+    || ["teacher_subjects", "class_subject_demands", "time_slots"].includes(activeTable);
   if (activeTable === blockOption) {
     renderLessonBlocks(gridWrap, saveButton, clearConstraint, showSaveSuccess, updateSaveAllBadge);
-  } else if (activeTable === "GV_Mon") {
+  } else if (activeTable === "teacher_subjects") {
     activeGridCleanup = renderTeacherSubjects(gridWrap, dataSet, updateClearTable);
-  } else if (activeTable === "NhuCau") {
+  } else if (activeTable === "class_subject_demands") {
     renderDemandMatrix(gridWrap, dataSet, updateClearTable);
-  } else if (activeTable === "KhungGio") {
+  } else if (activeTable === "time_slots") {
     renderTimeSlots(gridWrap, dataSet, updateClearTable);
   } else if (activeTable === busyOption) {
     if (!loadSettingsRequested) loadTeachingLimits();
@@ -675,9 +676,9 @@ function collectTeachingLoadChanges(units) {
 
 function renderValidationIssues(issues, errors) {
   issues.innerHTML = errors.map((issue) => {
-    const where = (labels[issue.sheet] || issue.sheet || "Dữ liệu") +
+    const where = (labels[issue.table] || issue.table || "Dữ liệu") +
       (issue.row ? " · Dòng " + issue.row : "") +
-      (issue.column ? " · Cột " + (columns[issue.column] || issue.column) : "");
+      (issue.column ? " · Cột " + columnLabel(issue.table, issue.column) : "");
     return '<article class="issue error">' +
       '<div class="issue-title">' + escapeHtml(issueTitles[issue.code] || "Cần kiểm tra dữ liệu") + "</div>" +
       '<p class="issue-detail">' + escapeHtml(issue.message +
@@ -689,7 +690,7 @@ function renderValidationIssues(issues, errors) {
 function applyGridSaveResult(names, result, { deferBlockInvalidate = false } = {}) {
   const changedTables = Object.keys(result.tables).filter((name) =>
     Object.hasOwn(tableColumns, name) && tableSnapshot(name, result.tables[name]) !== tableSnapshot(name, savedTables[name]));
-  const blockDataChanged = changedTables.some((name) => ["Lop", "Mon", "NhuCau"].includes(name));
+  const blockDataChanged = changedTables.some((name) => ["classes", "subjects", "class_subject_demands"].includes(name));
   for (const [name, rows] of Object.entries(result.tables)) {
     if (!Object.hasOwn(tableColumns, name)) continue;
     if (names.includes(name) || !dirtyTable(name)) dataSet[name] = rows;
@@ -714,7 +715,7 @@ function applyGridSaveResult(names, result, { deferBlockInvalidate = false } = {
   }
   updateDestructiveActions(result.has_clearable_data);
   const outdatedBlockRules = Number(result.outdated_block_rules || 0);
-  const shouldInvalidateBlocks = Boolean(blockDataChanged || result.removed?.CumTiet || outdatedBlockRules > 0);
+  const shouldInvalidateBlocks = Boolean(blockDataChanged || result.removed?.lesson_block_rules || outdatedBlockRules > 0);
   if (shouldInvalidateBlocks && !deferBlockInvalidate) invalidateBlockCache();
   const removed = Object.entries(result.removed).map(([name, count]) =>
     count + " dòng trong “" + (labels[name] || name) + "”");
@@ -759,8 +760,8 @@ function unconfirmedTeacherSubjectError(includeTablePrefix = false) {
 }
 
 function hasInvalidDemandValues(names) {
-  return names.includes("NhuCau") && dataSet.NhuCau.some(({ so_tiet_tuan }) => {
-    const count = Number(so_tiet_tuan);
+  return names.includes("class_subject_demands") && dataSet.class_subject_demands.some(({ periods_per_week }) => {
+    const count = Number(periods_per_week);
     return !Number.isInteger(count) || count < 1 || count > 40;
   });
 }
@@ -795,14 +796,14 @@ async function saveGridData() {
   const report = (message, style) => showStatus(status, message, style);
   status.hidden = false;
   issues.innerHTML = "";
-  if (activeTable === "GV_Mon" && hasUnconfirmedTeacherSubjectDraft()) {
+  if (activeTable === "teacher_subjects" && hasUnconfirmedTeacherSubjectDraft()) {
     report(unconfirmedTeacherSubjectError(false), "bad");
     return;
   }
   const candidateNames = activeTable === busyOption
     ? busyTables
-    : activeTable === "KhungGio"
-      ? ["KhungGio", ...busyTables]
+    : activeTable === "time_slots"
+      ? ["time_slots", ...busyTables]
       : [activeTable];
   const names = candidateNames.filter(dirtyTable);
   if (!names.length) {
@@ -858,7 +859,7 @@ async function saveAllChanges() {
   let teachingLoadChanges = null;
   try {
     if (dirtyLoadUnits.length) teachingLoadChanges = collectTeachingLoadChanges(dirtyLoadUnits);
-    if (blocksDirty) validateBlockDrafts(gridNames.includes("NhuCau"));
+    if (blocksDirty) validateBlockDrafts(gridNames.includes("class_subject_demands"));
   } catch (error) {
     report(error.message, "bad");
     return;
@@ -878,7 +879,7 @@ async function saveAllChanges() {
       }
       let preparedBlocks = null;
       if (blocksDirty) {
-        preparedBlocks = await prepareBlockSavePayload(gridNames.includes("NhuCau"));
+        preparedBlocks = await prepareBlockSavePayload(gridNames.includes("class_subject_demands"));
         if (preparedBlocks?.rulesPayload?.length) {
           payload.lesson_blocks = preparedBlocks.rulesPayload;
         }

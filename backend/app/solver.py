@@ -41,9 +41,9 @@ class PreparedData:
     slots: list                 # [{"id", "weekday", "session", "period"}]
     subject_teachers: dict      # {subject_id: [teacher_id, ...]}
     pair_teachers: dict         # {(class_id, subject_id): [teacher_id, ...]}
-    teacher_free_slots: dict    # {teacher_id: [slot, ...]} — khung GV không bận (GV_Ban)
-    class_blocked_slots: dict   # {class_id: {slot_id, ...}} — khung lớp bận (Lop_Ban)
-    subject_blocked_slots: dict # {subject_id: {slot_id, ...}} — khung môn cấm (Mon_Ban)
+    teacher_free_slots: dict    # {teacher_id: [slot, ...]} — khung GV không bận (teacher_unavailable_slots)
+    class_blocked_slots: dict   # {class_id: {slot_id, ...}} — khung lớp bận (class_unavailable_slots)
+    subject_blocked_slots: dict # {subject_id: {slot_id, ...}} — khung môn cấm (subject_unavailable_slots)
     all_teachers: list          # danh sách toàn bộ giáo viên (kể cả chưa khai báo môn)
 
     def eligible_teachers(self, class_id: str, subject_id: str) -> list[str]:
@@ -177,7 +177,7 @@ def _prepare_data(
             if class_id not in excluded_map.get((teacher_id, subject_id), ())
         ]
 
-    # 3. Lọc khung giờ rảnh của giáo viên (GV_Ban) và khung giờ bị chặn của lớp (Lop_Ban), môn (Mon_Ban)
+    # 3. Lọc khung giờ rảnh của giáo viên và khung giờ bị chặn của lớp, môn
     teacher_busy_set = set(teacher_busy)
     qualified_teachers = {teacher_id for teacher_id, _ in teacher_subjects}
     teacher_free_slots = {
@@ -226,20 +226,11 @@ def _attach_diagnosis_flag(state: _ModelState, constraint, tag):
 
 def _require_exact_sum(state: _ModelState, variables: list, target: int, tag):
     """Thêm ràng buộc `sum(variables) == target`.
-
-    Khi giải bình thường với `target == 1`, dùng `AddExactlyOne` để CP-SAT xử lý trực tiếp trên SAT engine.
     Ở chế độ chẩn đoán, vẫn luôn giữ `sum(variables) <= target` để khi tắt cờ của yêu cầu này,
     bộ giải chỉ được phép xếp thiếu (bỏ qua) chứ không được xếp dư sang tiết khác.
     """
-    if state.assumptions is None and target == 1:
-        state.model.AddExactlyOne(variables)
-        return
     if state.assumptions is not None:
-        if target == 1:
-            if len(variables) > 1:
-                state.model.AddAtMostOne(variables)
-        else:
-            state.model.Add(sum(variables) <= target)
+        state.model.Add(sum(variables) <= target)
     constraint = state.model.Add(sum(variables) == target)
     _attach_diagnosis_flag(state, constraint, tag)
 
@@ -321,42 +312,11 @@ def _count_block_types(rule: BlockRule) -> tuple[int, dict]:
     return len(groups), counts
 
 
-def _add_block_distribution(
-    model: cp_model.CpModel,
-    sessions: list[list[dict]],
-    distribution: str,
-    blocks_by_day: dict,
-    blocks_by_session: dict,
-    blocks_covering_slot: dict,
-    blocks_starting_at_slot: dict,
-):
-    """Ràng buộc cách rải các cụm của cùng một cặp (lớp, môn) trong tuần."""
-    if distribution == "different_days":
-        # Mỗi ngày chỉ được xếp tối đa 1 cụm.
-        for block_list in blocks_by_day.values():
-            if len(block_list) > 1:
-                model.AddAtMostOne(block_list)
-
-    elif distribution == "different_sessions":
-        # Mỗi buổi (sáng / chiều) chỉ được xếp tối đa 1 cụm.
-        for block_list in blocks_by_session.values():
-            if len(block_list) > 1:
-                model.AddAtMostOne(block_list)
-
-    elif distribution == "same_session":
-        # Được học cùng buổi nhưng 2 cụm không được đứng dính sát nhau:
-        # nếu có cụm phủ tiết `prev_slot` thì không thể có cụm khác bắt đầu ngay ở `next_slot`.
-        # (Hai danh sách này luôn rời nhau vì cụm phủ `prev_slot` không thể bắt đầu ở `next_slot`.)
-        for session in sessions:
-            for i in range(len(session) - 1):
-                prev_slot = session[i]
-                next_slot = session[i + 1]
-                if next_slot["period"] != prev_slot["period"] + 1:
-                    continue
-                covering_prev = blocks_covering_slot[prev_slot["id"]]
-                starting_next = blocks_starting_at_slot[next_slot["id"]]
-                if covering_prev and starting_next:
-                    model.AddAtMostOne(covering_prev + starting_next)
+def _add_block_distribution(model: cp_model.CpModel, blocks_by_bucket: dict):
+    """Ràng buộc rải cụm: mỗi ngày (`different_days`) hoặc mỗi buổi (`different_sessions`) tối đa 1 cụm."""
+    for block_list in blocks_by_bucket.values():
+        if len(block_list) > 1:
+            model.AddAtMostOne(block_list)
 
 
 def _teacher_can_handle_group(
@@ -365,25 +325,19 @@ def _teacher_can_handle_group(
     teacher_windows: dict,
     distribution: str,
 ) -> bool:
-    """Kiểm tra nhanh GV có đủ cửa sổ/ngày/buổi hợp lệ để đảm nhận một nhóm cụm hay không."""
-    bucket_index = 0 if distribution == "different_days" else 1 if distribution == "different_sessions" else None
+    """Kiểm tra nhanh GV có đủ ngày/buổi hợp lệ để đảm nhận một nhóm cụm hay không."""
+    bucket_index = 0 if distribution == "different_days" else 1
     all_buckets = set()
     total_blocks = 0
 
     for size, required_count in group_items:
-        windows = teacher_windows[teacher_id, size]
-        if len(windows) < required_count:
+        buckets = {item[bucket_index] for item in teacher_windows[teacher_id, size]}
+        if len(buckets) < required_count:
             return False
         total_blocks += required_count
-        if bucket_index is not None:
-            buckets = {item[bucket_index] for item in windows}
-            if len(buckets) < required_count:
-                return False
-            all_buckets |= buckets
+        all_buckets |= buckets
 
-    if bucket_index is not None and len(all_buckets) < total_blocks:
-        return False
-    return True
+    return len(all_buckets) >= total_blocks
 
 
 def _add_block_subject(state: _ModelState, data: PreparedData, class_id: str, subject_id: str, rule: BlockRule):
@@ -408,43 +362,40 @@ def _add_block_subject(state: _ModelState, data: PreparedData, class_id: str, su
             teacher_windows[teacher_id, size] = found
 
     # Bước A: Chọn giáo viên phụ trách cho từng nhóm cụm (chỉ tạo biến cho GV đủ điều kiện).
-    group_teacher = {}  # (group_id, teacher_id) -> biến 0/1
-    group_teachers = {}  # group_id -> [teacher_id hợp lệ]
+    group_assign_var = {}            # (group_id, teacher_id) -> biến 0/1: GV này có phụ trách nhóm này không
+    eligible_teachers_by_group = {}  # group_id -> [teacher_id đủ điều kiện dạy nhóm này]
     for group_id in range(group_count):
         group_items = [(size, count) for (size, g), count in block_counts.items() if g == group_id]
-        eligible_for_group = [
+        eligible = [
             teacher_id for teacher_id in teachers
             if _teacher_can_handle_group(teacher_id, group_items, teacher_windows, rule.distribution)
         ]
-        group_teachers[group_id] = eligible_for_group
+        eligible_teachers_by_group[group_id] = eligible
 
-        vars_in_group = []
-        for teacher_id in eligible_for_group:
-            var = model.NewBoolVar(f"grp_{class_id}_{subject_id}_{group_id}_{teacher_id}")
-            group_teacher[group_id, teacher_id] = var
-            vars_in_group.append(var)
-            state.hint_vars.append(var)
+        assign_vars = []
+        for teacher_id in eligible:
+            assign = model.NewBoolVar(f"grp_{class_id}_{subject_id}_{group_id}_{teacher_id}")
+            group_assign_var[group_id, teacher_id] = assign
+            assign_vars.append(assign)
+            state.hint_vars.append(assign)
         # Mỗi nhóm phải có đúng 1 giáo viên phụ trách.
-        _require_exact_sum(state, vars_in_group, 1, demand_tag)
+        _require_exact_sum(state, assign_vars, 1, demand_tag)
 
     # Nếu có từ 2 nhóm trở lên, mỗi giáo viên chỉ được phụ trách tối đa 1 nhóm (khác GV nhau).
     if group_count > 1:
         for teacher_id in teachers:
-            groups_of_teacher = [
-                group_teacher[g, teacher_id] for g in range(group_count) if (g, teacher_id) in group_teacher
+            teacher_group_vars = [
+                group_assign_var[g, teacher_id] for g in range(group_count) if (g, teacher_id) in group_assign_var
             ]
-            if len(groups_of_teacher) > 1:
-                model.AddAtMostOne(groups_of_teacher)
+            if len(teacher_group_vars) > 1:
+                model.AddAtMostOne(teacher_group_vars)
 
     # Bước B: Tạo biến đặt cụm trên mọi cửa sổ tiết liên tiếp hợp lệ.
-    placed_blocks = defaultdict(list)         # (size, group_id, teacher_id) -> [biến đặt cụm]
-    blocks_by_day = defaultdict(list)         # day_key -> [biến đặt cụm]
-    blocks_by_session = defaultdict(list)     # session_key -> [biến đặt cụm]
-    blocks_covering_slot = defaultdict(list)  # slot_id -> [biến phủ qua slot này]
-    blocks_starting_at_slot = defaultdict(list)
+    placed_blocks = defaultdict(list)    # (size, group_id, teacher_id) -> [biến đặt cụm]
+    blocks_by_bucket = defaultdict(list) # day_key hoặc session_key -> [biến đặt cụm]
 
     for size, group_id in block_counts:
-        candidate_teachers = teachers if group_id is None else group_teachers[group_id]
+        candidate_teachers = teachers if group_id is None else eligible_teachers_by_group[group_id]
         for teacher_id in candidate_teachers:
             for day_key, session_key, window in teacher_windows[teacher_id, size]:
                 start_slot_id = window[0]["id"]
@@ -454,12 +405,9 @@ def _add_block_subject(state: _ModelState, data: PreparedData, class_id: str, su
                 state.hint_vars.append(use_block)
                 placed_blocks[size, group_id, teacher_id].append(use_block)
 
-                if rule.distribution:
-                    blocks_by_day[day_key].append(use_block)
-                    blocks_by_session[session_key].append(use_block)
-                    blocks_starting_at_slot[start_slot_id].append(use_block)
-                    for slot in window:
-                        blocks_covering_slot[slot["id"]].append(use_block)
+                if len(rule.sizes) > 1:
+                    bucket_key = day_key if rule.distribution == "different_days" else session_key
+                    blocks_by_bucket[bucket_key].append(use_block)
 
                 # Một biến `use_block == 1` sẽ chiếm toàn bộ các tiết nằm trong cửa sổ `window`.
                 for slot in window:
@@ -469,8 +417,8 @@ def _add_block_subject(state: _ModelState, data: PreparedData, class_id: str, su
     for (size, group_id), required_count in block_counts.items():
         if group_id is not None:
             # Cụm thuộc nhóm: giáo viên phụ trách nhóm đó phải dạy đủ `required_count` cụm.
-            for teacher_id in group_teachers[group_id]:
-                assign = group_teacher[group_id, teacher_id]
+            for teacher_id in eligible_teachers_by_group[group_id]:
+                assign = group_assign_var[group_id, teacher_id]
                 teacher_blocks = placed_blocks[size, group_id, teacher_id]
                 model.Add(sum(teacher_blocks) == required_count * assign)
                 state.weekly_load_of[teacher_id].append(size * required_count * assign)
@@ -484,17 +432,9 @@ def _add_block_subject(state: _ModelState, data: PreparedData, class_id: str, su
                     state.weekly_load_of[teacher_id].append(size * sum(teacher_blocks))
             _require_exact_sum(state, all_free_blocks, required_count, demand_tag)
 
-    # Bước D: Ràng buộc phân bổ cụm (khác ngày / khác buổi / không dính nhau).
-    if rule.distribution and len(rule.sizes) > 1:
-        _add_block_distribution(
-            model,
-            state.sessions,
-            rule.distribution,
-            blocks_by_day,
-            blocks_by_session,
-            blocks_covering_slot,
-            blocks_starting_at_slot,
-        )
+    # Bước D: Ràng buộc phân bổ cụm (khác ngày / khác buổi).
+    if len(rule.sizes) > 1:
+        _add_block_distribution(model, blocks_by_bucket)
 
 
 # ---- (2) & (3) Không trùng giờ lớp và không trùng giờ giáo viên ----
@@ -645,7 +585,7 @@ def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.
                 model.Add(is_single >= 2 * works - sum(active_busy))
                 penalty_vars.append(is_single)
 
-            # (b) Phạt tiết trống xen kẽ trong buổi (chỉ xét tiết giữa không thuộc GV_Ban).
+            # (b) Phạt tiết trống xen kẽ trong buổi (chỉ xét tiết giữa không thuộc giờ bận GV).
             session_len = len(session)
             if session_len < 3:
                 continue
@@ -868,13 +808,13 @@ def _resolve_workers(workers: int | None) -> int:
 
 def solve_timetable(
     *,
-    demands,                                # {(class_id, subject_id): số tiết/tuần}  (NhuCau)
-    teacher_subjects,                       # {(teacher_id, subject_id)}               (GV_Mon)
-    slots,                                  # [{"id", "weekday", "session", "period"}] (KhungGio)
-    teacher_busy=(),                        # {(teacher_id, weekday, session, period)} (GV_Ban)
-    class_busy=(),                          # {(class_id, weekday, session, period)}   (Lop_Ban)
-    subject_busy=(),                        # {(subject_id, weekday, session, period)} (Mon_Ban)
-    teacher_subject_excluded_classes=None,  # {(teacher_id, subject_id): {class_id}}   (GV_Mon)
+    demands,                                # {(class_id, subject_id): số tiết/tuần}
+    teacher_subjects,                       # {(teacher_id, subject_id)}
+    slots,                                  # [{"id", "weekday", "session", "period"}]
+    teacher_busy=(),                        # {(teacher_id, weekday, session, period)}
+    class_busy=(),                          # {(class_id, weekday, session, period)}
+    subject_busy=(),                        # {(subject_id, weekday, session, period)}
+    teacher_subject_excluded_classes=None,  # {(teacher_id, subject_id): {class_id}}
     teacher_names,
     class_names,
     subject_names,

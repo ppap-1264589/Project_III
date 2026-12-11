@@ -2,11 +2,14 @@ import { escapeHtml } from "./helpers.js";
 import { createCopyDialog, renderCopyPreviewList } from "./busy-copy.js";
 
 const clipboardType = "application/x-timetable-lesson-blocks";
+const defaultDistribution = "different_sessions";
 const distributionNames = {
-  same_session: "Có thể cùng buổi",
   different_sessions: "Khác buổi",
   different_days: "Khác ngày",
 };
+const normalizeDistribution = (value) => (
+  Object.hasOwn(distributionNames, value) ? value : defaultDistribution
+);
 
 export function teacherSummary(config) {
   if (!config?.teacherGroups?.length) return "";
@@ -27,10 +30,10 @@ function formatConfig(config) {
 }
 
 function normalizeConfig(row) {
-  if (!row?.sizes?.length) return { sizes: [], distribution: "same_session", teacherGroups: [] };
+  if (!row?.sizes?.length) return { sizes: [], distribution: defaultDistribution, teacherGroups: [] };
   return {
     sizes: [...row.sizes],
-    distribution: row.sizes.length > 1 ? row.distribution : "same_session",
+    distribution: row.sizes.length > 1 ? normalizeDistribution(row.distribution) : defaultDistribution,
     teacherGroups: row.sizes.length > 1 ? row.teacherGroups.map((group) => [...group]) : [],
   };
 }
@@ -114,7 +117,7 @@ export function createBlockMatrix(element, options) {
 
   function values(row) {
     if (!row?.periods) return null;
-    if (!row.sizes.length) return { sizes: [], distribution: "same_session", teacherGroups: [] };
+    if (!row.sizes.length) return { sizes: [], distribution: defaultDistribution, teacherGroups: [] };
     if (!options.validSplit(row)) return null;
     return normalizeConfig(row);
   }

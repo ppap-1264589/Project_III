@@ -1,15 +1,14 @@
-import { columns } from "./labels.js";
+import { columnLabel } from "./labels.js";
 import { escapeHtml } from "./helpers.js";
 
-// Cột do hệ thống tự sinh: không hiện trong lưới, không cho nhập tay.
+// Cột khóa chính tự sinh: ẩn hoàn toàn hoặc chỉ đọc tùy bảng.
 const hiddenColumns = {
-  Lop: ["lop_id"],
-  Mon: ["mon_id"],
-  HocKy: ["hoc_ky_id"],
-  NgayNghi: ["ngay_nghi_id"],
+  classes: ["class_id"],
+  subjects: ["subject_id"],
+  semester_config: ["semester_id"],
+  school_holidays: ["holiday_id"],
 };
-
-const readonlyColumns = { GiaoVien: ["giao_vien_id"] };   // hiện nhưng không cho sửa
+const readonlyColumns = { teachers: ["teacher_id"] };
 const isReadonly = (table, col) => (readonlyColumns[table] || []).includes(col);
 
 const visibleColumns = (table, tableColumns) =>
@@ -39,19 +38,20 @@ function readGridValue(input, previousValue) {
 export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
   const cols = visibleColumns(table, tableColumns);
   let html = '<table class="edit-grid"><thead><tr>';
-  for (const col of cols) html += "<th>" + escapeHtml(columns[col] || col) + "</th>";
+  for (const col of cols) html += "<th>" + escapeHtml(columnLabel(table, col)) + "</th>";
   html += "<th>Thao tác</th></tr></thead><tbody>";
   rows.forEach((row, rowIndex) => {
     html += "<tr>";
     for (const col of cols) {
-      const semesterDate = col === "ngay_bat_dau" || col === "ngay";
-      const inputType = col === "khoi" || col === "so_tuan" ? "number" : "text";
+      const label = columnLabel(table, col);
+      const semesterDate = col === "start_date" || col === "date";
+      const inputType = col === "grade" || col === "duration_weeks" ? "number" : "text";
       const value = semesterDate ? displaySemesterDate(row[col] ?? "") : row[col];
       const locked = isReadonly(table, col);
-      html += '<td><input type="' + inputType + '" aria-label="' + escapeHtml(columns[col] || col) + '" data-row="' + rowIndex +
+      html += '<td><input type="' + inputType + '" aria-label="' + escapeHtml(label) + '" data-row="' + rowIndex +
         '" data-column="' + escapeHtml(col) + '"' +
-        (col === "khoi" ? ' min="1"' : "") +
-        (col === "so_tuan" ? ' min="1" max="52"' : "") +
+        (col === "grade" ? ' min="1"' : "") +
+        (col === "duration_weeks" ? ' min="1" max="52"' : "") +
         (locked ? ' readonly tabindex="-1" placeholder="Tự sinh khi lưu"' : "") +
         (semesterDate ? ' data-semester-date data-base-date="' + escapeHtml(row[col] ?? "") + '" placeholder="dd/mm/yy"' : "") +
         ' value="' + escapeHtml(value ?? "") + '">';
@@ -59,7 +59,7 @@ export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
         html += '<span class="semester-calendar">' +
           '<button type="button" class="secondary" data-open-calendar>Mở lịch</button>' +
           '<input type="date" data-calendar tabindex="-1" aria-label="Chọn ' +
-          escapeHtml(columns[col].toLowerCase()) + '">' +
+          escapeHtml(label.toLowerCase()) + '">' +
           '</span>';
       }
       html += "</td>";

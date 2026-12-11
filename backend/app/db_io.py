@@ -7,39 +7,42 @@ from sqlalchemy import JSON, delete, inspect, select
 from sqlalchemy.orm import Session
 
 from . import models
-from .input_schema import DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
 
+DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK = 19
 MINIMUM_KEY = "minimum_periods_per_teacher"
 MAXIMUM_KEY = "maximum_periods_per_teacher"
 DAILY_MINIMUM_KEY = "minimum_periods_per_teacher_per_day"
 DAILY_MAXIMUM_KEY = "maximum_periods_per_teacher_per_day"
+OBJECTIVE_MODE_KEY = "objective_mode"
 
-# Tên bảng nghiệp vụ -> (model, {tên trường API: tên thuộc tính của model})
-# THỨ TỰ QUAN TRỌNG: bảng cha (Lop, Mon, GiaoVien) phải đứng trước bảng con.
-TABLES = {
-    "Lop": (models.SchoolClass, {"lop_id": "id", "ten_lop": "name", "khoi": "grade"}),
-    "Mon": (models.Subject, {"mon_id": "id", "ten_mon": "name"}),
-    "GiaoVien": (models.Teacher, {"giao_vien_id": "id", "ten_hien_thi": "display_name"}),
-    "GV_Mon": (models.TeacherSubject, {"giao_vien_id": "teacher_id", "mon_id": "subject_id", "lop_khong_day_ids": "excluded_class_ids"}),
-    "NhuCau": (models.ClassSubjectDemand, {
-        "lop_id": "class_id", "mon_id": "subject_id", "so_tiet_tuan": "periods_per_week"}),
-    "KhungGio": (models.TimeSlot, {
-        "khung_gio_id": "id", "thu": "weekday", "buoi": "session", "tiet_so": "period_number",
-        "gio_bat_dau": "start_time", "thoi_luong_phut": "duration_minutes",
-        "nghi_sau_tiet_phut": "break_after_minutes", "loai_khung": "slot_type"}),
-    "GV_Ban": (models.TeacherUnavailableSlot, {
-        "giao_vien_id": "teacher_id", "thu": "weekday", "buoi": "session", "tiet_so": "period_number"}),
-    "Lop_Ban": (models.ClassUnavailableSlot, {
-        "lop_id": "class_id", "thu": "weekday", "buoi": "session", "tiet_so": "period_number"}),
-    "Mon_Ban": (models.SubjectUnavailableSlot, {
-        "mon_id": "subject_id", "thu": "weekday", "buoi": "session", "tiet_so": "period_number"}),
-    "HocKy": (models.SemesterConfig, {
-        "hoc_ky_id": "id", "ten_hoc_ky": "name", "ngay_bat_dau": "start_date", "so_tuan": "duration_weeks"}),
-    "NgayNghi": (models.SchoolHoliday, {"ngay_nghi_id": "id", "ngay": "date", "ten_ngay_nghi": "name"}),
+# THỨ TỰ QUAN TRỌNG: bảng cha (classes, subjects, teachers) phải đứng trước bảng con.
+TABLE_MODELS = (
+    models.SchoolClass,
+    models.Subject,
+    models.Teacher,
+    models.TeacherSubject,
+    models.ClassSubjectDemand,
+    models.TimeSlot,
+    models.TeacherUnavailableSlot,
+    models.ClassUnavailableSlot,
+    models.SubjectUnavailableSlot,
+    models.SemesterConfig,
+    models.SchoolHoliday,
+)
+TABLES = {model.__tablename__: model for model in TABLE_MODELS}
+TABLE_COLUMNS = {
+    model.__tablename__: tuple(attr.key for attr in inspect(model).column_attrs)
+    for model in TABLE_MODELS
+}
+TABLE_PRIMARY_KEYS = {
+    model.__tablename__: tuple(
+        inspect(model).get_property_by_column(col).key for col in inspect(model).primary_key
+    )
+    for model in TABLE_MODELS
 }
 
 
-def _to_python(model, attr, value):
+def _to_python(model, attr: str, value):
     """Ép giá trị từ JSON về đúng kiểu của cột (int, date, list, str)."""
     col_type = getattr(model, attr).type
     if isinstance(col_type, JSON):
@@ -60,37 +63,34 @@ def _to_json(value):
 
 def clear_all(session: Session) -> None:
     """Xóa hết dữ liệu đầu vào (cùng 1 transaction). Cài đặt app được giữ nguyên."""
-    for model, _ in reversed(TABLES.values()):
+    for model in reversed(TABLE_MODELS):
         session.execute(delete(model))
 
 
 def apply_table_changes(session: Session, before: dict, after: dict) -> None:
     """Ghi các dòng đã thay đổi, theo thứ tự khóa ngoại."""
     changes = {}
-    for sheet, (model, columns) in TABLES.items():
-        mapper = inspect(model)
-        key_attrs = [mapper.get_property_by_column(col).key for col in mapper.primary_key]
+    for table, model in TABLES.items():
+        columns = TABLE_COLUMNS[table]
+        key_cols = TABLE_PRIMARY_KEYS[table]
 
         def index(rows):
-            values = [
-                {attr: _to_python(model, attr, row[col]) for col, attr in columns.items()}
-                for row in rows
-            ]
-            return {tuple(row[attr] for attr in key_attrs): row for row in values}
+            values = [{col: _to_python(model, col, row[col]) for col in columns} for row in rows]
+            return {tuple(row[col] for col in key_cols): row for row in values}
 
-        old, new = index(before[sheet]), index(after[sheet])
+        old, new = index(before[table]), index(after[table])
         if old == new:
             continue
         removed = old.keys() - new.keys()
         added = new.keys() - old.keys()
         updated = {key for key in old.keys() & new.keys() if old[key] != new[key]}
-        if sheet == "KhungGio":
+        if table == "time_slots":
             # Xóa trước để các tiết đổi vị trí cho nhau không va vào khóa duy nhất.
             removed |= updated
             added |= updated
             updated.clear()
-        changes[sheet] = model, removed, [new[key] for key in added], {
-            key: {attr: value for attr, value in new[key].items() if old[key][attr] != value}
+        changes[table] = model, removed, [new[key] for key in added], {
+            key: {col: value for col, value in new[key].items() if old[key][col] != value}
             for key in updated
         }
 
@@ -105,20 +105,21 @@ def apply_table_changes(session: Session, before: dict, after: dict) -> None:
             row = session.get(model, key)
             if row is None:
                 continue
-            for attr, value in values.items():
-                setattr(row, attr, value)
+            for col, value in values.items():
+                setattr(row, col, value)
         session.add_all(model(**values) for values in added)
         session.flush()
 
 
-def read_all(session: Session, sheets: set[str] | None = None) -> dict[str, list[dict]]:
+def read_all(session: Session, tables: set[str] | None = None) -> dict[str, list[dict]]:
     """Đọc các bảng thành {tên bảng: [dòng]}."""
     result = {}
-    for sheet, (model, columns) in TABLES.items():
-        if sheets is not None and sheet not in sheets:
+    for table, model in TABLES.items():
+        if tables is not None and table not in tables:
             continue
+        columns = TABLE_COLUMNS[table]
         rows = session.scalars(select(model).order_by(*inspect(model).primary_key)).all()
-        result[sheet] = [{col: _to_json(getattr(r, attr)) for col, attr in columns.items()} for r in rows]
+        result[table] = [{col: _to_json(getattr(row, col)) for col in columns} for row in rows]
     return result
 
 
@@ -133,15 +134,8 @@ def get_minimum(session: Session) -> int | None:
         return DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
 
 
-OBJECTIVE_MODE_KEY = "objective_mode"
-
-
 def get_objective_mode(session: Session) -> int:
     return 1 if (get_optional_limit(session, OBJECTIVE_MODE_KEY) or 0) >= 1 else 0
-
-
-def get_maximum(session: Session) -> int | None:
-    return get_optional_limit(session, MAXIMUM_KEY)
 
 
 def get_optional_limit(session: Session, key: str) -> int | None:

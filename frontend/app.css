@@ -519,7 +519,7 @@ th {
 .matrix-note { margin: 0; padding: 10px 14px; }
 
 /* --------------------------------------------------------------------------
-   Teacher Subjects & Class Assignment Split View (GV_Mon)
+   Teacher Subjects & Class Assignment Split View (teacher_subjects)
    -------------------------------------------------------------------------- */
 
 .teacher-subjects-layout {
@@ -662,7 +662,7 @@ button.secondary.subject-pick-btn[aria-pressed="true"]:hover:not(:disabled) {
 }
 
 /* --------------------------------------------------------------------------
-   Demand Matrix (NhuCau)
+   Demand Matrix (class_subject_demands)
    -------------------------------------------------------------------------- */
 
 .demand-matrix { width: auto; min-width: 0; border-collapse: separate; border-spacing: 0; margin: 0; }
@@ -726,7 +726,7 @@ button.secondary.subject-pick-btn[aria-pressed="true"]:hover:not(:disabled) {
 }
 
 /* --------------------------------------------------------------------------
-   Time Slots & Availability Timelines (KhungGio, GV_Ban, Lop_Ban, Mon_Ban)
+   Time Slots & Availability Timelines (time_slots, *_unavailable_slots)
    -------------------------------------------------------------------------- */
 
 .ts-tools {

@@ -1,29 +1,53 @@
 export const labels = {
-  Lop: "Lớp",
-  Mon: "Môn học",
-  GiaoVien: "Giáo viên",
-  GV_Mon: "Môn giáo viên có thể dạy",
-  NhuCau: "Nhu cầu tiết học",
-  KhungGio: "Khung giờ học",
-  GV_Ban: "Giờ giáo viên không thể dạy",
-  Lop_Ban: "Giờ lớp không thể học",
-  Mon_Ban: "Giờ môn không thể tổ chức",
-  HocKy: "Cấu hình học kỳ",
-  NgayNghi: "Ngày nghỉ cố định",
-  CumTiet: "Cụm tiết liền nhau",
+  classes: "Lớp",
+  subjects: "Môn học",
+  teachers: "Giáo viên",
+  teacher_subjects: "Môn giáo viên có thể dạy",
+  class_subject_demands: "Nhu cầu tiết học",
+  time_slots: "Khung giờ học",
+  teacher_unavailable_slots: "Giờ giáo viên không thể dạy",
+  class_unavailable_slots: "Giờ lớp không thể học",
+  subject_unavailable_slots: "Giờ môn không thể tổ chức",
+  semester_config: "Cấu hình học kỳ",
+  school_holidays: "Ngày nghỉ cố định",
+  lesson_block_rules: "Cụm tiết liền nhau",
 };
-export const columns = {
-  lop_id: "Mã lớp", ten_lop: "Tên lớp", khoi: "Khối",
-  mon_id: "Mã môn", ten_mon: "Tên môn",
-  giao_vien_id: "Mã giáo viên", ten_hien_thi: "Tên hiển thị",
-  lop_khong_day_ids: "Lớp không phụ trách",
-  so_tiet_tuan: "Số tiết/tuần",
-  khung_gio_id: "Mã khung giờ", thu: "Thứ", buoi: "Buổi", tiet_so: "Tiết",
-  gio_bat_dau: "Giờ bắt đầu", thoi_luong_phut: "Thời lượng (phút)",
-  nghi_sau_tiet_phut: "Nghỉ sau tiết (phút)", loai_khung: "Loại khung",
-  hoc_ky_id: "Mã học kỳ", ten_hoc_ky: "Tên học kỳ", ngay_bat_dau: "Ngày bắt đầu",
-  so_tuan: "Số tuần", ngay_nghi_id: "Mã ngày nghỉ", ngay: "Ngày nghỉ", ten_ngay_nghi: "Tên ngày nghỉ",
+
+const columns = {
+  class_id: "Mã lớp",
+  subject_id: "Mã môn",
+  teacher_id: "Mã giáo viên",
+  time_slot_id: "Mã khung giờ",
+  semester_id: "Mã học kỳ",
+  holiday_id: "Mã ngày nghỉ",
+  name: "Tên",
+  grade: "Khối",
+  display_name: "Tên hiển thị",
+  excluded_class_ids: "Lớp không phụ trách",
+  periods_per_week: "Số tiết/tuần",
+  weekday: "Thứ",
+  session: "Buổi",
+  period_number: "Tiết",
+  start_time: "Giờ bắt đầu",
+  duration_minutes: "Thời lượng (phút)",
+  break_after_minutes: "Nghỉ sau tiết (phút)",
+  slot_type: "Loại khung",
+  start_date: "Ngày bắt đầu",
+  duration_weeks: "Số tuần",
+  date: "Ngày nghỉ",
 };
+
+const tableColumnLabels = {
+  classes: { name: "Tên lớp" },
+  subjects: { name: "Tên môn" },
+  semester_config: { name: "Tên học kỳ" },
+  school_holidays: { name: "Tên ngày nghỉ" },
+};
+
+export function columnLabel(table, column) {
+  return tableColumnLabels[table]?.[column] || columns[column] || column;
+}
+
 export const issueTitles = {
   UNKNOWN_CLASS: "Không tìm thấy lớp",
   UNKNOWN_SUBJECT: "Không tìm thấy môn học",

@@ -27,9 +27,10 @@ function showPopup(popup, x, y) {
 
 export function renderTimeSlots(wrap, tables, onChange) {
   let uid = 0;
-  let blocks = (tables.KhungGio || []).filter((row) => String(row.thu || "").trim()).map((row) => ({
+  let blocks = (tables.time_slots || []).filter((row) => String(row.weekday || "").trim()).map((row) => ({
     ...blockFromRow(row, ++uid),
-    coord: row.loai_khung === LESSON && row.buoi && row.tiet_so ? { thu: row.thu, buoi: row.buoi, tiet_so: Number(row.tiet_so) } : null,
+    coord: row.slot_type === LESSON && row.session && row.period_number
+      ? { weekday: row.weekday, session: row.session, period_number: Number(row.period_number) } : null,
   }));
   const days = timelineDays(blocks.map((block) => block.day));
   let prevKeys = new Set(blocks.filter((b) => b.coord).map((b) => busySlotKey(b.coord)));
@@ -49,7 +50,7 @@ export function renderTimeSlots(wrap, tables, onChange) {
     for (const block of blocks) {
       if (block.type !== LESSON) { block.coord = null; continue; }
       const { session, number } = info.get(block.uid);
-      const next = { thu: block.day, buoi: session, tiet_so: number };
+      const next = { weekday: block.day, session, period_number: number };
       const nextKey = busySlotKey(next);
       nextKeys.add(nextKey);
       if (block.coord) {
@@ -63,7 +64,11 @@ export function renderTimeSlots(wrap, tables, onChange) {
     prevKeys = nextKeys;
     if (!remapped.size && !deleted.size) return "";
     let changed = 0;
-    for (const [name, idCol] of [["GV_Ban", "giao_vien_id"], ["Lop_Ban", "lop_id"], ["Mon_Ban", "mon_id"]]) {
+    for (const [name, idCol] of [
+      ["teacher_unavailable_slots", "teacher_id"],
+      ["class_unavailable_slots", "class_id"],
+      ["subject_unavailable_slots", "subject_id"],
+    ]) {
       const seen = new Set();
       tables[name] = (tables[name] || []).flatMap((row) => {
         const key = busySlotKey(row);
@@ -82,7 +87,7 @@ export function renderTimeSlots(wrap, tables, onChange) {
 
   function commit(notice = "") {
     const syncNote = syncBusyTables();
-    tables.KhungGio = toRows(blocks, days);
+    tables.time_slots = toRows(blocks, days);
     onChange();
     message = [notice, syncNote].filter(Boolean).join(" ");
     draw();

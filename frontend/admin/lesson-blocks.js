@@ -3,11 +3,14 @@ import { confirmDelete } from "./table-grid.js";
 import { bindGroupInteractions, renderGroupCardHtml } from "./lesson-block-groups.js";
 import { createBlockMatrix, teacherSummary } from "./lesson-block-matrix.js";
 
+const defaultDistribution = "different_sessions";
 const distributions = [
-  ["same_session", "Cho phép cùng buổi (mặc định)"],
-  ["different_sessions", "Cho phép cùng ngày, khác buổi"],
+  ["different_sessions", "Cho phép cùng ngày, khác buổi (mặc định)"],
   ["different_days", "Mỗi cụm một ngày khác nhau"],
 ];
+const normalizeDistribution = (value) => (
+  distributions.some(([key]) => key === value) ? value : defaultDistribution
+);
 const endpoint = "/api/timetable/constraints/lesson-blocks";
 const stateKey = "admin.lesson-blocks.v1";
 
@@ -58,7 +61,7 @@ function differsFromRule(rawSizes, teacherGroups, distribution, rule) {
   const sizes = (rawSizes ?? []).map(Number);
   return sizes.join() !== (rule?.sizes ?? []).join()
     || (sizes.length > 1 && (JSON.stringify(teacherGroups) !== JSON.stringify(rule?.teacher_groups ?? [])
-      || distribution !== (rule?.distribution ?? "same_session")));
+      || normalizeDistribution(distribution) !== normalizeDistribution(rule?.distribution)));
 }
 
 function changed(row) {
@@ -72,8 +75,7 @@ function draftChanged(draft) {
   } catch {
     return false;
   }
-  const teacherGroups = draft.teacherGroups ?? (draft.sameTeacher ? [draft.sizes.map((_, index) => index)] : []);
-  return differsFromRule(draft.sizes, teacherGroups, draft.distribution, rule);
+  return differsFromRule(draft.sizes, draft.teacherGroups ?? [], draft.distribution, rule);
 }
 
 function buildPairs(data, state) {
@@ -93,11 +95,12 @@ function buildPairs(data, state) {
     const values = draft?.base === ruleVersion(row) ? draft : {
       sizes: row.rule?.sizes.map(String) ?? [],
       teacherGroups: row.rule?.teacher_groups ?? [],
-      distribution: row.rule?.distribution ?? "same_session",
+      distribution: normalizeDistribution(row.rule?.distribution),
     };
     Object.assign(row, values, {
       sizes: [...values.sizes],
       teacherGroups: values.teacherGroups ?? [],
+      distribution: normalizeDistribution(values.distribution),
     });
   }
   return pairs;
@@ -112,7 +115,7 @@ function syncSavedBlockRules(data, pending, rules) {
     row.rule = rule;
     row.sizes = rule?.sizes.map(String) ?? [];
     row.teacherGroups = rule?.teacher_groups ?? [];
-    row.distribution = rule?.distribution ?? "same_session";
+    row.distribution = normalizeDistribution(rule?.distribution);
     resetCard(row);
   }
 }
@@ -185,19 +188,6 @@ export function applySavedBlockRules(prepared, rules) {
   const state = editorState();
   for (const row of prepared.pending) delete state.drafts[pairKey(row)];
   persistEditorState(state);
-}
-
-export async function saveBlockDrafts() {
-  if (activeBlockSession?.isVisible()) {
-    return activeBlockSession.save();
-  }
-  const prepared = await prepareBlockSavePayload(false);
-  if (!prepared) return false;
-  await commitBlockRules(prepared.data, prepared.pending);
-  const state = editorState();
-  for (const row of prepared.pending) delete state.drafts[pairKey(row)];
-  persistEditorState(state);
-  return true;
 }
 
 export async function reconcileBlockDrafts(onChange) {
@@ -438,7 +428,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     }
     for (const row of pairs.values()) {
       const key = pairKey(row);
-      if (!changed(row) && row.distribution === (row.rule?.distribution ?? "same_session")) {
+      if (!changed(row) && row.distribution === normalizeDistribution(row.rule?.distribution)) {
         delete state.drafts[key];
         continue;
       }
@@ -648,7 +638,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     button.blur();
     rememberUndo(affected);
     for (const row of affected) {
-      Object.assign(row, { sizes: [], teacherGroups: [], distribution: "same_session" });
+      Object.assign(row, { sizes: [], teacherGroups: [], distribution: defaultDistribution });
       resetCard(row);
     }
     finishEdit();
@@ -717,7 +707,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
         row.distribution = row.cardDistribution;
         if (row.sizes.length <= 1) {
           row.teacherGroups = [];
-          row.distribution = "same_session";
+          row.distribution = defaultDistribution;
         }
       }
       const scrollTop = window.scrollY;
@@ -751,7 +741,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     if (action === "reset") {
       row.cardSizes = [];
       row.cardGroups = [];
-      row.cardDistribution = "same_session";
+      row.cardDistribution = defaultDistribution;
       showMessage(`${row.name}: Đã bỏ cách chia đang sửa. Bấm Xác nhận hoặc Xác nhận & đóng để cập nhật bảng.`, "ok");
     }
     if (action === "copy") {
@@ -816,13 +806,6 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
           showMessage("");
         },
       };
-    },
-    save: async () => {
-      const prepared = activeBlockSession.preparePayload(false);
-      if (!prepared) return false;
-      const { rules } = await request({ rules: prepared.rulesPayload });
-      prepared.applySaved(rules);
-      return true;
     },
   };
 

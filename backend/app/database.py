@@ -15,8 +15,10 @@ class Base(DeclarativeBase):
 
 
 def _serialize_json(value) -> str:
-    """Lưu JSON tiếng Việt UTF-8 gọn nhẹ (không khoảng trắng thừa)."""
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    """Lưu JSON tiếng Việt UTF-8 dễ đọc (object có thụt lề nhiều dòng, mảng ngắn giữ gọn)."""
+    if isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False, indent=2)
+    return json.dumps(value, ensure_ascii=False)
 
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"

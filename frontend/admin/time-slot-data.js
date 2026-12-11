@@ -20,10 +20,10 @@ export function toHHMM(minute) {
 export const timeRange = (block) => toHHMM(block.start) + "–" + toHHMM(block.start + block.dur);
 
 export function blockFromRow(row, uid) {
-  const type = row.loai_khung === ACTIVITY ? ACTIVITY : LESSON;
+  const type = row.slot_type === ACTIVITY ? ACTIVITY : LESSON;
   return {
-    uid, type, day: row.thu, start: toMin(row.gio_bat_dau),
-    dur: Number(row.thoi_luong_phut) || DEFAULT_DURATION[type],
+    uid, type, day: row.weekday, start: toMin(row.start_time),
+    dur: Number(row.duration_minutes) || DEFAULT_DURATION[type],
   };
 }
 
@@ -59,11 +59,11 @@ export function toRows(blocks, days) {
       const sessionCode = session === "Sáng" ? "S" : "C";
       const typeCode = block.type === LESSON ? "T" : "HD";
       rows.push({
-        khung_gio_id: `T${dayIndex + 2}-${sessionCode}-${typeCode}${number}`,
-        thu: day, buoi: session, tiet_so: number,
-        gio_bat_dau: toHHMM(block.start), thoi_luong_phut: block.dur,
-        nghi_sau_tiet_phut: next ? Math.max(0, next.start - block.start - block.dur) : 0,
-        loai_khung: block.type,
+        time_slot_id: `T${dayIndex + 2}-${sessionCode}-${typeCode}${number}`,
+        weekday: day, session, period_number: number,
+        start_time: toHHMM(block.start), duration_minutes: block.dur,
+        break_after_minutes: next ? Math.max(0, next.start - block.start - block.dur) : 0,
+        slot_type: block.type,
       });
     }
   });
@@ -85,4 +85,4 @@ export function placementError(candidates, existing, movingIds = new Set()) {
   return "";
 }
 
-export const busySlotKey = (row) => [row.thu, row.buoi, Number(row.tiet_so)].join("|");
+export const busySlotKey = (row) => [row.weekday, row.session, Number(row.period_number)].join("|");

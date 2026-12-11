@@ -12,10 +12,9 @@ from .. import models
 from ..database import SessionLocal, read_session, write_session
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY,
-    OBJECTIVE_MODE_KEY, apply_table_changes, clear_all, get_maximum, get_minimum, get_objective_mode,
-    get_optional_limit, has_saved_timetable, read_all,
+    OBJECTIVE_MODE_KEY, TABLE_COLUMNS, apply_table_changes, clear_all, get_minimum,
+    get_objective_mode, get_optional_limit, has_saved_timetable, read_all,
 )
-from ..input_schema import SHEETS
 from ..input_validation import validate_tables
 from .data_storage import prune_removed_references
 from .lesson_blocks import BlockChoice, apply_block_rules_in_session
@@ -41,7 +40,7 @@ class TeachingLoadUpdate(BaseModel):
 def read_teaching_load(session) -> dict:
     return {
         MINIMUM_KEY: get_minimum(session),
-        MAXIMUM_KEY: get_maximum(session),
+        MAXIMUM_KEY: get_optional_limit(session, MAXIMUM_KEY),
         DAILY_MINIMUM_KEY: get_optional_limit(session, DAILY_MINIMUM_KEY),
         DAILY_MAXIMUM_KEY: get_optional_limit(session, DAILY_MAXIMUM_KEY),
     }
@@ -123,7 +122,7 @@ def data_summary() -> dict:
                 "school_holidays": count(models.SchoolHoliday),
             },
             "semester": None if semester is None else {
-                "id": semester.id, "name": semester.name,
+                "id": semester.semester_id, "name": semester.name,
                 "start_date": semester.start_date.isoformat(), "duration_weeks": semester.duration_weeks,
                 "end_date": (semester.start_date + timedelta(days=semester.duration_weeks * 7 - 1)).isoformat(),
             },
@@ -142,17 +141,17 @@ def get_admin_data() -> dict:
         return {
             "tables": tables,
             "has_clearable_data": has_clearable_data,
-            "columns": {name: list(columns) for name, columns in SHEETS.items()},
+            "columns": {name: list(columns) for name, columns in TABLE_COLUMNS.items()},
         }
 
 
-# Bảng -> (cột mã, tiền tố) cho những bảng mà mã do hệ thống tự sinh.
+# Bảng -> (cột khóa chính, tiền tố mã tự sinh).
 AUTO_ID = {
-    "Lop": ("lop_id", "CLS-"),
-    "Mon": ("mon_id", "SUB-"),
-    "GiaoVien": ("giao_vien_id", "TCH-"),
-    "HocKy": ("hoc_ky_id", "HK-"),
-    "NgayNghi": ("ngay_nghi_id", "NN-"),
+    "classes": ("class_id", "CLS-"),
+    "subjects": ("subject_id", "SUB-"),
+    "teachers": ("teacher_id", "TCH-"),
+    "semester_config": ("semester_id", "HK-"),
+    "school_holidays": ("holiday_id", "NN-"),
 }
 
 
@@ -171,8 +170,8 @@ class AdminSaveAllPayload(BaseModel):
 
 def fill_auto_ids(tables: dict) -> None:
     """Dòng nào để trống mã thì sinh mã tiếp theo: CLS-01, CLS-02, ... (không trùng mã đang có)."""
-    for sheet, (column, prefix) in AUTO_ID.items():
-        rows = tables[sheet]
+    for table, (column, prefix) in AUTO_ID.items():
+        rows = tables[table]
         used = {str(row.get(column) or "").strip() for row in rows}
         pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$")
         numbers = [int(m.group(1)) for value in used if (m := pattern.match(value))]
@@ -188,7 +187,7 @@ def fill_auto_ids(tables: dict) -> None:
 
 
 def _normalize_table_changes(changes: Any) -> dict[str, list[dict[str, Any]]]:
-    if not isinstance(changes, dict) or not changes or set(changes) - SHEETS.keys():
+    if not isinstance(changes, dict) or not changes or set(changes) - TABLE_COLUMNS.keys():
         raise HTTPException(422, "Cần gửi ít nhất một bảng dữ liệu hợp lệ.")
     for name, rows in changes.items():
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
@@ -217,7 +216,7 @@ def _apply_admin_tables_in_session(
     removed, removed_references = prune_removed_references(tables, before)
     validation = validate_tables(tables)
     errors = validation["errors"]
-    if "HocKy" not in changes and not before["HocKy"]:
+    if "semester_config" not in changes and not before["semester_config"]:
         errors = [issue for issue in errors if issue["code"] != "SEMESTER_ROW_COUNT"]
     if errors:
         raise HTTPException(422, detail={
@@ -227,10 +226,10 @@ def _apply_admin_tables_in_session(
     affected = changes.keys() | removed.keys()
     after = before | {name: validation["data"][name] for name in affected}
 
-    after_classes = {r["lop_id"] for r in after["Lop"]}
-    after_subjects = {r["mon_id"] for r in after["Mon"]}
-    before_demands = {(r["lop_id"], r["mon_id"]): int(r["so_tiet_tuan"]) for r in before["NhuCau"]}
-    after_demands = {(r["lop_id"], r["mon_id"]): int(r["so_tiet_tuan"]) for r in after["NhuCau"]}
+    after_classes = {r["class_id"] for r in after["classes"]}
+    after_subjects = {r["subject_id"] for r in after["subjects"]}
+    before_demands = {(r["class_id"], r["subject_id"]): int(r["periods_per_week"]) for r in before["class_subject_demands"]}
+    after_demands = {(r["class_id"], r["subject_id"]): int(r["periods_per_week"]) for r in after["class_subject_demands"]}
     pending_keys = upcoming_block_keys or set()
     removed_blocks = outdated_blocks = 0
     for rule in session.scalars(select(models.LessonBlockRule)):
@@ -240,11 +239,11 @@ def _apply_admin_tables_in_session(
         elif key in before_demands and key not in after_demands:
             session.delete(rule)
             removed_blocks += 1
-        elif "NhuCau" in affected and key in after_demands and key not in pending_keys and sum(rule.sizes) != after_demands[key]:
+        elif "class_subject_demands" in affected and key in after_demands and key not in pending_keys and sum(rule.sizes) != after_demands[key]:
             outdated_blocks += 1
     if removed_blocks:
         session.flush()
-        removed["CumTiet"] = removed_blocks
+        removed["lesson_block_rules"] = removed_blocks
 
     apply_table_changes(session, before, after)
     return {
