@@ -2,7 +2,7 @@ import { escapeHtml, formatTeacherLabel } from "./helpers.js";
 import { confirmDelete } from "./table-grid.js";
 
 let selectedPair = null;
-let draftClassIds = null;
+let draftExcludedIds = null;
 let lastAnchorTeacherId = null;
 let panelFeedback = null;
 let pickerAbort = null;
@@ -19,7 +19,7 @@ function cleanupListeners() {
 export function resetTeacherSubjectsState() {
   cleanupListeners();
   selectedPair = null;
-  draftClassIds = null;
+  draftExcludedIds = null;
   lastAnchorTeacherId = null;
   panelFeedback = null;
   activeSession = null;
@@ -53,12 +53,12 @@ function prepareTeacherSubjectData(tables) {
   const sortIds = (ids) => [...ids].sort((a, b) => String(nameOf.get(a)).localeCompare(String(nameOf.get(b)), "vi"));
   const findRow = (teacherId, subjectId) =>
     (tables.GV_Mon || []).find((r) => r.giao_vien_id === teacherId && r.mon_id === subjectId);
-  const validClassIds = (row) =>
-    (Array.isArray(row?.lop_ids) ? row.lop_ids : []).filter((id) => classIds.has(id)).sort();
+  const validExcludedIds = (row) =>
+    (Array.isArray(row?.lop_khong_day_ids) ? row.lop_khong_day_ids : []).filter((id) => classIds.has(id)).sort();
   const normalizedIds = (set) => [...set].filter((id) => classIds.has(id)).sort();
   const badgeText = (row) => {
-    const count = validClassIds(row).length;
-    return count ? `${count} lớp` : "";
+    if (!classes.length) return "";
+    return `${classes.length - validExcludedIds(row).length} lớp`;
   };
   const pairTitle = (teacherId, subjectId) => {
     const teacher = teacherById.get(teacherId);
@@ -68,7 +68,7 @@ function prepareTeacherSubjectData(tables) {
 
   return {
     teachers, subjects, classes, teacherById, nameOf, unsaved,
-    sortIds, findRow, validClassIds, normalizedIds, badgeText, pairTitle,
+    sortIds, findRow, validExcludedIds, normalizedIds, badgeText, pairTitle,
   };
 }
 
@@ -130,7 +130,7 @@ function renderTeacherTableHtml(ctx, tables) {
   return html;
 }
 
-function renderClassPanelHtml(title, classes, selectedSet) {
+function renderClassPanelHtml(title, classes, excludedSet) {
   let html = `<h3>${escapeHtml(title)}</h3>`;
   if (!classes.length) {
     return html
@@ -141,7 +141,8 @@ function renderClassPanelHtml(title, classes, selectedSet) {
   }
   html += '<p class="muted class-panel-summary" data-class-summary></p>'
     + '<div class="row class-panel-actions">'
-    + '<button type="button" class="secondary" data-clear-classes>Bỏ giới hạn (tất cả lớp)</button>'
+    + '<button type="button" class="secondary" data-enable-all-classes>Bật tất cả lớp</button>'
+    + '<button type="button" class="secondary" data-disable-all-classes>Tắt tất cả lớp</button>'
     + "</div>";
   for (const [grade, members] of groupClassesByGrade(classes)) {
     const heading = grade === "Khác" ? "Các lớp" : `Khối ${grade}`;
@@ -149,7 +150,7 @@ function renderClassPanelHtml(title, classes, selectedSet) {
       + `<button type="button" class="secondary class-grade-toggle" data-toggle-grade="${escapeHtml(grade)}"></button></div>`
       + '<div class="class-choice-grid">'
       + members.map((c) =>
-        `<label class="class-choice"><input type="checkbox" data-class-id="${escapeHtml(c.lop_id)}"${selectedSet.has(c.lop_id) ? " checked" : ""}> `
+        `<label class="class-choice"><input type="checkbox" data-class-id="${escapeHtml(c.lop_id)}"${excludedSet.has(c.lop_id) ? "" : " checked"}> `
         + `<span>${escapeHtml(c.ten_lop || c.lop_id)}</span></label>`,
       ).join("")
       + "</div></div>";
@@ -172,18 +173,18 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
   const scrollLeft = wrap.scrollLeft;
 
   const ctx = prepareTeacherSubjectData(tables);
-  const { classes, teacherById, nameOf, findRow, validClassIds, normalizedIds, badgeText, pairTitle } = ctx;
+  const { classes, teacherById, nameOf, findRow, validExcludedIds, normalizedIds, badgeText, pairTitle } = ctx;
 
   if (selectedPair && (!teacherById.has(selectedPair.teacherId) || !nameOf.has(selectedPair.subjectId)
       || !findRow(selectedPair.teacherId, selectedPair.subjectId))) {
     selectedPair = null;
-    draftClassIds = null;
+    draftExcludedIds = null;
   }
   if (selectedPair) {
-    draftClassIds = new Set(validClassIds(findRow(selectedPair.teacherId, selectedPair.subjectId)));
+    draftExcludedIds = new Set(validExcludedIds(findRow(selectedPair.teacherId, selectedPair.subjectId)));
     lastAnchorTeacherId = selectedPair.teacherId;
   } else {
-    draftClassIds = null;
+    draftExcludedIds = null;
     if (lastAnchorTeacherId && !teacherById.has(lastAnchorTeacherId)) lastAnchorTeacherId = null;
   }
 
@@ -205,9 +206,9 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     : null);
 
   function hasUnconfirmedDraft() {
-    if (!selectedPair || !draftClassIds) return false;
+    if (!selectedPair || !draftExcludedIds) return false;
     const row = findRow(selectedPair.teacherId, selectedPair.subjectId);
-    return Boolean(row && !sameClassList(validClassIds(row), normalizedIds(draftClassIds)));
+    return Boolean(row && !sameClassList(validExcludedIds(row), normalizedIds(draftExcludedIds)));
   }
 
   function syncSelectionButtons() {
@@ -250,19 +251,26 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
   }
 
   function syncPanelState() {
-    if (!selectedPair || !draftClassIds) return;
+    if (!selectedPair || !draftExcludedIds) return;
+    const enabledCount = classes.length - draftExcludedIds.size;
     const summary = panel.querySelector("[data-class-summary]");
     if (summary) {
-      summary.textContent = draftClassIds.size
-        ? `Đang chọn giới hạn: chỉ phụ trách ${draftClassIds.size}/${classes.length} lớp đã chọn.`
-        : "Mặc định: có thể phụ trách tất cả các lớp. Tick chọn cụ thể bên dưới nếu muốn giới hạn.";
+      if (draftExcludedIds.size === 0) {
+        summary.textContent = `Mặc định: đang bật tất cả ${classes.length} lớp. Tắt lớp nào nếu giáo viên không dạy môn này cho lớp đó.`;
+      } else if (enabledCount === 0) {
+        summary.textContent = `Đang tắt tất cả ${classes.length} lớp: giáo viên không dạy môn này cho lớp nào.`;
+      } else {
+        summary.textContent = `Đang bật ${enabledCount}/${classes.length} lớp (đã tắt ${draftExcludedIds.size} lớp không dạy).`;
+      }
     }
-    const clearBtn = panel.querySelector("[data-clear-classes]");
-    if (clearBtn) clearBtn.disabled = draftClassIds.size === 0;
+    const enableAllBtn = panel.querySelector("[data-enable-all-classes]");
+    if (enableAllBtn) enableAllBtn.disabled = draftExcludedIds.size === 0;
+    const disableAllBtn = panel.querySelector("[data-disable-all-classes]");
+    if (disableAllBtn) disableAllBtn.disabled = classes.length === 0 || draftExcludedIds.size === classes.length;
     for (const btn of panel.querySelectorAll("[data-toggle-grade]")) {
       const inputs = [...btn.closest(".class-grade-group").querySelectorAll("input[data-class-id]")];
       const allChecked = inputs.length > 0 && inputs.every((input) => input.checked);
-      btn.textContent = allChecked ? "Bỏ khối" : "Chọn khối";
+      btn.textContent = allChecked ? "Tắt khối" : "Bật khối";
     }
     const draftNote = panel.querySelector("[data-draft-note]");
     if (draftNote) {
@@ -279,7 +287,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
         : "";
       panelFeedback = null;
       panel.innerHTML = feedbackHtml
-        + '<p class="muted class-panel-idle">Bấm vào một môn ở bảng bên trái để chọn các lớp giáo viên có thể phụ trách.</p>';
+        + '<p class="muted class-panel-idle">Bấm vào một môn ở bảng bên trái để bật hoặc tắt các lớp giáo viên phụ trách.</p>';
       positionClassPanel();
       return;
     }
@@ -287,19 +295,19 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     const row = findRow(selectedPair.teacherId, selectedPair.subjectId);
     if (!teacher || !row) {
       selectedPair = null;
-      draftClassIds = null;
+      draftExcludedIds = null;
       syncSelectionButtons();
       renderClassPanel();
       return;
     }
-    if (!draftClassIds) draftClassIds = new Set(validClassIds(row));
-    panel.innerHTML = renderClassPanelHtml(pairTitle(selectedPair.teacherId, selectedPair.subjectId), classes, draftClassIds);
+    if (!draftExcludedIds) draftExcludedIds = new Set(validExcludedIds(row));
+    panel.innerHTML = renderClassPanelHtml(pairTitle(selectedPair.teacherId, selectedPair.subjectId), classes, draftExcludedIds);
     syncPanelState();
     positionClassPanel();
   }
 
-  function updateDraft(nextSet) {
-    draftClassIds = new Set(normalizedIds(nextSet));
+  function updateDraft(nextExcluded) {
+    draftExcludedIds = new Set(normalizedIds(nextExcluded));
     syncPanelState();
     onChange();
   }
@@ -311,7 +319,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
     const title = pairTitle(teacherId, subjectId);
     lastAnchorTeacherId = teacherId;
     selectedPair = null;
-    draftClassIds = null;
+    draftExcludedIds = null;
     panelFeedback = hadChanges ? `Đã hủy thay đổi phân công lớp cho ${title}.` : null;
     syncSelectionButtons();
     renderClassPanel();
@@ -320,22 +328,23 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
   }
 
   function confirmSelection() {
-    if (!selectedPair || !draftClassIds) return;
+    if (!selectedPair || !draftExcludedIds) return;
     const { teacherId, subjectId } = selectedPair;
     const row = findRow(teacherId, subjectId);
     if (!row) {
       cancelSelection(false);
       return;
     }
-    const nextIds = normalizedIds(draftClassIds);
-    const changed = !sameClassList(validClassIds(row), nextIds);
-    row.lop_ids = nextIds;
+    const nextExcluded = normalizedIds(draftExcludedIds);
+    const changed = !sameClassList(validExcludedIds(row), nextExcluded);
+    row.lop_khong_day_ids = nextExcluded;
     updateRowBadge(row);
     const title = pairTitle(teacherId, subjectId);
-    const scopeText = nextIds.length ? `${nextIds.length} lớp` : "tất cả lớp";
+    const enabledCount = classes.length - nextExcluded.length;
+    const scopeText = nextExcluded.length === 0 ? `tất cả ${classes.length} lớp` : `${enabledCount}/${classes.length} lớp`;
     lastAnchorTeacherId = teacherId;
     selectedPair = null;
-    draftClassIds = null;
+    draftExcludedIds = null;
     panelFeedback = changed
       ? `Đã cập nhật phân công lớp cho ${title} (${scopeText}) trên giao diện. Bấm “Kiểm tra và lưu” để lưu vào cơ sở dữ liệu.`
       : `Đã xác nhận phân công lớp cho ${title} (${scopeText}).`;
@@ -411,7 +420,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
       tables.GV_Mon = tables.GV_Mon.filter((r) => !(r.giao_vien_id === teacherId && r.mon_id === subjectId));
       if (selectedPair?.teacherId === teacherId && selectedPair?.subjectId === subjectId) {
         selectedPair = null;
-        draftClassIds = null;
+        draftExcludedIds = null;
       }
       panelFeedback = null;
       renderTeacherSubjects(wrap, tables, onChange);
@@ -428,7 +437,7 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
       const row = findRow(teacherId, subjectId);
       if (!row) return;
       selectedPair = { teacherId, subjectId };
-      draftClassIds = new Set(validClassIds(row));
+      draftExcludedIds = new Set(validExcludedIds(row));
       lastAnchorTeacherId = teacherId;
       panelFeedback = null;
       syncSelectionButtons();
@@ -444,22 +453,27 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
       cancelSelection(true);
       return;
     }
-    if (event.target.closest("[data-clear-classes]") && selectedPair && draftClassIds) {
-      for (const input of panel.querySelectorAll("input[data-class-id]")) input.checked = false;
+    if (event.target.closest("[data-enable-all-classes]") && selectedPair && draftExcludedIds) {
+      for (const input of panel.querySelectorAll("input[data-class-id]")) input.checked = true;
       updateDraft(new Set());
       return;
     }
+    if (event.target.closest("[data-disable-all-classes]") && selectedPair && draftExcludedIds) {
+      for (const input of panel.querySelectorAll("input[data-class-id]")) input.checked = false;
+      updateDraft(new Set(classes.map((c) => c.lop_id)));
+      return;
+    }
     const gradeBtn = event.target.closest("[data-toggle-grade]");
-    if (gradeBtn && selectedPair && draftClassIds) {
+    if (gradeBtn && selectedPair && draftExcludedIds) {
       const inputs = [...gradeBtn.closest(".class-grade-group").querySelectorAll("input[data-class-id]")];
       const nextChecked = !inputs.every((input) => input.checked);
-      const nextSet = new Set(draftClassIds);
+      const nextExcluded = new Set(draftExcludedIds);
       for (const input of inputs) {
         input.checked = nextChecked;
-        if (nextChecked) nextSet.add(input.dataset.classId);
-        else nextSet.delete(input.dataset.classId);
+        if (nextChecked) nextExcluded.delete(input.dataset.classId);
+        else nextExcluded.add(input.dataset.classId);
       }
-      updateDraft(nextSet);
+      updateDraft(nextExcluded);
       return;
     }
     const add = event.target.closest("[data-add-for]");
@@ -468,18 +482,18 @@ export function renderTeacherSubjects(wrap, tables, onChange) {
 
   wrap.onchange = (event) => {
     const classInput = event.target.closest("input[data-class-id]");
-    if (classInput && selectedPair && draftClassIds) {
-      const nextSet = new Set(draftClassIds);
-      if (classInput.checked) nextSet.add(classInput.dataset.classId);
-      else nextSet.delete(classInput.dataset.classId);
-      updateDraft(nextSet);
+    if (classInput && selectedPair && draftExcludedIds) {
+      const nextExcluded = new Set(draftExcludedIds);
+      if (classInput.checked) nextExcluded.delete(classInput.dataset.classId);
+      else nextExcluded.add(classInput.dataset.classId);
+      updateDraft(nextExcluded);
       return;
     }
     const picker = event.target.closest("select[data-teacher]");
     if (!picker || !picker.value) return;
     pickerAbort?.abort();
     pickerAbort = null;
-    tables.GV_Mon.push({ giao_vien_id: picker.dataset.teacher, mon_id: picker.value, lop_ids: [] });
+    tables.GV_Mon.push({ giao_vien_id: picker.dataset.teacher, mon_id: picker.value, lop_khong_day_ids: [] });
     selectedPair = { teacherId: picker.dataset.teacher, subjectId: picker.value };
     lastAnchorTeacherId = picker.dataset.teacher;
     panelFeedback = null;

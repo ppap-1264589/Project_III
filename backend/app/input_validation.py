@@ -107,18 +107,18 @@ def validate_tables(tables: dict[str, list[dict]]) -> dict[str, Any]:
             errors.append(_error("UNKNOWN_TEACHER", f"Không tìm thấy giáo viên {cell_text(row['giao_vien_id'])}.", "GV_Mon", i, "giao_vien_id"))
         if cell_text(row["mon_id"]) not in subject_ids:
             errors.append(_error("UNKNOWN_SUBJECT", f"Không tìm thấy môn {cell_text(row['mon_id'])}.", "GV_Mon", i, "mon_id"))
-        raw_classes = row.get("lop_ids")
+        raw_classes = row.get("lop_khong_day_ids")
         if raw_classes is None or raw_classes == "":
-            row["lop_ids"] = []
+            row["lop_khong_day_ids"] = []
         elif not isinstance(raw_classes, list):
-            errors.append(_error("INVALID_CLASS_LIST", "Danh sách lớp phụ trách không hợp lệ.", "GV_Mon", i, "lop_ids"))
-            row["lop_ids"] = []
+            errors.append(_error("INVALID_CLASS_LIST", "Danh sách lớp không phụ trách không hợp lệ.", "GV_Mon", i, "lop_khong_day_ids"))
+            row["lop_khong_day_ids"] = []
         else:
             normalized = sorted({cell_text(cid) for cid in raw_classes if not is_empty(cid)})
             for cid in normalized:
                 if cid not in class_ids:
-                    errors.append(_error("UNKNOWN_CLASS", f"Không tìm thấy lớp {cid}.", "GV_Mon", i, "lop_ids"))
-            row["lop_ids"] = normalized
+                    errors.append(_error("UNKNOWN_CLASS", f"Không tìm thấy lớp {cid}.", "GV_Mon", i, "lop_khong_day_ids"))
+            row["lop_khong_day_ids"] = normalized
 
     for i, row in enumerate(parsed["NhuCau"], 1):
         if cell_text(row["lop_id"]) not in class_ids:

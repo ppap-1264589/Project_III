@@ -4,7 +4,6 @@ from sqlalchemy import JSON, Date, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
-from .helpers import resolve_teacher_groups
 
 
 class SchoolClass(Base):
@@ -30,7 +29,7 @@ class TeacherSubject(Base):
     __tablename__ = "teacher_subjects"
     teacher_id: Mapped[str] = mapped_column(ForeignKey("teachers.teacher_id", ondelete="CASCADE"), primary_key=True)
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.subject_id", ondelete="CASCADE"), primary_key=True)
-    class_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    excluded_class_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
 
 
 class ClassSubjectDemand(Base):
@@ -46,12 +45,7 @@ class LessonBlockRule(Base):
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.subject_id", ondelete="CASCADE"), primary_key=True)
     sizes: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     distribution: Mapped[str] = mapped_column(String(20), nullable=False)
-    same_teacher: Mapped[bool] = mapped_column(nullable=False)
-    teacher_groups: Mapped[list[list[int]] | None] = mapped_column(JSON, nullable=True)
-
-    @property
-    def assigned_teacher_groups(self) -> list[list[int]]:
-        return resolve_teacher_groups(self.sizes, self.same_teacher, self.teacher_groups)
+    teacher_groups: Mapped[list[list[int]]] = mapped_column(JSON, nullable=False, default=list)
 
 
 class SemesterConfig(Base):

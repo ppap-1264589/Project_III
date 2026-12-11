@@ -20,7 +20,7 @@ TABLES = {
     "Lop": (models.SchoolClass, {"lop_id": "id", "ten_lop": "name", "khoi": "grade"}),
     "Mon": (models.Subject, {"mon_id": "id", "ten_mon": "name"}),
     "GiaoVien": (models.Teacher, {"giao_vien_id": "id", "ten_hien_thi": "display_name"}),
-    "GV_Mon": (models.TeacherSubject, {"giao_vien_id": "teacher_id", "mon_id": "subject_id", "lop_ids": "class_ids"}),
+    "GV_Mon": (models.TeacherSubject, {"giao_vien_id": "teacher_id", "mon_id": "subject_id", "lop_khong_day_ids": "excluded_class_ids"}),
     "NhuCau": (models.ClassSubjectDemand, {
         "lop_id": "class_id", "mon_id": "subject_id", "so_tiet_tuan": "periods_per_week"}),
     "KhungGio": (models.TimeSlot, {
@@ -164,7 +164,7 @@ def has_saved_timetable(session: Session) -> bool:
 def compute_input_fingerprint(session: Session) -> str:
     """Mã băm SHA-256 của toàn bộ dữ liệu đầu vào, ràng buộc và hàm mục tiêu."""
     rules = [
-        [r.class_id, r.subject_id, r.sizes, r.distribution, r.same_teacher, r.assigned_teacher_groups]
+        [r.class_id, r.subject_id, r.sizes, r.distribution, r.teacher_groups]
         for r in session.scalars(select(models.LessonBlockRule).order_by(models.LessonBlockRule.class_id, models.LessonBlockRule.subject_id))
     ]
     settings = {r.key: r.value for r in session.scalars(select(models.AppSetting).order_by(models.AppSetting.key))}

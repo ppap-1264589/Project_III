@@ -16,8 +16,8 @@ const emptySet = new Set();
 const setOf = (map, id) => map.get(id) || emptySet;
 
 function allowsClass(gvRow, classId) {
-  const allowed = Array.isArray(gvRow.lop_ids) ? gvRow.lop_ids : [];
-  return allowed.length === 0 || allowed.includes(classId);
+  const excluded = Array.isArray(gvRow.lop_khong_day_ids) ? gvRow.lop_khong_day_ids : [];
+  return !excluded.includes(classId);
 }
 
 function pushSection(sections, title, tone, items) {

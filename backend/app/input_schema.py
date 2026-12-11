@@ -6,7 +6,7 @@ SHEETS: dict[str, tuple[str, ...]] = {
     "Lop": ("lop_id", "ten_lop", "khoi"),
     "Mon": ("mon_id", "ten_mon"),
     "GiaoVien": ("giao_vien_id", "ten_hien_thi"),
-    "GV_Mon": ("giao_vien_id", "mon_id", "lop_ids"),
+    "GV_Mon": ("giao_vien_id", "mon_id", "lop_khong_day_ids"),
     "NhuCau": ("lop_id", "mon_id", "so_tiet_tuan"),
     "KhungGio": (
         "khung_gio_id",

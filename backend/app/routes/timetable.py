@@ -167,8 +167,8 @@ def load_solver_input(session) -> dict:
         "demands": {(r.class_id, r.subject_id): r.periods_per_week
                     for r in session.scalars(select(models.ClassSubjectDemand))},
         "teacher_subjects": {(r.teacher_id, r.subject_id) for r in teacher_subjects},
-        "teacher_subject_classes": {(r.teacher_id, r.subject_id): set(r.class_ids)
-                                    for r in teacher_subjects if r.class_ids},
+        "teacher_subject_excluded_classes": {(r.teacher_id, r.subject_id): set(r.excluded_class_ids)
+                                             for r in teacher_subjects if r.excluded_class_ids},
         "slots": [{"id": s.id, "weekday": s.weekday, "session": s.session, "period": s.period_number}
                   for s in session.scalars(select(models.TimeSlot)) if s.slot_type == "Tiết học"],
         "teacher_busy": {(r.teacher_id, r.weekday, r.session, r.period_number)
@@ -185,7 +185,7 @@ def load_solver_input(session) -> dict:
         "min_daily_periods": get_optional_limit(session, DAILY_MINIMUM_KEY) or 0,
         "max_daily_periods": get_optional_limit(session, DAILY_MAXIMUM_KEY),
         "block_rules": {
-            (r.class_id, r.subject_id): (r.sizes, r.distribution, r.same_teacher, r.assigned_teacher_groups)
+            (r.class_id, r.subject_id): (r.sizes, r.distribution, r.teacher_groups)
             for r in session.scalars(select(models.LessonBlockRule))
         },
     }

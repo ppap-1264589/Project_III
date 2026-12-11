@@ -16,16 +16,14 @@ Distribution = Literal["same_session", "different_sessions", "different_days"]
 
 def rule_data(rule):
     return {"class_id": rule.class_id, "subject_id": rule.subject_id, "sizes": rule.sizes,
-            "distribution": rule.distribution, "same_teacher": rule.same_teacher,
-            "teacher_groups": rule.assigned_teacher_groups}
+            "distribution": rule.distribution, "teacher_groups": rule.teacher_groups}
 
 
 class BlockChoice(BaseModel):
     class_id: str
     subject_id: str
     sizes: list[PositiveSize] = Field(max_length=40)
-    same_teacher: bool = False
-    teacher_groups: list[list[Annotated[int, Field(strict=True, ge=0)]]] | None = None
+    teacher_groups: list[list[Annotated[int, Field(strict=True, ge=0)]]] = Field(default_factory=list)
     distribution: Distribution | None = None
 
 
@@ -42,15 +40,12 @@ def _rule_values(choice):
     order = sorted(range(len(choice.sizes)), key=choice.sizes.__getitem__, reverse=True)
     sizes = [choice.sizes[index] for index in order]
     groups = choice.teacher_groups
-    if groups is None:
-        groups = [order] if len(order) > 1 and choice.same_teacher else []
     members = [index for group in groups for index in group]
     if len(set(members)) != len(members) or any(index >= len(order) for index in members):
         raise HTTPException(422, "Mỗi cụm phải hợp lệ và chỉ được nằm trong một nhóm giáo viên.")
     new_index = {old: new for new, old in enumerate(order)}
     groups = [sorted(new_index[index] for index in group) for group in groups if group]
-    values = {"sizes": sizes, "teacher_groups": groups,
-              "same_teacher": len(sizes) > 1 and len(groups) == 1 and len(groups[0]) == len(sizes)}
+    values = {"sizes": sizes, "teacher_groups": groups}
     if len(sizes) == 1:
         values["teacher_groups"] = []
         values["distribution"] = "same_session"

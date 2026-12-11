@@ -30,17 +30,17 @@ def prune_removed_references(tables: dict, before: dict) -> tuple[dict, dict]:
         if source == "Lop":
             removed_ids = {item[0] for item in removed}
             filters.setdefault("GV_Mon", []).append({
-                "columns": ("lop_ids",), "keys": sorted(removed_ids), "list_column": True,
+                "columns": ("lop_khong_day_ids",), "keys": sorted(removed_ids), "list_column": True,
             })
             updated = 0
             new_rows = []
             for row in tables["GV_Mon"]:
-                raw = row.get("lop_ids")
+                raw = row.get("lop_khong_day_ids")
                 if isinstance(raw, list):
                     cleaned = [cid for cid in raw if cell_text(cid) not in removed_ids]
                     if len(cleaned) != len(raw):
                         updated += len(raw) - len(cleaned)
-                        row = {**row, "lop_ids": cleaned}
+                        row = {**row, "lop_khong_day_ids": cleaned}
                 new_rows.append(row)
             tables["GV_Mon"] = new_rows
             if updated:

@@ -47,10 +47,3 @@ def natural_sort_key(value) -> tuple:
     """Sắp xếp tự nhiên theo chữ và số: 'TCH-2' đứng trước 'TCH-10'."""
     parts = re.split(r"(\d+)", str(value or ""))
     return tuple((0, int(part)) if part.isdigit() else (1, fold(part)) for part in parts)
-
-
-def resolve_teacher_groups(sizes: list, same_teacher: bool, teacher_groups: list[list[int]] | None) -> list[list[int]]:
-    """Chuẩn hóa nhóm giáo viên cho quy tắc cụm tiết (tương thích cấu hình cũ `same_teacher`)."""
-    if teacher_groups is not None:
-        return teacher_groups
-    return [list(range(len(sizes)))] if same_teacher else []

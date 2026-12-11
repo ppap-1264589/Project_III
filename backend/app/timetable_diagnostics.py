@@ -4,26 +4,29 @@ Các hàm ở đây nhận dữ liệu do solver.py chuẩn bị:
   data:        PreparedData
   limits:      Limits(min_week, max_week, min_day, max_day)
   names:       Names, tra tên lớp/môn/giáo viên theo mã
-  block_rules: {(lớp, môn): BlockRule(sizes, distribution, same_teacher)}
+  block_rules: {(lớp, môn): BlockRule(sizes, distribution, teacher_groups)}
 Các hàm công khai cũng nhận tuple thường theo đúng thứ tự trường trên.
 """
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from typing import NamedTuple
 
-from .helpers import resolve_teacher_groups, slot_sort_key
+from .helpers import slot_sort_key
 
 
 class BlockRule(NamedTuple):
     """Cách chia số tiết/tuần của một cặp lớp–môn thành các cụm tiết liền nhau."""
     sizes: list          # độ dài từng cụm, ví dụ [2, 1, 1]
     distribution: str    # "same_session" | "different_sessions" | "different_days"
-    same_teacher: bool   # tương thích với cấu hình cũ
-    teacher_groups: list[list[int]] | None = None
+    teacher_groups: list[list[int]] = ()
 
     @property
-    def groups(self):
-        return resolve_teacher_groups(self.sizes, self.same_teacher, self.teacher_groups)
+    def groups(self) -> list[list[int]]:
+        return list(self.teacher_groups) if self.teacher_groups else []
+
+    @property
+    def all_same_teacher(self) -> bool:
+        return len(self.sizes) > 1 and len(self.groups) == 1 and len(self.groups[0]) == len(self.sizes)
 
 
 class Limits(NamedTuple):
@@ -171,7 +174,7 @@ def _check_subjects_have_teachers(data, names):
             issues.append(Diagnostic(
                 "CLASS_SUBJECT_WITHOUT_TEACHER",
                 f"Lớp {names.class_(class_id)}, môn {names.subject(subject_id)} chưa có giáo viên nào phụ trách lớp này.",
-                "Hãy chọn thêm lớp cho giáo viên trong bảng Môn giáo viên có thể dạy.",
+                "Hãy bật lại lớp này cho giáo viên trong bảng Môn giáo viên có thể dạy.",
             ))
     return issues
 
@@ -292,13 +295,13 @@ def _describe_demand(key, data, block_rules, names):
 
     size_text = " + ".join(map(str, rule.sizes))
     distribution_text = DISTRIBUTION_TEXT.get(rule.distribution, rule.distribution)
-    teacher_text = ", cùng một giáo viên" if rule.same_teacher else ""
-    if rule.groups and not rule.same_teacher:
+    teacher_text = ", cùng một giáo viên" if rule.all_same_teacher else ""
+    if rule.groups and not rule.all_same_teacher:
         groups = [" + ".join(str(rule.sizes[index]) for index in group) for group in rule.groups]
         teacher_text = f", nhóm giáo viên: {' | '.join(groups)}"
     message += f" Cụm {size_text}, {distribution_text}{teacher_text}."
     action = "Kiểm tra khung liên tiếp còn trống hoặc điều chỉnh cách chia và phân bổ cụm."
-    if rule.same_teacher:
+    if rule.all_same_teacher:
         action += " Nếu chấp nhận nhiều người dạy, có thể bỏ yêu cầu cùng giáo viên."
     return Diagnostic("CONFLICT_LESSON_BLOCK", message, action)
 
