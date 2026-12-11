@@ -383,24 +383,40 @@ def timeout_result(time_limit):
 # Mô tả lịch đã xếp
 # ---------------------------------------------------------------------------
 
-def describe_schedule(scheduled_count, teacher_loads, gaps, lower_bound):
-    """Thông báo kết quả và danh sách cảnh báo về tiết trống xen kẽ.
+def describe_schedule(scheduled_count, teacher_loads, gaps, lower_bound, single_sessions=None):
+    """Thông báo kết quả và danh sách cảnh báo về tiết trống xen kẽ và buổi 1 tiết.
 
-    lower_bound: cận dưới số tiết trống xen kẽ khi lời giải chưa được chứng minh tối ưu, None nếu đã tối ưu.
+    lower_bound: cận dưới tổng điểm phạt (tiết trống xen kẽ + buổi 1 tiết) khi chưa chứng minh tối ưu, None nếu đã tối ưu.
     """
     total_gaps = sum(row["gaps"] for row in teacher_loads)
-    message = f"Đã xếp {scheduled_count} tiết cho một tuần mẫu, tổng {total_gaps} tiết trống xen kẽ của giáo viên."
+    total_singles = sum(len(rows) for rows in (single_sessions or {}).values())
+    if single_sessions is None:
+        message = f"Đã xếp {scheduled_count} tiết cho một tuần mẫu, tổng {total_gaps} tiết trống xen kẽ của giáo viên."
+    else:
+        message = (
+            f"Đã xếp {scheduled_count} tiết cho một tuần mẫu, tổng {total_gaps} tiết trống xen kẽ "
+            f"và {total_singles} buổi 1 tiết của giáo viên."
+        )
     warnings = []
     if lower_bound is None:
         return message, warnings
 
     message += " Lịch đáp ứng toàn bộ ràng buộc bắt buộc."
-    message += f" Bộ giải chưa chứng minh tối ưu. Cận dưới hiện tại là {lower_bound} tiết trống xen kẽ."
-    warnings.append("Có thể dùng lịch này hoặc thử giải lại. Có thể tăng thời gian tìm kiếm nếu cần giảm tiết trống xen kẽ.")
+    if single_sessions is None:
+        message += f" Bộ giải chưa chứng minh tối ưu. Cận dưới hiện tại là {lower_bound} tiết trống xen kẽ."
+    else:
+        message += (
+            f" Bộ giải chưa chứng minh tối ưu. Cận dưới hiện tại là {lower_bound} "
+            "(tiết trống xen kẽ + buổi 1 tiết)."
+        )
+    warnings.append("Có thể dùng lịch này hoặc thử giải lại. Có thể tăng thời gian tìm kiếm nếu cần giảm tiết trống xen kẽ và buổi 1 tiết.")
     for teacher in teacher_loads:
         periods_by_session = defaultdict(list)
         for slot in gaps[teacher["teacher_id"]]:
             periods_by_session[(slot["weekday"], slot["session"])].append(str(slot["period"]))
         for (day, session), periods in periods_by_session.items():
             warnings.append(f'{teacher["teacher"]} · {day} · {session} · trống tiết {", ".join(periods)}.')
+        if single_sessions:
+            for row in single_sessions.get(teacher["teacher_id"], ()):
+                warnings.append(f'{teacher["teacher"]} · {row["weekday"]} · {row["session"]} · buổi 1 tiết (tiết {row["period"]}).')
     return message, warnings
