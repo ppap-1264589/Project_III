@@ -22,13 +22,14 @@ export function bindBusyClear(wrap, { tables, table, idField, picker, onClear, a
 }
 
 export function renderCopyPreviewList(items) {
-  return `<ul class="copy-preview-list">${items.map(({ name, kind, badge, reason }) => `
-    <li class="copy-preview-item is-${kind}">
-      <span class="copy-preview-target">${escapeHtml(name)}</span>
-      <span class="copy-preview-outcome">
+  return `<ul class="copy-preview-list">${items.map(({ name, kind, badge, reason, detailHtml }) => `
+    <li class="copy-preview-item is-${kind}${detailHtml ? " has-detail" : ""}">
+      <div class="copy-preview-head">
+        <span class="copy-preview-target">${escapeHtml(name)}</span>
         <span class="copy-preview-badge is-${kind}">${escapeHtml(badge)}</span>
-        <span>${escapeHtml(reason)}</span>
-      </span>
+      </div>
+      ${reason ? `<div class="copy-preview-note">${escapeHtml(reason)}</div>` : ""}
+      ${detailHtml || ""}
     </li>`).join("")}</ul>`;
 }
 

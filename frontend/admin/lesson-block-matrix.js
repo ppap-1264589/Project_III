@@ -9,9 +9,88 @@ const distributionNames = {
 };
 
 export function teacherSummary(config) {
-  if (!config.teacherGroups.length) return "";
+  if (!config?.teacherGroups?.length) return "";
   const groups = config.teacherGroups.map((group) => `(${group.map((index) => config.sizes[index]).join("+")})`);
   return `${groups.length} nhóm giáo viên ${groups.join(" ")}`;
+}
+
+function formatConfig(config) {
+  if (!config?.sizes?.length) return "Chưa chia cụm";
+  const parts = [config.sizes.join(" + ")];
+  if (config.sizes.length > 1) {
+    parts.push(distributionNames[config.distribution] || config.distribution);
+    parts.push(teacherSummary(config) || "Không nhóm giáo viên");
+  } else {
+    parts.push("Một cụm");
+  }
+  return parts.join(" · ");
+}
+
+function normalizeConfig(row) {
+  if (!row?.sizes?.length) return { sizes: [], distribution: "same_session", teacherGroups: [] };
+  return {
+    sizes: [...row.sizes],
+    distribution: row.sizes.length > 1 ? row.distribution : "same_session",
+    teacherGroups: row.sizes.length > 1 ? row.teacherGroups.map((group) => [...group]) : [],
+  };
+}
+
+function diffFlags(current, next) {
+  return {
+    sizes: current.sizes.join() !== next.sizes.join(),
+    distribution: current.distribution !== next.distribution,
+    teacherGroups: JSON.stringify(current.teacherGroups) !== JSON.stringify(next.teacherGroups),
+  };
+}
+
+function describeOverwriteSummary(next, changed) {
+  if (!next.sizes.length) return "Bỏ chia cụm để khớp nguồn";
+  const diffs = [];
+  if (changed.sizes) diffs.push("cách chia cụm");
+  if (changed.distribution) diffs.push("phân bố cụm");
+  if (changed.teacherGroups) diffs.push("nhóm giáo viên");
+  return diffs.length ? `Thay đổi ${diffs.join(", ")}` : "Cập nhật cấu hình";
+}
+
+function renderConfigLines(config, changed) {
+  if (!config?.sizes?.length) {
+    return `<div class="copy-diff-line${changed.sizes ? " is-changed" : ""}"><span class="muted">Chưa chia cụm</span></div>`;
+  }
+  const lines = [{ label: "Cách chia", value: config.sizes.join(" + "), diff: changed.sizes }];
+  if (config.sizes.length > 1) {
+    lines.push({
+      label: "Phân bố",
+      value: distributionNames[config.distribution] || config.distribution,
+      diff: changed.distribution,
+    });
+    lines.push({
+      label: "Nhóm GV",
+      value: teacherSummary(config) || "Không nhóm giáo viên",
+      diff: changed.teacherGroups,
+    });
+  } else {
+    lines.push({ label: "Phân bố", value: "Một cụm", diff: changed.distribution });
+  }
+  return lines.map(({ label, value, diff }) =>
+    `<div class="copy-diff-line${diff ? " is-changed" : ""}"><span>${label}:</span> <strong>${escapeHtml(value)}</strong></div>`,
+  ).join("");
+}
+
+function renderSingleConfigBox(config) {
+  return `<div class="copy-diff-col is-unchanged">${renderConfigLines(config, {})}</div>`;
+}
+
+function renderDiffColumns(current, next, changed) {
+  return `<div class="copy-preview-diff">
+    <div class="copy-diff-col is-before">
+      <div class="copy-diff-heading">Hiện tại</div>
+      ${renderConfigLines(current, changed)}
+    </div>
+    <div class="copy-diff-col is-after">
+      <div class="copy-diff-heading">Sau khi áp dụng</div>
+      ${renderConfigLines(next, changed)}
+    </div>
+  </div>`;
 }
 
 export function createBlockMatrix(element, options) {
@@ -34,8 +113,10 @@ export function createBlockMatrix(element, options) {
   }
 
   function values(row) {
-    if (!row?.periods || !row.sizes.length || !options.validSplit(row)) return null;
-    return { sizes: [...row.sizes], distribution: row.distribution, teacherGroups: row.teacherGroups };
+    if (!row?.periods) return null;
+    if (!row.sizes.length) return { sizes: [], distribution: "same_session", teacherGroups: [] };
+    if (!options.validSplit(row)) return null;
+    return normalizeConfig(row);
   }
 
   function describe(row) {
@@ -184,29 +265,39 @@ export function createBlockMatrix(element, options) {
         items.push({ name, kind: "skip", badge: "Bỏ qua", reason });
         continue;
       }
-      if (!target?.periods || !options.validSplit({ ...target, sizes: config.sizes })) {
+      if (!target?.periods || (config.sizes.length > 0 && !options.validSplit({ ...target, sizes: config.sizes }))) {
+        const sourceTotal = config.sizes.reduce((sum, size) => sum + Number(size), 0);
         const reason = target?.periods
-          ? `Đích có ${target.periods} tiết/tuần, không khớp cách chia`
+          ? `Đích có ${target.periods} tiết/tuần, không khớp cách chia ${config.sizes.join(" + ")} (${sourceTotal} tiết)`
           : "Đích không có nhu cầu tiết hoặc nằm ngoài bảng";
         skippedCount++;
         firstSkipped ||= `${name} · ${reason}`;
         items.push({ name, kind: "skip", badge: "Bỏ qua", reason });
         continue;
       }
-      if (JSON.stringify(values(target)) === JSON.stringify(config)) {
+      const targetValues = values(target);
+      if (targetValues && JSON.stringify(targetValues) === JSON.stringify(config)) {
         alreadySetCount++;
-        items.push({ name, kind: "skip", badge: "Bỏ qua", reason: "Đã có cùng cấu hình" });
+        items.push({
+          name,
+          kind: "skip",
+          badge: "Bỏ qua",
+          reason: "Đã giống cấu hình nguồn",
+          detailHtml: renderSingleConfigBox(config),
+        });
         continue;
       }
       const overwrite = target.sizes.length > 0;
-      changes.push({ target, values: config });
+      const current = normalizeConfig(target);
+      const next = normalizeConfig(config);
+      const changed = diffFlags(current, next);
+      changes.push({ target, values: next });
       items.push({
         name,
         kind: overwrite ? "overwrite" : "add",
         badge: overwrite ? "Ghi đè" : "Thêm",
-        reason: overwrite
-          ? `Ghi đè cách chia ${target.sizes.join(" + ")} bằng ${config.sizes.join(" + ")}`
-          : `Thêm cách chia ${config.sizes.join(" + ")}`,
+        reason: overwrite ? describeOverwriteSummary(next, changed) : "Áp dụng cấu hình từ nguồn",
+        detailHtml: renderDiffColumns(current, next, changed),
       });
     }
     const apply = () => {
@@ -233,10 +324,10 @@ export function createBlockMatrix(element, options) {
     if (options.busy() || !classes[source]) return;
     const sourceClass = classes[source];
     const subjectName = subjects[subject]?.name;
-    const configs = subject === undefined
-      ? subjects.map((_, col) => ({ col, config: values(cell(source, col)) })).filter(({ config }) => config)
-      : [{ col: subject, config: values(cell(source, subject)) }];
-    if (subject !== undefined && !configs[0].config) return;
+    const sourceCols = subject === undefined
+      ? subjects.map((_, col) => ({ col, sourceCell: cell(source, col) })).filter(({ sourceCell }) => sourceCell?.periods)
+      : [{ col: subject, sourceCell: cell(source, subject) }];
+    if (subject !== undefined && !values(sourceCols[0].sourceCell)?.sizes.length) return;
     const targets = classes.map((item, index) => ({ ...item, index })).filter(({ index }) => index !== source);
     modal.showTargetPicker({
       title: subjectName === undefined ? "Sao chép cấu hình lớp" : "Sao chép cấu hình môn hiện tại của lớp",
@@ -246,24 +337,32 @@ export function createBlockMatrix(element, options) {
       isClass: true,
       sameGrade: ({ grade }) => grade === sourceClass.grade,
       emptyMessage: "Hãy chọn ít nhất một lớp đích.",
-      onPick: (selected) => preview(selected.flatMap(({ index }) => configs.map(({ col, config }) =>
-        ({ row: index, col, config }))), true),
+      onPick: (selected) => preview(selected.flatMap(({ index }) => sourceCols.flatMap(({ col, sourceCell }) => {
+        const config = values(sourceCell);
+        const targetCell = cell(index, col);
+        if (subject === undefined && config && !config.sizes.length && !targetCell?.sizes?.length) return [];
+        return [{ row: index, col, config }];
+      })), true),
     });
   }
   copyClass.addEventListener("click", () => copyClassFrom(selection?.start.row));
 
   function copySubjectFrom(source) {
     if (options.busy() || !subjects[source]) return;
-    const configs = classes.map((_, row) => ({ row, config: values(cell(row, source)) }))
-      .filter(({ config }) => config);
+    const sourceRows = classes.map((_, row) => ({ row, sourceCell: cell(row, source) }))
+      .filter(({ sourceCell }) => sourceCell?.periods);
     const targets = subjects.map(({ name }, index) => ({ name, index })).filter(({ index }) => index !== source);
     modal.showTargetPicker({
       title: "Sao chép cấu hình môn",
       sourceHtml: `<p>Môn nguồn: <strong>${escapeHtml(subjects[source].name)}</strong></p>`,
       targets,
       emptyMessage: "Hãy chọn ít nhất một môn đích.",
-      onPick: (selected) => preview(selected.flatMap(({ index }) => configs.map(({ row, config }) =>
-        ({ row, col: index, config }))), true),
+      onPick: (selected) => preview(selected.flatMap(({ index }) => sourceRows.flatMap(({ row, sourceCell }) => {
+        const config = values(sourceCell);
+        const targetCell = cell(row, index);
+        if (config && !config.sizes.length && !targetCell?.sizes?.length) return [];
+        return [{ row, col: index, config }];
+      })), true),
     });
   }
 
@@ -275,9 +374,8 @@ export function createBlockMatrix(element, options) {
       subjects.slice(left, right + 1).map((_, col) => values(cell(top + row, left + col))));
     event.preventDefault();
     event.clipboardData.setData(clipboardType, JSON.stringify(cells));
-    event.clipboardData.setData("text/plain", cells.map((line) => line.map((config) => config
-      ? `${[config.sizes.join(" + "), distributionNames[config.distribution], teacherSummary(config)].filter(Boolean).join(" · ")}`
-      : "").join("\t")).join("\n"));
+    event.clipboardData.setData("text/plain", cells.map((line) => line.map((config) =>
+      config?.sizes?.length ? formatConfig(config) : "").join("\t")).join("\n"));
     options.showMessage(`Đã sao chép ${cells.length * cells[0].length} ô.`, "ok");
   });
 

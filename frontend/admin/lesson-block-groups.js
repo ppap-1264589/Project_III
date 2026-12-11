@@ -20,16 +20,20 @@ export function renderGroupCardHtml(row, index) {
   return `<article class="block-card" data-index="${index}">
     <div class="block-card-header">
       <h3>${escapeHtml(row.name)} <small>${row.periods} tiết/tuần</small></h3>
-      <div class="block-card-actions">
-        <button type="button" class="secondary" data-action="group-cancel">Hủy nhóm</button>
-        <button type="button" data-action="group-apply">Xác nhận nhóm giáo viên</button>
-      </div>
+      <button type="button" class="secondary block-card-close" data-action="group-cancel"
+        aria-label="Hủy sửa nhóm giáo viên của ${escapeHtml(row.name)}" title="Hủy sửa nhóm">×</button>
     </div>
-    <p class="muted">Cùng nhóm dùng cùng giáo viên. Mỗi nhóm có cụm dùng một giáo viên khác nhau. Cụm ngoài nhóm có thể dùng bất kỳ giáo viên phù hợp nào.</p>
+    <p class="muted block-group-help">Cùng nhóm dùng cùng giáo viên. Mỗi nhóm có cụm dùng một giáo viên khác nhau. Cụm ngoài nhóm có thể dùng bất kỳ giáo viên phù hợp nào.</p>
     <div class="block-teacher-groups">${zone(ungrouped, -1)}${groups.map(zone).join("")}</div>
-    <div class="block-card-actions">
+    <div class="block-card-tools">
       <button type="button" class="secondary" data-action="group-undo" ${row.groupUndo.length ? "" : "disabled"}>Hoàn tác</button>
       <button type="button" class="secondary" data-action="group-all">Gom tất cả vào một nhóm</button>
+    </div>
+    <div class="block-card-footer">
+      <div class="block-card-actions">
+        <button type="button" data-action="group-apply">Xác nhận nhóm giáo viên</button>
+        <button type="button" class="secondary" data-action="group-cancel">Hủy nhóm</button>
+      </div>
     </div>
   </article>`;
 }
