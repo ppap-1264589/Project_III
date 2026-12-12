@@ -15,7 +15,9 @@ Desktop.ini
 *.db-wal
 *.db-shm
 
-/docs/
+# Don't need to push
+docs/
 backend/tests/
+logs/
 
 debug

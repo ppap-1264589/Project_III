@@ -2,6 +2,7 @@
 import asyncio
 from collections import deque
 import datetime as dt
+import importlib.util
 import json
 import logging
 import sys
@@ -37,6 +38,30 @@ from ..timetable_stats import build_timetable_stats
 router = APIRouter(prefix="/api")
 logger = logging.getLogger("uvicorn.error")
 SOLVE_RESULT_TTL = 15 * 60
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+LOGS_DIR = PROJECT_ROOT / "logs"
+RAW_SOLVER_LOG_PATH = LOGS_DIR / "raw_log.txt"
+PARSED_SOLVER_LOG_PATH = LOGS_DIR / "parsed_log.txt"
+PARSE_LOG_SCRIPT = PROJECT_ROOT / "scripts" / "parse_solver_log.py"
+
+
+def _parse_solver_log(
+    raw_path: Path = RAW_SOLVER_LOG_PATH,
+    parsed_path: Path = PARSED_SOLVER_LOG_PATH,
+) -> None:
+    """Gọi `scripts/parse_solver_log.py` để dịch `raw_log.txt` sang `parsed_log.txt`."""
+    if not PARSE_LOG_SCRIPT.is_file():
+        return
+    try:
+        spec = importlib.util.spec_from_file_location("parse_solver_log", PARSE_LOG_SCRIPT)
+        if spec is None or spec.loader is None:
+            return
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        module.parse_log_file(raw_path, parsed_path)
+    except Exception:
+        logger.warning("Không thể phân tích log bộ giải từ %s.", raw_path, exc_info=True)
 
 
 @dataclass
@@ -191,7 +216,7 @@ def load_solver_input(session) -> dict:
     }
 
 
-def _solve_timetable_request(time_limit: int) -> dict:
+def _solve_timetable_request(time_limit: int, *, parse_log: bool = True) -> dict:
     with read_session(SessionLocal) as session:
         semester = session.scalars(select(models.SemesterConfig)).first()
         if semester is None:
@@ -203,7 +228,16 @@ def _solve_timetable_request(time_limit: int) -> dict:
         start_date, weeks, semester_name = semester.start_date, semester.duration_weeks, semester.name
 
     started = monotonic()
-    result = solve_timetable(**inputs, time_limit=time_limit, objective_mode=objective_mode)
+    try:
+        result = solve_timetable(
+            **inputs,
+            time_limit=time_limit,
+            objective_mode=objective_mode,
+            log_path=RAW_SOLVER_LOG_PATH,
+        )
+    finally:
+        if parse_log:
+            _parse_solver_log()
     result["solve_seconds"] = monotonic() - started
     schedule = result.pop("schedule", None)
     if schedule is not None:
@@ -311,6 +345,9 @@ def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
     finally:
         if process.poll() is None:
             _terminate_process(process, timeout=5)
+
+    # Tự động phân tích `logs/raw_log.txt` -> `logs/parsed_log.txt` ngay khi tiến trình giải kết thúc (kể cả khi bị dừng).
+    _parse_solver_log()
 
     with solve_runs_lock:
         if run.cancelled:
@@ -459,4 +496,4 @@ if __name__ == "__main__":
     sys.stdout = sys.stderr
     log_config_path = Path(__file__).resolve().parents[2] / "uvicorn-log.json"
     dictConfig(json.loads(log_config_path.read_text(encoding="utf-8")))
-    real_stdout.write(json.dumps(_solve_timetable_request(int(sys.argv[1])), separators=(",", ":")))
+    real_stdout.write(json.dumps(_solve_timetable_request(int(sys.argv[1]), parse_log=False), separators=(",", ":")))

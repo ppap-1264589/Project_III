@@ -19,8 +19,11 @@ File này được viết theo trình tự từ trên xuống dưới, không ph
 import logging
 import os
 from collections import Counter, defaultdict
+from contextlib import ExitStack
 from dataclasses import dataclass
 from math import ceil
+from pathlib import Path
+from threading import Lock
 from time import monotonic
 
 from ortools.sat.python import cp_model
@@ -629,14 +632,37 @@ def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.
 # PHẦN 3: CHẠY BỘ GIẢI, CHẨN ĐOÁN VÔ NGHIỆM & ĐỌC KẾT QUẢ
 # ===========================================================================
 
-def _create_solver(time_limit: float, workers: int) -> cp_model.CpSolver:
+def _create_solver(time_limit: float, workers: int, log_callback=None) -> cp_model.CpSolver:
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit
     solver.parameters.num_workers = int(workers)
+    if log_callback is not None:
+        # Ghi trực tiếp tiến độ CP-SAT qua callback (không in ra stdout để tránh lẫn JSON).
+        solver.parameters.log_search_progress = True
+        solver.parameters.log_to_stdout = False
+        solver.log_callback = log_callback
     return solver
 
 
-def _find_conflict(data: PreparedData, limits: Limits, block_rules: dict, time_limit: float) -> list:
+def _make_log_callback(log_file):
+    """Tạo callback ghi từng dòng log thô của CP-SAT (an toàn đa luồng, flush ngay)."""
+    lock = Lock()
+
+    def write_line(message: str) -> None:
+        with lock:
+            log_file.write(f"{message}\n")
+            log_file.flush()
+
+    return write_line
+
+
+def _find_conflict(
+    data: PreparedData,
+    limits: Limits,
+    block_rules: dict,
+    time_limit: float,
+    log_callback=None,
+) -> list:
     """Chạy lại mô hình với cờ bật/tắt để khoanh vùng các yêu cầu đang mâu thuẫn nhau."""
     deadline = monotonic() + min(15.0, time_limit)
     assumptions = {}
@@ -647,7 +673,7 @@ def _find_conflict(data: PreparedData, limits: Limits, block_rules: dict, time_l
         return []
 
     # Chạy 1 luồng để CP-SAT trích xuất tập nguyên nhân vô nghiệm (UNSAT core) chính xác.
-    solver = _create_solver(remaining, workers=1)
+    solver = _create_solver(remaining, workers=1, log_callback=log_callback)
     if solver.Solve(state.model) != cp_model.INFEASIBLE:
         return []
 
@@ -666,6 +692,7 @@ def _run_phase2_optimize(
     phase1_penalty: int,
     deadline: float,
     workers: int,
+    log_callback=None,
 ):
     """Pha 2: tối ưu giảm tiết trống xen kẽ và buổi 1 tiết, lấy lịch Pha 1 làm gợi ý ban đầu."""
     penalty_vars = _add_gap_objective(state, data)
@@ -680,7 +707,7 @@ def _run_phase2_optimize(
     if remaining <= 0:
         return None, 0
 
-    optimizer = _create_solver(remaining, workers)
+    optimizer = _create_solver(remaining, workers, log_callback=log_callback)
     status = optimizer.Solve(state.model)
     if status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
         return None, 0
@@ -811,87 +838,100 @@ def solve_timetable(
     objective_mode=1,                       # 0: chỉ tìm lịch hợp lệ | 1: giảm tiết trống xen kẽ
     time_limit=30.0,
     workers=None,
+    log_path=None,                          # đường dẫn file ghi log thô CP-SAT (None = không ghi file)
 ) -> dict:
     objective_mode = 1 if objective_mode else 0
     deadline = monotonic() + time_limit
 
-    # Bước 1: Chuẩn hóa dữ liệu đầu vào
-    parsed_rules = {}
-    for pair, rule in (block_rules or {}).items():
-        parsed_rules[pair] = BlockRule(*rule)
+    with ExitStack() as stack:
+        log_callback = None
+        if log_path is not None:
+            path = Path(log_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            log_file = stack.enter_context(path.open("w", encoding="utf-8", newline="\n"))
+            log_callback = _make_log_callback(log_file)
 
-    positive_demands = {key: periods for key, periods in demands.items() if periods > 0}
-    data = _prepare_data(
-        positive_demands, teacher_subjects, slots, teacher_busy, class_busy,
-        teacher_names, teacher_subject_excluded_classes, subject_busy,
-    )
-    names = Names(teacher_names, class_names, subject_names)
-    limits = Limits(min_periods or 0, max_periods, min_daily_periods or 0, max_daily_periods)
+        # Bước 1: Chuẩn hóa dữ liệu đầu vào
+        parsed_rules = {}
+        for pair, rule in (block_rules or {}).items():
+            parsed_rules[pair] = BlockRule(*rule)
 
-    # Bước 2: Kiểm tra nhanh các lỗi hiển nhiên trước khi dựng mô hình
-    input_error = diagnostics.check_input(data, parsed_rules, limits, names)
-    if input_error:
-        return input_error
-
-    # Bước 3: Dựng mô hình và giải Pha 1 (tìm lịch hợp lệ thỏa mọi ràng buộc cứng)
-    state = _build_model(data, limits, parsed_rules)
-    remaining = deadline - monotonic()
-    if remaining <= 0:
-        return diagnostics.timeout_result(time_limit)
-
-    num_workers = _resolve_workers(workers)
-    phase1_solver = _create_solver(remaining, num_workers)
-    status = phase1_solver.Solve(state.model)
-
-    if status == cp_model.INFEASIBLE:
-        remaining = deadline - monotonic()
-        conflicts = _find_conflict(data, limits, parsed_rules, remaining) if remaining > 0 else []
-        return diagnostics.infeasible_result(conflicts, data, parsed_rules, limits, names)
-    if status == cp_model.MODEL_INVALID:
-        return diagnostics.model_error()
-    if status == cp_model.UNKNOWN:
-        return diagnostics.timeout_result(time_limit)
-
-    # Bước 4: Đọc lịch từ Pha 1
-    schedule = _extract_schedule(phase1_solver, state.lessons, names)
-    gaps = _find_teacher_gaps(schedule, data)
-    single_sessions = _find_single_period_sessions(schedule)
-    gap_count = sum(len(slot_list) for slot_list in gaps.values())
-    single_session_count = sum(len(rows) for rows in single_sessions.values())
-    penalty_count = gap_count + single_session_count
-    lower_bound = 0
-
-    # Bước 5: Giải Pha 2 nếu người dùng bật tối ưu giảm tiết trống xen kẽ và buổi 1 tiết
-    if objective_mode == 1 and penalty_count > 0 and monotonic() < deadline:
-        optimizer, lower_bound = _run_phase2_optimize(
-            state, data, phase1_solver, penalty_count, deadline, num_workers,
+        positive_demands = {key: periods for key, periods in demands.items() if periods > 0}
+        data = _prepare_data(
+            positive_demands, teacher_subjects, slots, teacher_busy, class_busy,
+            teacher_names, teacher_subject_excluded_classes, subject_busy,
         )
-        if optimizer is not None:
-            schedule = _extract_schedule(optimizer, state.lessons, names)
-            gaps = _find_teacher_gaps(schedule, data)
-            single_sessions = _find_single_period_sessions(schedule)
-            gap_count = sum(len(slot_list) for slot_list in gaps.values())
-            single_session_count = sum(len(rows) for rows in single_sessions.values())
-            penalty_count = gap_count + single_session_count
+        names = Names(teacher_names, class_names, subject_names)
+        limits = Limits(min_periods or 0, max_periods, min_daily_periods or 0, max_daily_periods)
 
-    # Bước 6: Tổng hợp thống kê và thông báo kết quả
-    teacher_loads = _summarize_teacher_loads(schedule, data, names, gaps)
-    is_optimal = (objective_mode == 1) and (penalty_count == lower_bound)
-    unproven_bound = lower_bound if (objective_mode == 1 and not is_optimal) else None
+        # Bước 2: Kiểm tra nhanh các lỗi hiển nhiên trước khi dựng mô hình
+        input_error = diagnostics.check_input(data, parsed_rules, limits, names)
+        if input_error:
+            return input_error
 
-    message, warnings = diagnostics.describe_schedule(
-        len(schedule), teacher_loads, gaps, unproven_bound, single_sessions=single_sessions,
-    )
-    if objective_mode == 0:
-        message += " Lịch đáp ứng các ràng buộc bắt buộc."
-    elif not is_optimal:
-        message += " Đây là lịch tốt nhất bộ giải tìm được trong thời gian đã cấp."
+        # Bước 3: Dựng mô hình và giải Pha 1 (tìm lịch hợp lệ thỏa mọi ràng buộc cứng)
+        state = _build_model(data, limits, parsed_rules)
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return diagnostics.timeout_result(time_limit)
 
-    return {
-        "status": "optimal" if is_optimal else "feasible",
-        "objective_mode": objective_mode,
-        "message": message,
-        "schedule": schedule,
-        "teacher_loads": teacher_loads,
-        "warnings": warnings,
-    }
+        num_workers = _resolve_workers(workers)
+        phase1_solver = _create_solver(remaining, num_workers, log_callback=log_callback)
+        status = phase1_solver.Solve(state.model)
+
+        if status == cp_model.INFEASIBLE:
+            remaining = deadline - monotonic()
+            conflicts = (
+                _find_conflict(data, limits, parsed_rules, remaining, log_callback=log_callback)
+                if remaining > 0 else []
+            )
+            return diagnostics.infeasible_result(conflicts, data, parsed_rules, limits, names)
+        if status == cp_model.MODEL_INVALID:
+            return diagnostics.model_error()
+        if status == cp_model.UNKNOWN:
+            return diagnostics.timeout_result(time_limit)
+
+        # Bước 4: Đọc lịch từ Pha 1
+        schedule = _extract_schedule(phase1_solver, state.lessons, names)
+        gaps = _find_teacher_gaps(schedule, data)
+        single_sessions = _find_single_period_sessions(schedule)
+        gap_count = sum(len(slot_list) for slot_list in gaps.values())
+        single_session_count = sum(len(rows) for rows in single_sessions.values())
+        penalty_count = gap_count + single_session_count
+        lower_bound = 0
+
+        # Bước 5: Giải Pha 2 nếu người dùng bật tối ưu giảm tiết trống xen kẽ và buổi 1 tiết
+        if objective_mode == 1 and penalty_count > 0 and monotonic() < deadline:
+            optimizer, lower_bound = _run_phase2_optimize(
+                state, data, phase1_solver, penalty_count, deadline, num_workers,
+                log_callback=log_callback,
+            )
+            if optimizer is not None:
+                schedule = _extract_schedule(optimizer, state.lessons, names)
+                gaps = _find_teacher_gaps(schedule, data)
+                single_sessions = _find_single_period_sessions(schedule)
+                gap_count = sum(len(slot_list) for slot_list in gaps.values())
+                single_session_count = sum(len(rows) for rows in single_sessions.values())
+                penalty_count = gap_count + single_session_count
+
+        # Bước 6: Tổng hợp thống kê và thông báo kết quả
+        teacher_loads = _summarize_teacher_loads(schedule, data, names, gaps)
+        is_optimal = (objective_mode == 1) and (penalty_count == lower_bound)
+        unproven_bound = lower_bound if (objective_mode == 1 and not is_optimal) else None
+
+        message, warnings = diagnostics.describe_schedule(
+            len(schedule), teacher_loads, gaps, unproven_bound, single_sessions=single_sessions,
+        )
+        if objective_mode == 0:
+            message += " Lịch đáp ứng các ràng buộc bắt buộc."
+        elif not is_optimal:
+            message += " Đây là lịch tốt nhất bộ giải tìm được trong thời gian đã cấp."
+
+        return {
+            "status": "optimal" if is_optimal else "feasible",
+            "objective_mode": objective_mode,
+            "message": message,
+            "schedule": schedule,
+            "teacher_loads": teacher_loads,
+            "warnings": warnings,
+        }
