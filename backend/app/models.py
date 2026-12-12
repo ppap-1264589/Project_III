@@ -45,7 +45,7 @@ class LessonBlockRule(Base):
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.subject_id", ondelete="CASCADE"), primary_key=True)
     sizes: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     distribution: Mapped[str] = mapped_column(String(20), nullable=False)
-    teacher_groups: Mapped[list[list[int]]] = mapped_column(JSON, nullable=False, default=list)
+    teacher_groups: Mapped[list[list[int]]] = mapped_column(JSON, nullable=False)
 
 
 class SemesterConfig(Base):

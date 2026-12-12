@@ -289,27 +289,20 @@ def _add_normal_subject(state: _ModelState, data: PreparedData, class_id: str, s
 def _count_block_types(rule: BlockRule) -> tuple[int, dict]:
     """Đếm số cụm cần xếp theo từng loại `(cỡ cụm, nhóm GV)`.
 
-    Ví dụ: `sizes = [2, 1, 1, 1]`, `groups = [[0], [1, 2]]`
+    Mọi cụm đều bắt buộc thuộc đúng một nhóm giáo viên (không có cụm tự do).
+    Ví dụ: `sizes = [2, 1, 1]`, `groups = [[0], [1, 2]]`
       - Cụm 0 (cỡ 2) thuộc nhóm 0
       - Cụm 1, 2 (cỡ 1) thuộc nhóm 1 (cùng 1 GV, khác GV nhóm 0)
-      - Cụm 3 (cỡ 1) là cụm tự do (`None`, GV nào dạy cũng được)
-    -> Trả về: `(2 nhóm, {(2, 0): 1, (1, 1): 2, (1, None): 1})`.
+    -> Trả về: `(2 nhóm, {(2, 0): 1, (1, 1): 2})`.
     Gộp các cụm giống hệt nhau về `(cỡ, nhóm)` giúp giảm số biến trùng lặp trong CP-SAT.
     """
-    groups = [indices for indices in rule.groups if indices]
-
-    group_of_block = {}
-    for group_id, block_indices in enumerate(groups):
-        for block_index in block_indices:
-            group_of_block[block_index] = group_id
-
     counts = {}
-    for block_index, size in enumerate(rule.sizes):
-        group_id = group_of_block.get(block_index)  # None nếu cụm tự do
-        key = (size, group_id)
-        counts[key] = counts.get(key, 0) + 1
+    for group_id, block_indices in enumerate(rule.groups):
+        for block_index in block_indices:
+            key = (rule.sizes[block_index], group_id)
+            counts[key] = counts.get(key, 0) + 1
 
-    return len(groups), counts
+    return len(rule.groups), counts
 
 
 def _add_block_distribution(model: cp_model.CpModel, blocks_by_bucket: dict):
@@ -325,19 +318,22 @@ def _teacher_can_handle_group(
     teacher_windows: dict,
     distribution: str,
 ) -> bool:
-    """Kiểm tra nhanh GV có đủ ngày/buổi hợp lệ để đảm nhận một nhóm cụm hay không."""
+    """Kiểm tra nhanh GV có đủ ngày/buổi hợp lệ để đảm nhận một nhóm cụm hay không.
+
+    Vì mọi ngày/buổi có cửa sổ dài `s` đều chứa được cửa sổ ngắn hơn (`B_lớn ⊆ B_nhỏ`),
+    duyệt từ cỡ lớn xuống nhỏ và kiểm tra `len(buckets) >= tổng số cụm cỡ >= size`
+    là điều kiện cần và đủ cho sức chứa ngày/buổi của riêng nhóm này.
+    """
     bucket_index = 0 if distribution == "different_days" else 1
-    all_buckets = set()
     total_blocks = 0
 
-    for size, required_count in group_items:
-        buckets = {item[bucket_index] for item in teacher_windows[teacher_id, size]}
-        if len(buckets) < required_count:
-            return False
+    for size, required_count in sorted(group_items, reverse=True):
         total_blocks += required_count
-        all_buckets |= buckets
+        buckets = {item[bucket_index] for item in teacher_windows[teacher_id, size]}
+        if len(buckets) < total_blocks:
+            return False
 
-    return len(all_buckets) >= total_blocks
+    return True
 
 
 def _add_block_subject(state: _ModelState, data: PreparedData, class_id: str, subject_id: str, rule: BlockRule):
@@ -395,8 +391,7 @@ def _add_block_subject(state: _ModelState, data: PreparedData, class_id: str, su
     blocks_by_bucket = defaultdict(list) # day_key hoặc session_key -> [biến đặt cụm]
 
     for size, group_id in block_counts:
-        candidate_teachers = teachers if group_id is None else eligible_teachers_by_group[group_id]
-        for teacher_id in candidate_teachers:
+        for teacher_id in eligible_teachers_by_group[group_id]:
             for day_key, session_key, window in teacher_windows[teacher_id, size]:
                 start_slot_id = window[0]["id"]
                 use_block = model.NewBoolVar(
@@ -415,22 +410,12 @@ def _add_block_subject(state: _ModelState, data: PreparedData, class_id: str, su
 
     # Bước C: Ràng buộc đủ số lượng cụm cho từng loại (cỡ, nhóm) và cộng tải tuần của GV.
     for (size, group_id), required_count in block_counts.items():
-        if group_id is not None:
-            # Cụm thuộc nhóm: giáo viên phụ trách nhóm đó phải dạy đủ `required_count` cụm.
-            for teacher_id in eligible_teachers_by_group[group_id]:
-                assign = group_assign_var[group_id, teacher_id]
-                teacher_blocks = placed_blocks[size, group_id, teacher_id]
-                model.Add(sum(teacher_blocks) == required_count * assign)
-                state.weekly_load_of[teacher_id].append(size * required_count * assign)
-        else:
-            # Cụm tự do: tổng số cụm do mọi giáo viên dạy cộng lại phải bằng `required_count`.
-            all_free_blocks = []
-            for teacher_id in teachers:
-                teacher_blocks = placed_blocks[size, None, teacher_id]
-                if teacher_blocks:
-                    all_free_blocks.extend(teacher_blocks)
-                    state.weekly_load_of[teacher_id].append(size * sum(teacher_blocks))
-            _require_exact_sum(state, all_free_blocks, required_count, demand_tag)
+        # Giáo viên phụ trách nhóm `group_id` phải dạy đúng `required_count` cụm cỡ `size`.
+        for teacher_id in eligible_teachers_by_group[group_id]:
+            assign = group_assign_var[group_id, teacher_id]
+            teacher_blocks = placed_blocks[size, group_id, teacher_id]
+            model.Add(sum(teacher_blocks) == required_count * assign)
+            state.weekly_load_of[teacher_id].append(size * required_count * assign)
 
     # Bước D: Ràng buộc phân bổ cụm (khác ngày / khác buổi).
     if len(rule.sizes) > 1:
@@ -822,7 +807,7 @@ def solve_timetable(
     max_periods=None,                       # số tiết tối đa / tuần của mỗi GV
     min_daily_periods=0,                    # số tiết tối thiểu mỗi ngày có dạy
     max_daily_periods=None,                 # số tiết tối đa mỗi ngày
-    block_rules=None,                       # {(class_id, subject_id): (sizes, distribution[, groups])}
+    block_rules=None,                       # {(class_id, subject_id): (sizes, distribution, teacher_groups)}
     objective_mode=1,                       # 0: chỉ tìm lịch hợp lệ | 1: giảm tiết trống xen kẽ
     time_limit=30.0,
     workers=None,

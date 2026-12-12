@@ -2,7 +2,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
@@ -21,6 +21,8 @@ def rule_data(rule):
 
 
 class BlockChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     class_id: str
     subject_id: str
     sizes: list[PositiveSize] = Field(max_length=40)
@@ -29,26 +31,33 @@ class BlockChoice(BaseModel):
 
 
 class BlockBatchUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     rules: list[BlockChoice] = Field(min_length=1)
 
 
 def _rule_values(choice):
     """Giá trị cần ghi cho một cách chia cụm hợp lệ.
 
-    Cụm sắp từ dài đến ngắn, chỉ số trong nhóm được chuyển theo thứ tự mới.
+    Cụm sắp từ dài đến ngắn, chỉ số trong nhóm được chuyển theo thứ tự mới và sắp ổn định.
+    Mọi cụm đều bắt buộc nằm trong đúng một nhóm giáo viên (không có cụm tự do hay nhóm rỗng).
     Không gửi distribution thì giữ phân bố đang lưu (dòng mới mặc định "different_sessions").
     """
     order = sorted(range(len(choice.sizes)), key=choice.sizes.__getitem__, reverse=True)
     sizes = [choice.sizes[index] for index in order]
     groups = choice.teacher_groups
+    if not groups or any(not group for group in groups):
+        raise HTTPException(422, "Mọi cụm phải hợp lệ và nằm trong đúng một nhóm giáo viên (không có nhóm rỗng).")
     members = [index for group in groups for index in group]
-    if len(set(members)) != len(members) or any(index >= len(order) for index in members):
-        raise HTTPException(422, "Mỗi cụm phải hợp lệ và chỉ được nằm trong một nhóm giáo viên.")
+    if len(members) != len(order) or set(members) != set(range(len(order))):
+        raise HTTPException(422, "Mọi cụm phải hợp lệ và nằm trong đúng một nhóm giáo viên.")
     new_index = {old: new for new, old in enumerate(order)}
-    groups = [sorted(new_index[index] for index in group) for group in groups if group]
-    values = {"sizes": sizes, "teacher_groups": groups}
+    normalized_groups = sorted(
+        (sorted(new_index[index] for index in group) for group in groups),
+        key=lambda group: group[0],
+    )
+    values = {"sizes": sizes, "teacher_groups": normalized_groups}
     if len(sizes) == 1:
-        values["teacher_groups"] = []
         values["distribution"] = DEFAULT_DISTRIBUTION
     elif choice.distribution is not None:
         values["distribution"] = choice.distribution
@@ -67,12 +76,12 @@ def apply_block_rules_in_session(session, choices: list[BlockChoice]) -> list[di
         if school_class is None:
             raise HTTPException(422, "Lớp không còn tồn tại. Hãy tải lại trang.")
         key = (choice.class_id, choice.subject_id)
-        values = _rule_values(choice)
         if not choice.sizes:
             rule = session.get(models.LessonBlockRule, key)
             if rule is not None:
                 session.delete(rule)
             continue
+        values = _rule_values(choice)
         demand = session.get(models.ClassSubjectDemand, key)
         if demand is None or sum(choice.sizes) != demand.periods_per_week:
             raise HTTPException(422, f"Tổng số tiết trong các cụm của lớp {school_class.name} "

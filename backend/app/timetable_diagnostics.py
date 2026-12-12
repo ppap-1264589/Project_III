@@ -18,15 +18,15 @@ class BlockRule(NamedTuple):
     """Cách chia số tiết/tuần của một cặp lớp–môn thành các cụm tiết liền nhau."""
     sizes: list          # độ dài từng cụm, ví dụ [2, 1, 1]
     distribution: str    # "different_sessions" | "different_days"
-    teacher_groups: list[list[int]] = ()
+    teacher_groups: list[list[int]]
 
     @property
     def groups(self) -> list[list[int]]:
-        return list(self.teacher_groups) if self.teacher_groups else []
+        return [list(group) for group in self.teacher_groups if group]
 
     @property
     def all_same_teacher(self) -> bool:
-        return len(self.sizes) > 1 and len(self.groups) == 1 and len(self.groups[0]) == len(self.sizes)
+        return len(self.sizes) > 1 and len(self.groups) == 1
 
 
 class Limits(NamedTuple):
@@ -226,6 +226,15 @@ def _check_missing_data(data, block_rules, names):
                 f"cụm {' + '.join(map(str, rule.sizes))}, nhu cầu {demand} tiết/tuần.",
                 "Hãy cập nhật ràng buộc Tiết liền nhau theo môn cho khớp nhu cầu.",
             ))
+        has_empty_group = not rule.teacher_groups or any(not group for group in rule.teacher_groups)
+        members = [index for group in rule.teacher_groups for index in group]
+        if has_empty_group or len(members) != len(rule.sizes) or set(members) != set(range(len(rule.sizes))):
+            issues.append(Diagnostic(
+                "LESSON_BLOCK_INVALID_GROUPS",
+                f"Lớp {names.class_(class_id)} · {names.subject(subject_id)}: "
+                "mọi cụm phải thuộc đúng một nhóm giáo viên và không được trùng lặp hoặc để nhóm rỗng.",
+                "Hãy kiểm tra và lưu lại ràng buộc Tiết liền nhau theo môn.",
+            ))
     if not data.demands:
         issues.append(Diagnostic(
             "MISSING_DEMAND", "Chưa có nhu cầu tiết học.",
@@ -294,14 +303,17 @@ def _describe_demand(key, data, block_rules, names):
 
     size_text = " + ".join(map(str, rule.sizes))
     distribution_text = DISTRIBUTION_TEXT.get(rule.distribution, rule.distribution)
-    teacher_text = ", cùng một giáo viên" if rule.all_same_teacher else ""
-    if rule.groups and not rule.all_same_teacher:
+    if len(rule.sizes) <= 1:
+        teacher_text = ""
+    elif rule.all_same_teacher:
+        teacher_text = ", cùng một giáo viên"
+    else:
         groups = [" + ".join(str(rule.sizes[index]) for index in group) for group in rule.groups]
         teacher_text = f", nhóm giáo viên: {' | '.join(groups)}"
     message += f" Cụm {size_text}, {distribution_text}{teacher_text}."
     action = "Kiểm tra khung liên tiếp còn trống hoặc điều chỉnh cách chia và phân bổ cụm."
     if rule.all_same_teacher:
-        action += " Nếu chấp nhận nhiều người dạy, có thể bỏ yêu cầu cùng giáo viên."
+        action += " Nếu chấp nhận nhiều người dạy, có thể tách các cụm sang nhiều nhóm giáo viên khác nhau."
     return Diagnostic("CONFLICT_LESSON_BLOCK", message, action)
 
 

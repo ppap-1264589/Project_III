@@ -1,6 +1,6 @@
 import { errorText, escapeHtml, fetchJsonWithRetry, sendJson } from "./helpers.js";
 import { confirmDelete } from "./table-grid.js";
-import { bindGroupInteractions, renderGroupCardHtml } from "./lesson-block-groups.js";
+import { bindGroupInteractions, normalizeTeacherGroups, renderGroupCardHtml } from "./lesson-block-groups.js";
 import { createBlockMatrix, teacherSummary } from "./lesson-block-matrix.js";
 
 const defaultDistribution = "different_sessions";
@@ -59,9 +59,13 @@ const ruleVersion = (row) => JSON.stringify(row.rule ?? null);
 
 function differsFromRule(rawSizes, teacherGroups, distribution, rule) {
   const sizes = (rawSizes ?? []).map(Number);
-  return sizes.join() !== (rule?.sizes ?? []).join()
-    || (sizes.length > 1 && (JSON.stringify(teacherGroups) !== JSON.stringify(rule?.teacher_groups ?? [])
-      || normalizeDistribution(distribution) !== normalizeDistribution(rule?.distribution)));
+  const ruleSizes = rule?.sizes ?? [];
+  return sizes.join() !== ruleSizes.join()
+    || (sizes.length > 1 && (
+      JSON.stringify(normalizeTeacherGroups(sizes.length, teacherGroups))
+        !== JSON.stringify(normalizeTeacherGroups(ruleSizes.length, rule?.teacher_groups))
+      || normalizeDistribution(distribution) !== normalizeDistribution(rule?.distribution)
+    ));
 }
 
 function changed(row) {
@@ -75,7 +79,7 @@ function draftChanged(draft) {
   } catch {
     return false;
   }
-  return differsFromRule(draft.sizes, draft.teacherGroups ?? [], draft.distribution, rule);
+  return differsFromRule(draft.sizes, draft.teacherGroups, draft.distribution, rule);
 }
 
 function buildPairs(data, state) {
@@ -97,9 +101,10 @@ function buildPairs(data, state) {
       teacherGroups: row.rule?.teacher_groups ?? [],
       distribution: normalizeDistribution(row.rule?.distribution),
     };
+    const sizes = [...values.sizes];
     Object.assign(row, values, {
-      sizes: [...values.sizes],
-      teacherGroups: values.teacherGroups ?? [],
+      sizes,
+      teacherGroups: normalizeTeacherGroups(sizes.length, values.teacherGroups),
       distribution: normalizeDistribution(values.distribution),
     });
   }
@@ -114,20 +119,23 @@ function syncSavedBlockRules(data, pending, rules) {
     const rule = saved.get(pairKey(row));
     row.rule = rule;
     row.sizes = rule?.sizes.map(String) ?? [];
-    row.teacherGroups = rule?.teacher_groups ?? [];
+    row.teacherGroups = normalizeTeacherGroups(row.sizes.length, rule?.teacher_groups);
     row.distribution = normalizeDistribution(rule?.distribution);
     resetCard(row);
   }
 }
 
 function buildRulesPayload(pending) {
-  return pending.map((row) => ({
-    class_id: row.classId,
-    subject_id: row.subjectId,
-    sizes: row.sizes.map(Number),
-    teacher_groups: row.teacherGroups,
-    distribution: row.distribution,
-  }));
+  return pending.map((row) => {
+    const sizes = row.sizes.map(Number);
+    return {
+      class_id: row.classId,
+      subject_id: row.subjectId,
+      sizes,
+      teacher_groups: normalizeTeacherGroups(sizes.length, row.teacherGroups),
+      distribution: row.distribution,
+    };
+  });
 }
 
 async function commitBlockRules(data, pending) {
@@ -242,10 +250,20 @@ const validSplit = (row) => row.sizes.every(validSize) && total(row.sizes) === r
 // bản đang sửa trong thẻ (cardSizes, cardDistribution, cardGroups).
 function resetCard(row) {
   row.groupDraft = null;
-  row.groupUndo = [];
-  row.cardGroups = row.teacherGroups.map((group) => [...group]);
+  row.cardGroups = normalizeTeacherGroups(row.sizes.length, row.teacherGroups).map((group) => [...group]);
   row.cardSizes = [...row.sizes];
   row.cardDistribution = row.distribution;
+}
+
+function cardChanged(row) {
+  return row.cardSizes.join() !== row.sizes.join()
+    || JSON.stringify(row.cardGroups) !== JSON.stringify(row.teacherGroups)
+    || row.cardDistribution !== row.distribution;
+}
+
+function groupDraftChanged(row) {
+  return Boolean(row.groupDraft)
+    && JSON.stringify(normalizeTeacherGroups(row.sizes.length, row.groupDraft)) !== JSON.stringify(row.teacherGroups);
 }
 
 function renderOverviewTableHtml(rows, { byClass, classCount }) {
@@ -309,7 +327,7 @@ function renderBlockCardHtml(row, index, { view, canCopy }) {
     </div>` : ""}
     ${canGroup || canCopy ? `<div class="block-card-tools">
       ${canGroup ? `<button type="button" class="secondary" data-action="group-start">
-        Nhóm cụm theo giáo viên${row.teacherGroups.length ? ` (${row.teacherGroups.length})` : ""}</button>` : ""}
+        Nhóm cụm theo giáo viên (${row.teacherGroups.length})</button>` : ""}
       ${canCopy ? '<button type="button" class="secondary" data-action="copy">Áp dụng cho lớp cùng số tiết</button>' : ""}
     </div>` : ""}
     <div class="block-card-footer">
@@ -364,7 +382,6 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
         <div class="block-cards"></div>
       </div>
     </div>
-    <button type="button" class="secondary" data-cancel-split hidden>Hủy thao tác</button>
     <p class="status block-message" role="status"></p>`;
 
   const scope = panel.querySelector("#blockScope");
@@ -377,12 +394,10 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     message.classList.toggle("bad", style === "bad");
     message.textContent = text;
   }
-  const undo = panel.querySelector("[data-cancel-split]");
   const state = editorState();
   let view = state.view;
   let rows = [];
   let saving = false;
-  const undoStack = [];
 
   const scopeKeyOf = () => JSON.stringify([view, scope.value]);
   const pairs = buildPairs(data, state);
@@ -399,18 +414,17 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       drawEditor();
     },
     apply(changes) {
-      rememberUndo(changes.map(({ target }) => target));
       for (const { target, values } of changes) {
+        const sizes = [...values.sizes];
         Object.assign(target, {
-          sizes: [...values.sizes],
+          sizes,
           distribution: values.distribution,
-          teacherGroups: (values.teacherGroups ?? []).map((group) => [...group]),
+          teacherGroups: normalizeTeacherGroups(sizes.length, values.teacherGroups),
         });
         resetCard(target);
       }
       finishEdit();
     },
-    undo: undoLast,
     busy: () => saving,
   });
   const copyScope = panel.querySelector("[data-copy-scope]");
@@ -428,7 +442,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     }
     for (const row of pairs.values()) {
       const key = pairKey(row);
-      if (!changed(row) && row.distribution === normalizeDistribution(row.rule?.distribution)) {
+      if (!changed(row)) {
         delete state.drafts[key];
         continue;
       }
@@ -559,19 +573,16 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       const copy = card.querySelector('[data-action="copy"]');
       const canApply = sizesValid && used === row.periods;
       const groupStart = card.querySelector('[data-action="group-start"]');
-      if (groupStart) groupStart.disabled = row.cardSizes.join() !== row.sizes.join()
-        || JSON.stringify(row.cardGroups) !== JSON.stringify(row.teacherGroups)
-        || row.cardDistribution !== row.distribution;
+      if (groupStart) groupStart.disabled = cardChanged(row);
       if (copy) copy.disabled = !row.cardSizes.length || !canApply;
       for (const action of ["apply", "done"]) {
         card.querySelector(`[data-action="${action}"]`).disabled = row.cardSizes.length > 0 && !canApply;
       }
     }
-    undo.hidden = !undoStack.length && editor.hidden;
-    undo.disabled = !undoStack.length;
     updateClearScope();
     const pending = [...pairs.values()].filter(changed);
-    saveSplit.disabled = rows.some((row) => row.selected && row.groupDraft) || pending.some((row) => row.sizes.length && !validSplit(row));
+    saveSplit.disabled = rows.some((row) => row.selected && groupDraftChanged(row))
+      || pending.some((row) => row.sizes.length && !validSplit(row));
     onChange?.();
   }
 
@@ -606,37 +617,17 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     if (button && button.dataset.view !== view) setView(button.dataset.view);
   });
   scope.addEventListener("change", startScope);
-  function rememberUndo(affected) {
-    undoStack.push(affected.map((row) => ({
-      row,
-      values: {
-        sizes: [...row.sizes],
-        teacherGroups: row.teacherGroups.map((group) => [...group]),
-        distribution: row.distribution,
-      },
-    })));
-  }
-
   function finishEdit() {
     drawOverview();
     drawEditor();
     rememberState();
   }
 
-  function undoLast() {
-    if (saving || !undoStack.length) return;
-    for (const { row, values } of undoStack.pop()) Object.assign(row, values);
-    for (const row of rows) resetCard(row);
-    finishEdit();
-    showMessage("Đã hoàn tác thay đổi gần nhất.", "ok");
-  }
-  undo.addEventListener("click", undoLast);
   clearScope.textContent = "Xóa toàn bộ cách chia";
   function clearRules(button, scopeRows) {
     const affected = rowsToClear(scopeRows);
     if (saving || !affected.length || !confirmDelete(button)) return;
     button.blur();
-    rememberUndo(affected);
     for (const row of affected) {
       Object.assign(row, { sizes: [], teacherGroups: [], distribution: defaultDistribution });
       resetCard(row);
@@ -664,7 +655,6 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
       drawEditor();
     } else if (input.matches("[data-distribution]")) {
       const row = rowOf(input);
-      rememberUndo([row]);
       row.distribution = input.value;
       row.cardDistribution = input.value;
       updateEditor();
@@ -685,7 +675,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     updateEditor();
   });
   const { handleGroupAction } = bindGroupInteractions(cards, {
-    indexOf, rowOf, drawEditor, finishEdit, rememberUndo, resetCard, showMessage,
+    indexOf, rowOf, drawEditor, finishEdit, resetCard, showMessage,
   });
   cards.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
@@ -694,21 +684,14 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     const row = rows[index];
     const action = button.dataset.action;
     if (action.startsWith("group-")) {
-      handleGroupAction(action, row);
+      handleGroupAction(action, row, index);
       return;
     }
     if (action === "apply" || action === "done" || action === "cancel") {
-      if (action !== "cancel" && (row.cardSizes.join() !== row.sizes.join()
-          || JSON.stringify(row.cardGroups) !== JSON.stringify(row.teacherGroups)
-          || row.cardDistribution !== row.distribution)) {
-        rememberUndo([row]);
+      if (action !== "cancel") {
         row.sizes = [...row.cardSizes];
-        row.teacherGroups = row.cardGroups.map((group) => [...group]);
-        row.distribution = row.cardDistribution;
-        if (row.sizes.length <= 1) {
-          row.teacherGroups = [];
-          row.distribution = defaultDistribution;
-        }
+        row.teacherGroups = normalizeTeacherGroups(row.sizes.length, row.cardGroups);
+        row.distribution = row.sizes.length <= 1 ? defaultDistribution : row.cardDistribution;
       }
       const scrollTop = window.scrollY;
       resetCard(row);
@@ -729,14 +712,16 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     }
     if (action === "add") {
       row.cardSizes.push("1");
+      row.cardGroups = normalizeTeacherGroups(row.cardSizes.length, row.cardGroups);
       showMessage(`${row.name}: Đã thêm cụm ${row.cardSizes.length}.`, "ok");
     }
     if (action === "remove") {
       const position = Number(button.dataset.position);
       row.cardSizes.splice(position, 1);
       showMessage(`${row.name}: Đã bỏ cụm ${position + 1}.`, "ok");
-      row.cardGroups = row.cardGroups.map((group) => group.filter((member) => member !== position)
-        .map((member) => member > position ? member - 1 : member)).filter((group) => group.length);
+      const shifted = row.cardGroups.map((group) => group.filter((member) => member !== position)
+        .map((member) => (member > position ? member - 1 : member))).filter((group) => group.length);
+      row.cardGroups = normalizeTeacherGroups(row.cardSizes.length, shifted);
     }
     if (action === "reset") {
       row.cardSizes = [];
@@ -766,23 +751,16 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
     }
     saveChange(async () => {
       await commitBlockRules(data, pending);
-      undoStack.length = 0;
       showSaveSuccess();
     }, "Đã lưu cấu hình tiết liền nhau.");
   };
 
   activeBlockSession = {
     isVisible: () => panel.isConnected && !panel.closest("[hidden]"),
-    hasUnconfirmed: () => rows.some((row) => row.selected && (
-      (row.groupDraft && JSON.stringify(row.groupDraft.filter((group) => group.length)) !== JSON.stringify(row.teacherGroups))
-      || row.cardSizes.join() !== row.sizes.join()
-      || JSON.stringify(row.cardGroups) !== JSON.stringify(row.teacherGroups)
-      || row.cardDistribution !== row.distribution
-    )),
-    hasOpenGroupDraft: () => rows.some((row) => row.selected && row.groupDraft),
+    hasUnconfirmed: () => rows.some((row) => row.selected && (groupDraftChanged(row) || cardChanged(row))),
     hasChanges: () => [...pairs.values()].some(changed),
     validateBeforeSave: (demandChanging) => {
-      if (activeBlockSession.hasOpenGroupDraft() || activeBlockSession.hasUnconfirmed()) {
+      if (activeBlockSession.hasUnconfirmed()) {
         throw new Error("Bảng “Cụm tiết liền nhau theo lớp / môn” còn thẻ đang chỉnh sửa chưa xác nhận. Hãy xác nhận hoặc hủy thẻ trước khi lưu.");
       }
       const pending = [...pairs.values()].filter(changed);
@@ -799,7 +777,6 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
         rulesPayload: buildRulesPayload(pending),
         applySaved: (rules) => {
           syncSavedBlockRules(data, pending, rules);
-          undoStack.length = 0;
           drawOverview();
           drawEditor();
           rememberState();

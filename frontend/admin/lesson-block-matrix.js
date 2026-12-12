@@ -1,5 +1,6 @@
 import { escapeHtml } from "./helpers.js";
 import { createCopyDialog, renderCopyPreviewList } from "./busy-copy.js";
+import { normalizeTeacherGroups } from "./lesson-block-groups.js";
 
 const clipboardType = "application/x-timetable-lesson-blocks";
 const defaultDistribution = "different_sessions";
@@ -12,9 +13,10 @@ const normalizeDistribution = (value) => (
 );
 
 export function teacherSummary(config) {
-  if (!config?.teacherGroups?.length) return "";
-  const groups = config.teacherGroups.map((group) => `(${group.map((index) => config.sizes[index]).join("+")})`);
-  return `${groups.length} nhóm giáo viên ${groups.join(" ")}`;
+  if (!config?.sizes || config.sizes.length <= 1) return "";
+  const groups = normalizeTeacherGroups(config.sizes.length, config.teacherGroups);
+  const formatted = groups.map((group) => `(${group.map((index) => config.sizes[index]).join("+")})`);
+  return `${formatted.length} nhóm giáo viên ${formatted.join(" ")}`;
 }
 
 function formatConfig(config) {
@@ -22,7 +24,7 @@ function formatConfig(config) {
   const parts = [config.sizes.join(" + ")];
   if (config.sizes.length > 1) {
     parts.push(distributionNames[config.distribution] || config.distribution);
-    parts.push(teacherSummary(config) || "Không nhóm giáo viên");
+    parts.push(teacherSummary(config));
   } else {
     parts.push("Một cụm");
   }
@@ -34,7 +36,7 @@ function normalizeConfig(row) {
   return {
     sizes: [...row.sizes],
     distribution: row.sizes.length > 1 ? normalizeDistribution(row.distribution) : defaultDistribution,
-    teacherGroups: row.sizes.length > 1 ? row.teacherGroups.map((group) => [...group]) : [],
+    teacherGroups: normalizeTeacherGroups(row.sizes.length, row.teacherGroups),
   };
 }
 
@@ -68,7 +70,7 @@ function renderConfigLines(config, changed) {
     });
     lines.push({
       label: "Nhóm GV",
-      value: teacherSummary(config) || "Không nhóm giáo viên",
+      value: teacherSummary(config),
       diff: changed.teacherGroups,
     });
   } else {
@@ -127,7 +129,7 @@ export function createBlockMatrix(element, options) {
     if (!row.sizes.length) return `${row.periods} tiết · Chưa chia`;
     const sizes = escapeHtml(row.sizes.join(" + "));
     const details = row.sizes.length > 1
-      ? `${[distributionNames[row.distribution], teacherSummary(row)].filter(Boolean).join(" · ")}`
+      ? `${distributionNames[row.distribution]} · ${teacherSummary(row)}`
       : "Một cụm";
     return `<strong>${sizes}</strong><small>${escapeHtml(details)}</small>${options.validSplit(row)
       ? "" : '<small class="block-stale">Cần cập nhật</small>'}`;
@@ -395,7 +397,8 @@ export function createBlockMatrix(element, options) {
             || !Array.isArray(config.teacherGroups)
             || config.teacherGroups.some((group) => !Array.isArray(group) || !group.length
               || group.some((index) => !Number.isInteger(index) || index < 0 || index >= config.sizes.length))
-            || new Set(config.teacherGroups.flat()).size !== config.teacherGroups.flat().length)))) throw new Error();
+            || config.teacherGroups.flat().length !== config.sizes.length
+            || new Set(config.teacherGroups.flat()).size !== config.sizes.length)))) throw new Error();
       preview(cells.flatMap((line, row) => line.map((config, col) =>
         ({ row: area.top + row, col: area.left + col, config }))), false);
     } catch {
@@ -407,11 +410,6 @@ export function createBlockMatrix(element, options) {
     if (event.key === "F2" && event.target.matches("[data-cell]")) {
       event.preventDefault();
       editCell(event.target);
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-      event.preventDefault();
-      options.undo();
-      focus();
     }
   });
   return {

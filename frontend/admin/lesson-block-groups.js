@@ -1,18 +1,42 @@
 import { escapeHtml } from "./helpers.js";
 
+export function normalizeTeacherGroups(sizeCount, rawGroups) {
+  if (sizeCount <= 0) return [];
+  if (sizeCount === 1) return [[0]];
+  const seen = new Set();
+  const groups = [];
+  for (const group of rawGroups ?? []) {
+    if (!Array.isArray(group)) continue;
+    const members = [];
+    for (const index of group) {
+      if (Number.isInteger(index) && index >= 0 && index < sizeCount && !seen.has(index)) {
+        seen.add(index);
+        members.push(index);
+      }
+    }
+    if (members.length) groups.push(members.sort((a, b) => a - b));
+  }
+  const missing = [];
+  for (let index = 0; index < sizeCount; index++) {
+    if (!seen.has(index)) missing.push(index);
+  }
+  if (missing.length) {
+    if (groups.length) groups[0] = [...groups[0], ...missing].sort((a, b) => a - b);
+    else groups.push(missing);
+  }
+  return groups.sort((a, b) => a[0] - b[0]);
+}
+
 export function renderGroupCardHtml(row, index) {
   const groups = row.groupDraft;
-  const ungrouped = row.sizes.map((_, position) => position)
-    .filter((position) => !groups.some((group) => group.includes(position)));
   const zone = (members, group) => `<div class="block-drop-zone" data-drop-group="${group}">
-    <div class="block-zone-header"><strong>${group < 0 ? "Chưa vào nhóm" : `Nhóm ${group + 1}`}</strong>
-      ${group < 0 ? "" : `<button type="button" class="secondary" data-action="group-add"
+    <div class="block-zone-header"><strong>Nhóm ${group + 1}</strong>
+      <button type="button" class="secondary" data-action="group-add"
         aria-label="Thêm nhóm giáo viên" title="Thêm nhóm giáo viên"
-        ${groups.length >= row.sizes.length ? "disabled" : ""}>+</button>`}</div>
+        ${groups.length >= row.sizes.length ? "disabled" : ""}>+</button></div>
     ${members.map((position) => `<div class="block-group-chip" draggable="true" data-group-chip="${position}">
       <span>Cụm ${position + 1} · ${row.sizes[position]} tiết</span>
       <select data-move-chip="${position}" aria-label="Chuyển cụm ${position + 1}">
-        <option value="-1" ${group < 0 ? "selected" : ""}>Chưa vào nhóm</option>
         ${groups.map((_, target) => `<option value="${target}" ${group === target ? "selected" : ""}>Nhóm ${target + 1}</option>`).join("")}
       </select>
     </div>`).join("")}
@@ -23,33 +47,33 @@ export function renderGroupCardHtml(row, index) {
       <button type="button" class="secondary block-card-close" data-action="group-cancel"
         aria-label="Hủy sửa nhóm giáo viên của ${escapeHtml(row.name)}" title="Hủy sửa nhóm">×</button>
     </div>
-    <p class="muted block-group-help">Cùng nhóm dùng cùng giáo viên. Mỗi nhóm có cụm dùng một giáo viên khác nhau. Cụm ngoài nhóm có thể dùng bất kỳ giáo viên phù hợp nào.</p>
-    <div class="block-teacher-groups">${zone(ungrouped, -1)}${groups.map(zone).join("")}</div>
+    <p class="muted block-group-help">Mọi cụm đều phải thuộc một nhóm giáo viên. Cùng nhóm do một giáo viên đảm nhiệm; các nhóm khác nhau do các giáo viên khác nhau đảm nhiệm.</p>
+    <div class="block-teacher-groups">${groups.map(zone).join("")}</div>
     <div class="block-card-tools">
-      <button type="button" class="secondary" data-action="group-undo" ${row.groupUndo.length ? "" : "disabled"}>Hoàn tác</button>
-      <button type="button" class="secondary" data-action="group-all">Gom tất cả vào một nhóm</button>
+      <button type="button" class="secondary" data-action="group-all" ${groups.length <= 1 ? "disabled" : ""}>Gom tất cả vào một nhóm</button>
     </div>
     <div class="block-card-footer">
       <div class="block-card-actions">
         <button type="button" data-action="group-apply">Xác nhận nhóm giáo viên</button>
-        <button type="button" class="secondary" data-action="group-cancel">Hủy nhóm</button>
+        <button type="button" class="secondary" data-action="group-done"
+          aria-label="Xác nhận nhóm giáo viên và đóng" title="Xác nhận nhóm giáo viên và đóng">✓ Xác nhận &amp; đóng</button>
       </div>
     </div>
   </article>`;
 }
 
-export function bindGroupInteractions(cards, { indexOf, rowOf, drawEditor, finishEdit, rememberUndo, resetCard, showMessage }) {
+export function bindGroupInteractions(cards, { indexOf, rowOf, drawEditor, finishEdit, resetCard, showMessage }) {
   function changeGroups(row, groups) {
-    row.groupUndo.push(row.groupDraft);
     row.groupDraft = groups;
     drawEditor();
   }
 
   function moveChip(row, position, destination) {
+    if (destination < 0 || destination >= row.groupDraft.length) return;
     const current = row.groupDraft.findIndex((group) => group.includes(position));
     if (current === destination) return;
     const groups = row.groupDraft.map((group) => group.filter((member) => member !== position));
-    if (destination >= 0) groups[destination].push(position);
+    groups[destination].push(position);
     changeGroups(row, groups.map((group) => group.sort((a, b) => a - b)));
   }
 
@@ -86,37 +110,46 @@ export function bindGroupInteractions(cards, { indexOf, rowOf, drawEditor, finis
     cards.querySelector(`[data-index="${index}"] [data-move-chip="${position}"]`)?.focus();
   });
 
-  function handleGroupAction(action, row) {
+  function handleGroupAction(action, row, index) {
     if (action === "group-start") {
-      row.groupDraft = row.teacherGroups.length ? row.teacherGroups : [[]];
-      row.groupUndo = [];
-    } else if (action === "group-add") {
+      row.groupDraft = normalizeTeacherGroups(row.sizes.length, row.teacherGroups).map((group) => [...group]);
+      finishEdit();
+      showMessage("");
+      return;
+    }
+    if (action === "group-add") {
       changeGroups(row, [...row.groupDraft, []]);
       showMessage(`${row.name}: Đã thêm nhóm ${row.groupDraft.length}.`, "ok");
       return;
-    } else if (action === "group-all") {
+    }
+    if (action === "group-all") {
       changeGroups(row, [row.sizes.map((_, position) => position)]);
       showMessage(`${row.name}: Đã gom tất cả cụm vào một nhóm.`, "ok");
       return;
-    } else if (action === "group-undo") {
-      row.groupDraft = row.groupUndo.pop();
-    } else {
-      if (action === "group-apply") {
-        const groups = row.groupDraft.filter((group) => group.length);
-        if (JSON.stringify(groups) !== JSON.stringify(row.teacherGroups)) {
-          rememberUndo([row]);
-          row.teacherGroups = groups;
-        }
-      }
-      resetCard(row);
     }
-    finishEdit();
-    if (action === "group-start") showMessage("");
-    if (action === "group-undo") showMessage(`${row.name}: Đã hoàn tác thao tác nhóm gần nhất.`, "ok");
-    if (action === "group-cancel") showMessage(`${row.name}: Đã hủy chỉnh sửa nhóm giáo viên.`, "ok");
     if (action === "group-apply") {
+      const groups = normalizeTeacherGroups(row.sizes.length, row.groupDraft);
+      row.teacherGroups = groups;
+      row.cardGroups = groups.map((group) => [...group]);
+      row.groupDraft = groups.map((group) => [...group]);
+      finishEdit();
+      showMessage(`${row.name}: Đã xác nhận nhóm giáo viên trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.`, "ok");
+      cards.querySelector(`[data-index="${index}"] [data-action="group-apply"]`)?.focus({ preventScroll: true });
+      return;
+    }
+    const scrollTop = window.scrollY;
+    if (action === "group-done") {
+      row.teacherGroups = normalizeTeacherGroups(row.sizes.length, row.groupDraft);
+    }
+    resetCard(row);
+    finishEdit();
+    if (action === "group-cancel") {
+      showMessage(`${row.name}: Đã hủy chỉnh sửa nhóm giáo viên.`, "ok");
+    } else if (action === "group-done") {
       showMessage(`${row.name}: Đã xác nhận nhóm giáo viên trong bản nháp. Bấm Kiểm tra và lưu để lưu thay đổi.`, "ok");
     }
+    cards.querySelector(`[data-index="${index}"] [data-action="group-start"]`)?.focus({ preventScroll: true });
+    if (action === "group-done") window.scrollTo({ top: scrollTop, behavior: "instant" });
   }
 
   return { handleGroupAction };

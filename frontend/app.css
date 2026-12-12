@@ -1069,7 +1069,6 @@ button[data-indirect-locked="true"]:not(.busy-lesson):hover {
    -------------------------------------------------------------------------- */
 
 .lesson-blocks { padding: 16px; }
-.lesson-blocks [data-cancel-split] { margin-top: 12px; }
 .block-toolbar { margin-bottom: 14px; }
 .block-overview { overflow: auto; }
 .block-distribution { display: grid; justify-items: start; gap: 6px; }
@@ -1253,7 +1252,6 @@ button[data-indirect-locked="true"]:not(.busy-lesson):hover {
 
 .block-teacher-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; margin: 10px 0; }
 .block-drop-zone { min-width: 0; min-height: 92px; padding: 8px; border: 1px dashed #839ab3; border-radius: var(--radius-md); background: var(--surface-subtle); }
-.block-drop-zone[data-drop-group="-1"] { background: var(--surface); }
 .block-zone-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
 .block-zone-header button { min-width: 30px; min-height: 28px; padding: 2px 8px; }
 .block-group-chip {
