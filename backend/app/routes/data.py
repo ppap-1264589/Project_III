@@ -12,7 +12,7 @@ from .. import models
 from ..database import SessionLocal, read_session, write_session
 from ..db_io import (
     DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY,
-    OBJECTIVE_MODE_KEY, TABLE_COLUMNS, apply_table_changes, clear_all, get_minimum,
+    OBJECTIVE_MODE_KEY, TABLE_COLUMNS, apply_table_changes, clear_all,
     get_objective_mode, get_optional_limit, has_saved_timetable, read_all,
 )
 from ..input_validation import validate_tables
@@ -39,7 +39,7 @@ class TeachingLoadUpdate(BaseModel):
 
 def read_teaching_load(session) -> dict:
     return {
-        MINIMUM_KEY: get_minimum(session),
+        MINIMUM_KEY: get_optional_limit(session, MINIMUM_KEY),
         MAXIMUM_KEY: get_optional_limit(session, MAXIMUM_KEY),
         DAILY_MINIMUM_KEY: get_optional_limit(session, DAILY_MINIMUM_KEY),
         DAILY_MAXIMUM_KEY: get_optional_limit(session, DAILY_MAXIMUM_KEY),

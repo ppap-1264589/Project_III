@@ -841,7 +841,7 @@ def solve_timetable(
         teacher_names, teacher_subject_excluded_classes, subject_busy,
     )
     names = Names(teacher_names, class_names, subject_names)
-    limits = Limits(min_periods, max_periods, min_daily_periods, max_daily_periods)
+    limits = Limits(min_periods or 0, max_periods, min_daily_periods or 0, max_daily_periods)
 
     # Bước 2: Kiểm tra nhanh các lỗi hiển nhiên trước khi dựng mô hình
     input_error = diagnostics.check_input(data, parsed_rules, limits, names)

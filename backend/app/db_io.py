@@ -14,6 +14,7 @@ MAXIMUM_KEY = "maximum_periods_per_teacher"
 DAILY_MINIMUM_KEY = "minimum_periods_per_teacher_per_day"
 DAILY_MAXIMUM_KEY = "maximum_periods_per_teacher_per_day"
 OBJECTIVE_MODE_KEY = "objective_mode"
+DEFAULT_LIMITS = {MINIMUM_KEY: DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK}
 
 # THỨ TỰ QUAN TRỌNG: bảng cha (classes, subjects, teachers) phải đứng trước bảng con.
 TABLE_MODELS = (
@@ -123,29 +124,21 @@ def read_all(session: Session, tables: set[str] | None = None) -> dict[str, list
     return result
 
 
-def get_minimum(session: Session) -> int | None:
-    """Mức tiết tối thiểu mỗi giáo viên, hoặc None nếu đã bỏ giới hạn."""
-    item = session.get(models.AppSetting, MINIMUM_KEY)
-    if item is not None and item.value == "":
-        return None
-    try:
-        return max(0, int(item.value)) if item else DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
-    except ValueError:
-        return DEFAULT_MIN_TEACHING_PERIODS_PER_WEEK
-
-
 def get_objective_mode(session: Session) -> int:
     return 1 if (get_optional_limit(session, OBJECTIVE_MODE_KEY) or 0) >= 1 else 0
 
 
 def get_optional_limit(session: Session, key: str) -> int | None:
+    """Đọc giới hạn số nguyên không âm theo key; chuỗi rỗng là bỏ giới hạn (None)."""
     item = session.get(models.AppSetting, key)
-    if item is None or item.value == "":
+    if item is None:
+        return DEFAULT_LIMITS.get(key)
+    if item.value == "":
         return None
     try:
-        return int(item.value)
+        return max(0, int(item.value))
     except ValueError:
-        return None
+        return DEFAULT_LIMITS.get(key)
 
 
 def has_saved_timetable(session: Session) -> bool:

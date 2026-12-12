@@ -25,8 +25,8 @@ from .. import models
 from ..calendar_expand import expand_to_semester
 from ..database import SessionLocal, read_session, write_session
 from ..db_io import (
-    DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, compute_input_fingerprint,
-    get_minimum, get_objective_mode, get_optional_limit, has_saved_timetable,
+    DAILY_MAXIMUM_KEY, DAILY_MINIMUM_KEY, MAXIMUM_KEY, MINIMUM_KEY, compute_input_fingerprint,
+    get_objective_mode, get_optional_limit, has_saved_timetable,
 )
 from ..helpers import natural_sort_key, session_order, weekday_index
 from ..solver import solve_timetable
@@ -180,9 +180,9 @@ def load_solver_input(session) -> dict:
         "teacher_names": {t.teacher_id: t.display_name for t in session.scalars(select(models.Teacher))},
         "class_names": {c.class_id: c.name for c in session.scalars(select(models.SchoolClass))},
         "subject_names": {s.subject_id: s.name for s in session.scalars(select(models.Subject))},
-        "min_periods": get_minimum(session) or 0,
+        "min_periods": get_optional_limit(session, MINIMUM_KEY),
         "max_periods": get_optional_limit(session, MAXIMUM_KEY),
-        "min_daily_periods": get_optional_limit(session, DAILY_MINIMUM_KEY) or 0,
+        "min_daily_periods": get_optional_limit(session, DAILY_MINIMUM_KEY),
         "max_daily_periods": get_optional_limit(session, DAILY_MAXIMUM_KEY),
         "block_rules": {
             (r.class_id, r.subject_id): (r.sizes, r.distribution, r.teacher_groups)
