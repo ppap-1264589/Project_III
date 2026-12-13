@@ -18,6 +18,5 @@ Desktop.ini
 # Don't need to push
 docs/
 backend/tests/
-logs/
 
 debug

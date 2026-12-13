@@ -1,0 +1,89 @@
+BÁO CÁO PHÂN TÍCH LOG CP-SAT (tạo lúc 2026-12-13 10:38:18)
+------------------------------------------------------------------------
+Số pha/lượt CP-SAT đã ghi nhận : 2
+Tổng thời gian chạy thực       : 1 phút 59.2 giây (119.22s)
+  • PHA 1 — Tìm lịch hợp lệ thỏa đủ ràng buộc cứng: OPTIMAL (2.21 giây)
+  • PHA 2 — Tối ưu giảm tiết trống xen kẽ và buổi 1 tiết: FEASIBLE (1 phút 57.0 giây (117.01s), điểm phạt=36, cận dưới=0)
+
+========================================================================
+PHA 1 — Tìm lịch hợp lệ thỏa đủ ràng buộc cứng
+========================================================================
+Cấu hình: CP-SAT v9.15.6755 | 8 luồng (workers) | giới hạn thời gian 119.435s
+
+1. Quy mô mô hình & tiền xử lý (Presolve)
+   - Trước presolve : 15.177 biến, 3.029 ràng buộc
+     Chi tiết ràng buộc: kAtMostOne=1.108, kLinearN=900, kExactlyOne=731, kLinear2=152, kLinear1=72, kLinear3=66
+   - Sau presolve   : 14.827 biến (giảm 2.3%), 2.750 ràng buộc (giảm 9.2%)
+   - Thời gian presolve: 1.86s (nạp tìm kiếm: 14.827/14.827 biến, 2.750/2.750 ràng buộc)
+
+2. Tiến trình tìm kiếm
+   Tìm được lịch hợp lệ đầu tiên lúc 2.09s (worker: fj_restart(batch:1 lin{mvs:13'058 evals:14'826} #w_updates:3'019 #perturb:0)).
+   Worker đóng góp nghiệm   : fj_restart (1)
+
+3. Tổng kết kết quả
+   - Trạng thái           : OPTIMAL — Đã tìm được lịch hợp lệ thỏa đủ ràng buộc cứng
+   - Thời gian chạy thực  : 2.21 giây | Tổng CPU: 2.21 giây
+   - Chỉ số tìm kiếm      : xung đột (conflicts)=0, phân nhánh (branches)=7.146, lan truyền (propagations)=412.780, khởi động lại (restarts)=0
+   - Biến nội bộ & LP     : booleans=14.827, integers=6.816, lp_iterations=0
+
+========================================================================
+PHA 2 — Tối ưu giảm tiết trống xen kẽ và buổi 1 tiết
+========================================================================
+Cấu hình: CP-SAT v9.15.6755 | 8 luồng (workers) | giới hạn thời gian 116.81s
+
+1. Quy mô mô hình & tiền xử lý (Presolve)
+   - Trước presolve : 16.264 biến, 4.986 ràng buộc
+     Chi tiết ràng buộc: kBoolAnd=1.444, kLinearN=1.119, kAtMostOne=1.108, kExactlyOne=731, kBoolOr=294, kLinear2=152, kLinear1=72, kLinear3=66
+   - Sau presolve   : 15.459 biến (giảm 4.9%), 3.965 ràng buộc (giảm 20.5%)
+   - Thời gian presolve: 63.54s (nạp tìm kiếm: 15.457/15.459 biến, 3.961/3.965 ràng buộc)
+   - Gợi ý nghiệm   : Gợi ý một phần từ Pha 1: đã gán sẵn 14.831/15.459 biến (các biến phụ mục tiêu Pha 2 tự suy luận tiếp).
+
+2. Tiến trình tìm kiếm
+   Đã tìm thấy 36 mốc cải thiện điểm phạt (tiết trống xen kẽ + buổi 1 tiết):
+   Mốc    Thời điểm   Điểm phạt    Cận dưới    Khoảng cách   Worker
+   #1     2.83s       83           0           83            no_lp [hint]
+   #2     2.95s       82           0           82            rnd_var_lns (d=5.00e-01 s=16 t=0.10 p=0.00 stall=0 h=base) [hint]
+   #3     3.14s       81           0           81            rnd_cst_lns (d=5.00e-01 s=17 t=0.10 p=0.00 stall=0 h=base)
+   #4     4.37s       80           0           80            ls_restart_decay(batch:1 lin{mvs:3 evals:84} #w_updates:0 #perturb:0)
+   #5     5.31s       79           0           79            rnd_var_lns (d=7.07e-01 s=25 t=0.10 p=1.00 stall=0 h=base)
+   #6     6.17s       77           0           77            graph_arc_lns (d=7.07e-01 s=27 t=0.10 p=1.00 stall=1 h=base)
+   #7     6.94s       75           0           75            ls_restart_decay_perturb(batch:1 lin{mvs:4 evals:80} #w_updates:0 #perturb:0)
+   #8     7.07s       74           0           74            graph_dec_lns (d=7.07e-01 s=29 t=0.10 p=1.00 stall=1 h=base) [combined with: ls_restart_decay_per...]
+   #9     8.42s       72           0           72            graph_var_lns (d=4.62e-01 s=43 t=0.10 p=0.50 stall=2 h=base)
+   #10    8.50s       70           0           70            ls_restart_compound_perturb(batch:1 lin{mvs:0 evals:51'998} gen{mvs:2'476 evals:0} comp{mvs:132 btracks:1'172} #w_updates:29 #perturb:0)
+   #11    9.36s       66           0           66            graph_arc_lns (d=6.92e-01 s=51 t=0.10 p=0.67 stall=1 h=base)
+   #12    9.36s       65           0           65            ls_restart_decay_compound(batch:1 lin{mvs:0 evals:184} gen{mvs:17 evals:0} comp{mvs:3 btracks:7} #w_updates:0 #perturb:0)
+   #13    10.55s      64           0           64            graph_dec_lns (d=6.92e-01 s=55 t=0.10 p=0.67 stall=1 h=base)
+   #14    10.66s      61           0           61            ls_restart_compound(batch:1 lin{mvs:0 evals:78'644} gen{mvs:4'041 evals:0} comp{mvs:355 btracks:1'843} #w_updates:39 #perturb:0)
+   #15    11.06s      60           0           60            ls_restart(batch:1 lin{mvs:3 evals:64} #w_updates:0 #perturb:0)
+   #16    11.06s      59           0           59            ls_restart_compound_perturb(batch:1 lin{mvs:0 evals:5'370} gen{mvs:314 evals:0} comp{mvs:12 btracks:151} #w_updates:2 #perturb:0)
+   #17    13.17s      57           0           57            ls_restart_compound_perturb(batch:1 lin{mvs:0 evals:5'610} gen{mvs:291 evals:0} comp{mvs:23 btracks:134} #w_updates:2 #perturb:0)
+   #18    13.37s      56           0           56            ls_restart_decay(batch:1 lin{mvs:3 evals:60} #w_updates:0 #perturb:0)
+   #19    16.88s      55           0           55            graph_dec_lns (d=5.64e-01 s=112 t=0.10 p=0.50 stall=2 h=base)
+   #20    18.78s      53           0           53            graph_dec_lns (d=6.78e-01 s=122 t=0.10 p=0.57 stall=0 h=base)
+   #21    18.81s      51           0           51            rnd_var_lns (d=6.78e-01 s=123 t=0.10 p=0.57 stall=5 h=base) [combined with: graph_dec_lns (d=6.7...]
+   #22    23.04s      50           0           50            graph_arc_lns (d=4.10e-01 s=155 t=0.10 p=0.45 stall=7 h=base)
+   #23    25.18s      49           0           49            rnd_cst_lns (d=5.49e-01 s=171 t=0.10 p=0.50 stall=7 h=base)
+   #24    27.74s      48           0           48            graph_arc_lns (d=5.27e-01 s=182 t=0.10 p=0.50 stall=1 h=base)
+   #25    32.34s      47           0           47            graph_arc_lns (d=5.16e-01 s=218 t=0.10 p=0.50 stall=2 h=base)
+   #26    44.32s      46           0           46            rnd_cst_lns (d=5.39e-01 s=300 t=0.10 p=0.50 stall=9 h=base)
+   #27    46.99s      45           0           45            rnd_var_lns (d=7.22e-01 s=314 t=0.10 p=0.55 stall=12 h=base)
+   #28    49.29s      44           0           44            graph_arc_lns (d=5.99e-01 s=331 t=0.10 p=0.52 stall=7 h=base)
+   #29    54.31s      43           0           43            graph_arc_lns (d=5.23e-01 s=372 t=0.10 p=0.50 stall=1 h=base)
+   #30    61.94s      42           0           42            graph_arc_lns (d=5.26e-01 s=418 t=0.10 p=0.50 stall=3 h=base)
+   #31    62.24s      41           0           41            ls_restart_decay_compound(batch:1 lin{mvs:0 evals:132} gen{mvs:15 evals:0} comp{mvs:3 btracks:6} #w_updates:0 #perturb:0)
+   #32    72.55s      40           0           40            graph_dec_lns (d=5.98e-01 s=492 t=0.10 p=0.50 stall=2 h=base) [hint]
+   #33    92.01s      39           0           39            rnd_cst_lns (d=5.42e-01 s=615 t=0.10 p=0.50 stall=6 h=base)
+   #34    104.29s     38           0           38            rnd_cst_lns (d=5.98e-01 s=704 t=0.10 p=0.51 stall=5 h=base)
+   #35    106.16s     37           0           37            graph_cst_lns (d=6.84e-01 s=715 t=0.10 p=0.52 stall=4 h=base)
+   #36    115.00s     36           0           36            rnd_cst_lns (d=6.44e-01 s=774 t=0.10 p=0.52 stall=3 h=base)
+   Cập nhật cận dưới (#Bound): 1 lần (từ 0 lên 0, gần nhất lúc 1.92s bởi initial_domain).
+   Worker đóng góp nghiệm   : graph_arc_lns (16), graph_cst_lns (2), graph_dec_lns (10), graph_var_lns (2), ls_restart (2), ls_restart_compound (2), ls_restart_compound_perturb (6), ls_restart_decay (4), ls_restart_decay_compound (4), ls_restart_decay_perturb (2), no_lp (2), rnd_cst_lns (12), rnd_var_lns (8)
+   Worker nâng cận dưới     : initial_domain (1)
+
+3. Tổng kết kết quả
+   - Trạng thái           : FEASIBLE — Hợp lệ (thỏa đủ ràng buộc cứng, chưa chứng minh tối ưu tuyệt đối)
+   - Điểm phạt tốt nhất   : 36 | Cận dưới: 0 (chênh lệch tối đa 36 điểm so với tối ưu tuyệt đối)
+   - Thời gian chạy thực  : 1 phút 57.0 giây (117.01s) | Tổng CPU: 1 phút 57.0 giây (117.01s)
+   - Chỉ số tìm kiếm      : xung đột (conflicts)=0, phân nhánh (branches)=31.212, lan truyền (propagations)=1.660.564, khởi động lại (restarts)=0
+   - Biến nội bộ & LP     : booleans=15.459, integers=7.357, lp_iterations=0
