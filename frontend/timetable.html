@@ -60,7 +60,10 @@
           <select id="entitySelect"></select>
         </div>
       </div>
-      <p id="weekSummary" class="muted" aria-live="polite"></p>
+      <div class="weekly-summary-bar">
+        <p id="weekSummary" class="muted" aria-live="polite"></p>
+        <div id="gridLegend" class="weekly-legend" aria-label="Chú thích màu ô" hidden></div>
+      </div>
       <p id="exportStatus" class="status bad" role="status" hidden></p>
       <div id="weeklyGrid" class="grid-wrap" role="region" aria-label="Bảng thời khóa biểu" tabindex="0"></div>
       <div class="section-heading">

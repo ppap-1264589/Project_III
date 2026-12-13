@@ -98,33 +98,72 @@ function showGrid(week = currentWeek, lessons = currentWeekLessons) {
   const holidays = dates.map((date) => week.holidays.find((holiday) => holiday.startsWith(date)));
   const headings = ["Buổi / Tiết", ...days.map((day, i) =>
     `${dayNames[day]}\n${vnDate(dates[i])}${holidays[i] ? "\nNghỉ " + holidays[i].slice(12, -1) : ""}`)];
+  const blockedMap = view === "class"
+    ? schedule.class_unavailable
+    : view === "subject"
+      ? schedule.subject_unavailable
+      : schedule.teacher_unavailable;
+  const blockedSlots = new Set(entity ? (blockedMap?.[entity.value] || []) : []);
+  const blockedLabel = view === "class"
+    ? "Lớp không tổ chức học"
+    : view === "subject"
+      ? "Môn không xếp"
+      : "Giáo viên không dạy";
+  const blockedTip = `${blockedLabel} tiết này`;
   const rows = periods.map((slot) => [
     `${slot.session} · Tiết ${slot.period}`,
     ...days.map((day, i) => {
       const id = slotIds.get(`${day}:${periodKey(slot)}`);
       if (id === undefined || holidays[i] || dates[i] < schedule.semester.start_date || dates[i] > endDate) return "—";
       const cellLessons = assigned.get(id);
-      if (!cellLessons || !cellLessons.length) return "";
-      if (view === "subject") {
-        return cellLessons.map((lesson) => `${lesson.class} · ${lesson.teacher}`).join("\n");
+      if (cellLessons && cellLessons.length) {
+        if (view === "subject") {
+          return cellLessons.map((lesson) => `${lesson.class} · ${lesson.teacher}`).join("\n");
+        }
+        const lesson = cellLessons[0];
+        return `${lesson.subject}\n${view === "class" ? lesson.teacher : lesson.class}`;
       }
-      const lesson = cellLessons[0];
-      return `${lesson.subject}\n${view === "class" ? lesson.teacher : lesson.class}`;
+      if (blockedSlots.has(id)) return "✕";
+      return "";
     }),
   ]);
   const viewTitle = view === "class" ? "lớp" : view === "subject" ? "môn" : "giáo viên";
   $("export").disabled = !entity || !days.length;
   $("weekSummary").textContent = entity ? `${entity.text} · ${selected.length} tiết trong tuần` : "Chưa có đối tượng để xem.";
+  const legend = $("gridLegend");
+  if (legend) {
+    if (entity && days.length) {
+      legend.innerHTML =
+        '<span><i class="weekly-swatch is-scheduled" aria-hidden="true"></i>Có tiết</span>' +
+        `<span><i class="weekly-swatch is-blocked" aria-hidden="true">✕</i>${esc(blockedLabel)}</span>` +
+        '<span><i class="weekly-swatch is-unavailable" aria-hidden="true">—</i>Nghỉ lễ / không có tiết</span>';
+      legend.hidden = false;
+    } else {
+      legend.hidden = true;
+    }
+  }
   currentGrid = {
     title: `Thời khóa biểu ${viewTitle} ${entity?.text ?? ""}`,
     subtitle: `${schedule.semester.name} · Tuần ${week.week} · ${vnDate(week.start)} – ${vnDate(week.end)}`,
     headings,
     rows,
   };
+  const renderCell = (cell) => {
+    if (cell === "—") {
+      return '<td class="unavailable" title="Nghỉ lễ hoặc không có khung giờ">—</td>';
+    }
+    if (cell === "✕") {
+      return `<td class="blocked" title="${esc(blockedTip)}" aria-label="${esc(blockedTip)}"><span class="blocked-mark" aria-hidden="true">✕</span></td>`;
+    }
+    if (cell) {
+      return `<td class="scheduled">${esc(cell)}</td>`;
+    }
+    return "<td></td>";
+  };
   $("weeklyGrid").innerHTML = entity && days.length ? `<table class="weekly-result">
     <thead><tr>${headings.map((label) => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(([label, ...cells]) => `<tr><th scope="row">${esc(label)}</th>
-      ${cells.map((cell) => `<td class="${cell === "—" ? "unavailable" : cell ? "scheduled" : ""}">${esc(cell)}</td>`).join("")}
+      ${cells.map(renderCell).join("")}
       </tr>`).join("")}</tbody></table>` : '<p class="empty-grid">Không có khung giờ để hiển thị.</p>';
 }
 

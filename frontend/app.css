@@ -1270,6 +1270,56 @@ button[data-indirect-locked="true"]:not(.busy-lesson):hover {
    Timetable Result Grid (/timetable)
    -------------------------------------------------------------------------- */
 
+.weekly-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin: 6px 0 8px;
+}
+.weekly-summary-bar > p { margin: 0; }
+.weekly-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.weekly-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.weekly-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  flex: none;
+}
+.weekly-swatch.is-scheduled {
+  background: var(--brand-soft);
+  border: 1px solid #b9d5f0;
+}
+.weekly-swatch.is-blocked {
+  background: #fde8e7;
+  border: 1px solid #f0b9b5;
+  color: var(--danger);
+}
+.weekly-swatch.is-unavailable {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
 .weekly-result { min-width: 680px; margin: 0; table-layout: fixed; }
 .weekly-result th, .weekly-result td {
   padding: 10px; border: 1px solid var(--border);
@@ -1279,6 +1329,34 @@ button[data-indirect-locked="true"]:not(.busy-lesson):hover {
 .weekly-result tbody th { background: var(--surface-subtle); font-size: 13px; width: 120px; }
 .weekly-result td.scheduled { background: var(--brand-soft); color: var(--text-heading); font-weight: 500; }
 .weekly-result td.unavailable { background: var(--surface-subtle); color: var(--text-muted); text-align: center; }
+.weekly-result td.blocked {
+  background: repeating-linear-gradient(
+    -45deg,
+    #fff4f3,
+    #fff4f3 7px,
+    #fde5e3 7px,
+    #fde5e3 14px
+  );
+  border-color: #f3c4c0;
+  color: var(--danger);
+  text-align: center;
+  white-space: nowrap;
+  padding: 8px;
+}
+.weekly-result .blocked-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(198, 54, 46, 0.12);
+  color: var(--danger);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  user-select: none;
+}
 
 /* --------------------------------------------------------------------------
    Shared Timetable Statistics (Homepage & /timetable)

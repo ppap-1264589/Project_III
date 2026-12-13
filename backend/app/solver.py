@@ -445,6 +445,7 @@ def _add_no_overlap_constraints(state: _ModelState):
             state.teacher_busy_at[teacher_id, slot_id] = lesson_vars[0]
         else:
             busy = model.NewBoolVar(f"busy_{teacher_id}_{slot_id}")
+            state.hint_vars.append(busy)
             model.AddExactlyOne([busy.Not(), *lesson_vars])
             state.teacher_busy_at[teacher_id, slot_id] = busy
 
@@ -539,16 +540,18 @@ def _build_model(data: PreparedData, limits: Limits, block_rules: dict, assumpti
 # ---- Pha 2: Hàm mục tiêu giảm tiết trống xen kẽ và buổi 1 tiết ----
 
 def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.LinearExpr]:
-    """Thêm hàm mục tiêu giảm tổng (tiết trống xen kẽ + buổi 1 tiết) của giáo viên.
+    """Thêm hàm mục tiêu giảm tổng (tiết trống xen kẽ + buổi 1 tiết) của giáo viên bằng mệnh đề SAT.
 
-    1. Tiết trống xen kẽ trong từng buổi — chuỗi prefix/suffix tuyến tính 1 chiều (`>=`):
-         - `has_before[i] >= busy[i - 1]` và `has_before[i] >= has_before[i - 1]`
-         - `has_after[i]  >= busy[i + 1]` và `has_after[i]  >= has_after[i + 1]`
-         - `gap[i] >= has_before[i] + has_after[i] - busy[i] - 1`
-    2. Buổi chỉ dạy đúng 1 tiết (cũng bao trùm trường hợp cả ngày chỉ dạy 1 tiết lẻ):
-         - Nếu buổi có >= 2 tiết khả dĩ: `works >= busy[k]` và `is_single >= 2 * works - sum(busy)`.
-           Khi tổng tiết = 0 -> 0; tổng tiết = 1 -> buộc is_single = 1; tổng tiết >= 2 -> 0.
+    1. Buổi chỉ dạy đúng 1 tiết (cũng bao trùm trường hợp cả ngày chỉ dạy 1 tiết lẻ):
          - Nếu buổi chỉ có đúng 1 tiết khả dĩ `b`: bản thân `b` chính là biến chỉ thị buổi 1 tiết.
+         - Nếu buổi có >= 2 tiết khả dĩ: tạo biến `works` (có dạy ít nhất 1 tiết trong buổi) với
+           `AddImplication(var, works)` cho từng tiết, rồi ép `sum(active_busy) + is_single >= 2 * works`
+           (nếu dạy đúng 1 tiết thì `works == 1` nên buộc `is_single == 1`; nghỉ 0 tiết thì buộc `works == 0`).
+    2. Tiết trống xen kẽ trong từng buổi — chuỗi prefix/suffix bằng hàm ý SAT (`AddImplication`) và `AddBoolOr`:
+         - `busy[i - 1] => has_before[i]` và `has_before[i - 1] => has_before[i]`
+         - `busy[i + 1] => has_after[i]`  và `has_after[i + 1]  => has_after[i]`
+         - `AddBoolOr([has_before[i].Not(), has_after[i].Not(), busy[i], gap[i]])`
+           (có dạy trước và sau mà tiết `i` trống thì buộc `gap[i] == 1`).
     """
     model = state.model
     penalty_vars = []
@@ -567,10 +570,10 @@ def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.
                 penalty_vars.append(active_busy[0])
             else:
                 works = model.NewBoolVar(f"sess_work_{teacher_id}_{session_idx}")
-                for var in active_busy:
-                    model.Add(works >= var)
                 is_single = model.NewBoolVar(f"sess_single_{teacher_id}_{session_idx}")
-                model.Add(is_single >= 2 * works - sum(active_busy))
+                for var in active_busy:
+                    model.AddImplication(var, works)  # có dạy tiết nào -> works = 1
+                model.Add(sum(active_busy) + is_single >= 2 * works)
                 penalty_vars.append(is_single)
 
             # (b) Phạt tiết trống xen kẽ trong buổi (chỉ xét tiết giữa không thuộc giờ bận GV).
@@ -593,8 +596,8 @@ def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.
                     curr = prev
                 else:
                     curr = model.NewBoolVar(f"before_{teacher_id}_{session[i]['id']}")
-                    model.Add(curr >= prev)
-                    model.Add(curr >= b)
+                    model.AddImplication(prev, curr)
+                    model.AddImplication(b, curr)
                 has_before[i] = curr
                 prev = curr
 
@@ -609,8 +612,8 @@ def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.
                     curr = nxt
                 else:
                     curr = model.NewBoolVar(f"after_{teacher_id}_{session[i]['id']}")
-                    model.Add(curr >= nxt)
-                    model.Add(curr >= b)
+                    model.AddImplication(nxt, curr)
+                    model.AddImplication(b, curr)
                 has_after[i] = curr
                 nxt = curr
 
@@ -619,9 +622,11 @@ def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.
                 after_var = has_after[i]
                 if before_var is None or after_var is None:
                     continue
-                busy_at_i = busy_list[i] if busy_list[i] is not None else 0
                 gap = model.NewBoolVar(f"gap_{teacher_id}_{session[i]['id']}")
-                model.Add(gap >= before_var + after_var - busy_at_i - 1)
+                clause = [before_var.Not(), after_var.Not(), gap]
+                if busy_list[i] is not None:
+                    clause.append(busy_list[i])
+                model.AddBoolOr(clause)
                 penalty_vars.append(gap)
 
     model.Minimize(sum(penalty_vars))

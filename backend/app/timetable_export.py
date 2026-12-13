@@ -30,9 +30,18 @@ def export_weekly_grid(grid: WeeklyGrid) -> Response:
             cell.alignment = Alignment(vertical="center", wrap_text=True)
             if index <= 3:
                 cell.font = Font(bold=True, color="FFFFFF" if index == 3 else "173B5F")
-            if index == 3 or (index > 3 and (column == 1 or (value and value != "—"))):
-                color = "173B5F" if index == 3 else "E8F1FA"
-                cell.fill = PatternFill("solid", fgColor=color)
+            if index == 3:
+                cell.fill = PatternFill("solid", fgColor="173B5F")
+            elif index > 3 and column == 1:
+                cell.fill = PatternFill("solid", fgColor="E8F1FA")
+            elif index > 3 and value == "✕":
+                cell.fill = PatternFill("solid", fgColor="FDE8E7")
+                cell.font = Font(bold=True, color="C6362E")
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            elif index > 3 and value == "—":
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            elif index > 3 and value:
+                cell.fill = PatternFill("solid", fgColor="E8F1FA")
         if index <= 2:
             sheet.row_dimensions[index].height = 24
         else:

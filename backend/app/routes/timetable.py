@@ -100,10 +100,48 @@ class SavedResult(BaseModel):
     teacher_loads: list[TeacherLoad]
     classes: dict[str, str]
     slots: list[dict] = Field(min_length=1)
+    class_unavailable: dict[str, list[str]] | None = None
+    teacher_unavailable: dict[str, list[str]] | None = None
+    subject_unavailable: dict[str, list[str]] | None = None
     objective_mode: int = Field(ge=0, le=1)
     solve_seconds: float = Field(ge=0, allow_inf_nan=False)
     stats: dict
     input_fingerprint: str | None = None
+
+
+def _unavailable_slot_ids_by_owner(
+    slots: list[dict],
+    busy_coords: set[tuple[str, str, str, int]],
+    rename: dict[str, str] | None = None,
+) -> dict[str, list[str]]:
+    """Đổi tập giờ bận `(mã, thứ, buổi, tiết)` thành `{mã/tên: [slot_id, ...]}` cho giao diện TKB."""
+    coord_to_slot_id = {(s["weekday"], s["session"], s["period"]): s["id"] for s in slots}
+    by_owner: dict[str, list[str]] = {}
+    for owner_id, weekday, session_name, period in busy_coords:
+        slot_id = coord_to_slot_id.get((weekday, session_name, period))
+        if slot_id is None:
+            continue
+        key = rename.get(owner_id, owner_id) if rename is not None else owner_id
+        by_owner.setdefault(key, []).append(slot_id)
+    for slot_ids in by_owner.values():
+        slot_ids.sort()
+    return by_owner
+
+
+def _load_unavailable_maps(session, slots: list[dict]) -> dict[str, dict[str, list[str]]]:
+    """Đọc các bảng giờ bận hiện tại từ DB (dùng bù cho lời giải đã lưu bản cũ)."""
+    class_busy = {(r.class_id, r.weekday, r.session, r.period_number)
+                  for r in session.scalars(select(models.ClassUnavailableSlot))}
+    teacher_busy = {(r.teacher_id, r.weekday, r.session, r.period_number)
+                    for r in session.scalars(select(models.TeacherUnavailableSlot))}
+    subject_busy = {(r.subject_id, r.weekday, r.session, r.period_number)
+                    for r in session.scalars(select(models.SubjectUnavailableSlot))}
+    subject_names = {s.subject_id: s.name for s in session.scalars(select(models.Subject))}
+    return {
+        "class_unavailable": _unavailable_slot_ids_by_owner(slots, class_busy),
+        "teacher_unavailable": _unavailable_slot_ids_by_owner(slots, teacher_busy),
+        "subject_unavailable": _unavailable_slot_ids_by_owner(slots, subject_busy, rename=subject_names),
+    }
 
 
 def _compact_saved(raw: dict) -> dict:
@@ -127,6 +165,12 @@ def _hydrate_saved(raw: dict, session) -> dict:
         )
     fp = result.get("input_fingerprint")
     result["is_stale"] = bool(fp and fp != compute_input_fingerprint(session))
+    if isinstance(result.get("slots"), list) and any(
+        k not in result for k in ("class_unavailable", "teacher_unavailable", "subject_unavailable")
+    ):
+        fallback = _load_unavailable_maps(session, result["slots"])
+        for key, value in fallback.items():
+            result.setdefault(key, value)
     return result
 
 
@@ -256,6 +300,11 @@ def _solve_timetable_request(time_limit: int, *, parse_log: bool = True) -> dict
             {**slot, "day": weekday_index(slot["weekday"]), "session_order": session_order(slot["session"])}
             for slot in inputs["slots"]
         ]
+        result["class_unavailable"] = _unavailable_slot_ids_by_owner(inputs["slots"], inputs["class_busy"])
+        result["teacher_unavailable"] = _unavailable_slot_ids_by_owner(inputs["slots"], inputs["teacher_busy"])
+        result["subject_unavailable"] = _unavailable_slot_ids_by_owner(
+            inputs["slots"], inputs["subject_busy"], rename=inputs["subject_names"],
+        )
         result["stats"] = build_timetable_stats(
             schedule=schedule,
             teacher_loads=result["teacher_loads"],
