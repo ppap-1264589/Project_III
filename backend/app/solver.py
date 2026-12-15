@@ -13,7 +13,8 @@ File này được viết theo trình tự từ trên xuống dưới, không ph
   3. Chạy giải 2 pha:
        - Pha 1: tìm một lịch hợp lệ thỏa đủ 5 nhóm ràng buộc cứng.
                 Nếu vô nghiệm -> chạy chẩn đoán để chỉ ra các yêu cầu bị mâu thuẫn.
-       - Pha 2 (nếu bật tối ưu): giảm tổng số tiết trống xen kẽ trong từng buổi của giáo viên.
+       - Pha 2 (nếu bật tối ưu): giảm tổng số tiết trống xen kẽ và số buổi dạy 1 tiết lẻ
+                trong từng buổi của giáo viên.
   4. Đọc kết quả ra danh sách tiết học và bảng thống kê cho từng giáo viên.
 """
 import logging
@@ -239,7 +240,12 @@ def _require_exact_sum(state: _ModelState, variables: list, target: int, tag):
 
 
 def _record_lesson(state: _ModelState, var, class_id: str, subject_id: str, teacher_id: str, slot: dict):
-    """Ghi nhận: nếu biến `var == 1` thì lớp `class_id` học `subject_id` với `teacher_id` ở `slot`."""
+    """Đăng ký cùng một biến công tắc 0/1 `var` vào cả 3 cấu trúc dùng chung:
+      1. `state.lessons`           : danh sách phẳng để đọc lịch sau khi giải.
+      2. `state.class_slot_vars`   : góc nhìn theo Lớp (chặn 1 lớp học >= 2 môn cùng tiết).
+      3. `state.teacher_slot_vars` : góc nhìn theo Giáo viên (chặn 1 GV dạy >= 2 lớp cùng tiết).
+    Vì 2 góc nhìn trỏ chung vào 1 biến duy nhất nên lịch lớp và lịch giáo viên luôn khớp tuyệt đối.
+    """
     state.lessons.append(LessonVar(var, class_id, subject_id, teacher_id, slot))
     state.class_slot_vars[class_id, slot["id"]].append(var)
     state.teacher_slot_vars[teacher_id, slot["id"]].append(var)
@@ -508,8 +514,9 @@ def _add_daily_limit_constraints(state: _ModelState, data: PreparedData, limits:
             state.hint_vars.append(works_today)
             _attach_diagnosis_flag(state, state.model.Add(daily_load >= limits.min_day * works_today), tag)
             _attach_diagnosis_flag(state, state.model.Add(daily_load <= max_today * works_today), tag)
-        elif limits.max_day is not None:
-            # Nếu min_day <= 1 thì cứ dạy là đã >= 1 tiết rồi, chỉ cần chặn cận trên.
+        elif limits.max_day is not None and max_possible > limits.max_day:
+            # Nếu min_day <= 1 thì tập giá trị {0, 1, ..., max_today} liền mạch (không cần biến `works_today`);
+            # chỉ cần đặt chặn trên khi số tiết khả dĩ trong ngày thực sự vượt quá `max_day`.
             _attach_diagnosis_flag(state, state.model.Add(daily_load <= max_today), tag)
 
 
@@ -540,18 +547,23 @@ def _build_model(data: PreparedData, limits: Limits, block_rules: dict, assumpti
 # ---- Pha 2: Hàm mục tiêu giảm tiết trống xen kẽ và buổi 1 tiết ----
 
 def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.LinearExpr]:
-    """Thêm hàm mục tiêu giảm tổng (tiết trống xen kẽ + buổi 1 tiết) của giáo viên bằng mệnh đề SAT.
+    """Thêm hàm mục tiêu Pha 2: cực tiểu hóa tổng (buổi dạy 1 tiết lẻ + tiết trống xen kẽ).
 
-    1. Buổi chỉ dạy đúng 1 tiết (cũng bao trùm trường hợp cả ngày chỉ dạy 1 tiết lẻ):
-         - Nếu buổi chỉ có đúng 1 tiết khả dĩ `b`: bản thân `b` chính là biến chỉ thị buổi 1 tiết.
+    Cả hai tiêu chí đều dùng kỹ thuật ép 1 chiều (half-reification): chỉ ép biến phạt == 1
+    khi xảy ra vi phạm; khi không vi phạm, `model.Minimize(sum(penalty_vars))` tự kéo về 0.
+
+    (a) Buổi chỉ dạy đúng 1 tiết lẻ (`is_single`, bao trùm cả trường hợp cả ngày dạy 1 tiết):
+         - Nếu buổi chỉ có đúng 1 tiết khả dĩ `b`: bản thân `b` chính là biến phạt buổi 1 tiết.
          - Nếu buổi có >= 2 tiết khả dĩ: tạo biến `works` (có dạy ít nhất 1 tiết trong buổi) với
-           `AddImplication(var, works)` cho từng tiết, rồi ép `sum(active_busy) + is_single >= 2 * works`
-           (nếu dạy đúng 1 tiết thì `works == 1` nên buộc `is_single == 1`; nghỉ 0 tiết thì buộc `works == 0`).
-    2. Tiết trống xen kẽ trong từng buổi — chuỗi prefix/suffix bằng hàm ý SAT (`AddImplication`) và `AddBoolOr`:
-         - `busy[i - 1] => has_before[i]` và `has_before[i - 1] => has_before[i]`
-         - `busy[i + 1] => has_after[i]`  và `has_after[i + 1]  => has_after[i]`
-         - `AddBoolOr([has_before[i].Not(), has_after[i].Not(), busy[i], gap[i]])`
-           (có dạy trước và sau mà tiết `i` trống thì buộc `gap[i] == 1`).
+           `AddImplication(var, works)` cho từng tiết, rồi ép `sum(active_busy) + is_single >= 2 * works`:
+             * tổng = 0 -> nếu `works == 1` thì `0 + is_single >= 2` vô lý => buộc `works == 0`, `is_single -> 0`.
+             * tổng = 1 -> `works == 1` => `1 + is_single >= 2` => buộc `is_single == 1` (bị phạt).
+             * tổng >= 2 -> vế trái đã >= 2 => `is_single` tự về 0.
+    (b) Tiết trống xen kẽ trong buổi (`gap`, chỉ tính trên tiết giữa buổi mà GV không tự báo bận):
+         - Chuỗi tiền tố `has_before[i]`: `busy[i - 1] => has_before[i]` và `has_before[i - 1] => has_before[i]`.
+         - Chuỗi hậu tố `has_after[i]`: `busy[i + 1] => has_after[i]` và `has_after[i + 1] => has_after[i]`.
+         - Mệnh đề chốt: `AddBoolOr([has_before[i].Not(), has_after[i].Not(), busy[i], gap[i]])`
+           (nếu có dạy trước, có dạy sau và tiết `i` trống thì buộc `gap[i] == 1`).
     """
     model = state.model
     penalty_vars = []
@@ -577,8 +589,9 @@ def _add_gap_objective(state: _ModelState, data: PreparedData) -> list[cp_model.
                 penalty_vars.append(is_single)
 
             # (b) Phạt tiết trống xen kẽ trong buổi (chỉ xét tiết giữa không thuộc giờ bận GV).
+            # Để xuất hiện tiết trống xen kẽ, buổi phải có >= 3 khung giờ và GV có >= 2 tiết khả dĩ.
             session_len = len(session)
-            if session_len < 3:
+            if len(active_busy) < 2 or session_len < 3:
                 continue
 
             free_middle = [i for i in range(1, session_len - 1) if session[i]["id"] in free_slot_ids]
@@ -840,7 +853,7 @@ def solve_timetable(
     min_daily_periods=0,                    # số tiết tối thiểu mỗi ngày có dạy
     max_daily_periods=None,                 # số tiết tối đa mỗi ngày
     block_rules=None,                       # {(class_id, subject_id): (sizes, distribution, teacher_groups)}
-    objective_mode=1,                       # 0: chỉ tìm lịch hợp lệ | 1: giảm tiết trống xen kẽ
+    objective_mode=1,                       # 0: chỉ tìm lịch hợp lệ | 1: giảm tiết trống xen kẽ và buổi 1 tiết
     time_limit=30.0,
     workers=None,
     log_path=None,                          # đường dẫn file ghi log thô CP-SAT (None = không ghi file)
