@@ -14,7 +14,12 @@ export function startSlotDrag(event, board, options) {
   const initialX = event.clientX;
   const initialY = event.clientY;
   let moved = false;
-  board.setPointerCapture(pointerId);
+  try {
+    board.setPointerCapture(pointerId);
+  } catch {
+    onCancel?.();
+    return;
+  }
 
   function propose(pointer) {
     const target = document.elementFromPoint(pointer.clientX, pointer.clientY)?.closest(".ts-lane");

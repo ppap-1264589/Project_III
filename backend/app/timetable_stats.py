@@ -122,6 +122,7 @@ def build_timetable_stats(
     total_single_sessions = 0
     day_period_totals = [0 for _ in days]
     day_session_totals: list[Counter] = [Counter() for _ in days]
+    session_sort_key = lambda pair: (session_order(pair[0]), fold(pair[0]))
     for item in sorted_loads:
         tid = str(item.get("teacher_id") or "")
         tname = str(item.get("teacher") or tid)
@@ -131,10 +132,7 @@ def build_timetable_stats(
         single_period_sessions = 0
         for day_idx, day in enumerate(days):
             by_session = teacher_day_sessions.get((tid, day), {})
-            ordered_sessions = sorted(
-                by_session.items(),
-                key=lambda pair: (session_order(pair[0]), fold(pair[0])),
-            )
+            ordered_sessions = sorted(by_session.items(), key=session_sort_key)
             session_entries = []
             day_total = 0
             for session_name, periods in ordered_sessions:
@@ -175,7 +173,7 @@ def build_timetable_stats(
                 {"session": session_name, "count": count}
                 for session_name, count in sorted(
                     day_session_totals[idx].items(),
-                    key=lambda pair: (session_order(pair[0]), fold(pair[0])),
+                    key=session_sort_key,
                 )
             ],
         }

@@ -3,12 +3,12 @@ import { createCopyDialog, renderCopyPreviewList } from "./busy-copy.js";
 import { normalizeTeacherGroups } from "./lesson-block-groups.js";
 
 const clipboardType = "application/x-timetable-lesson-blocks";
-const defaultDistribution = "different_sessions";
+export const defaultDistribution = "different_sessions";
 const distributionNames = {
   different_sessions: "Khác buổi",
   different_days: "Khác ngày",
 };
-const normalizeDistribution = (value) => (
+export const normalizeDistribution = (value) => (
   Object.hasOwn(distributionNames, value) ? value : defaultDistribution
 );
 

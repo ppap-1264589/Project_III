@@ -910,12 +910,13 @@ def solve_timetable(
             return diagnostics.timeout_result(time_limit)
 
         # Bước 4: Đọc lịch từ Pha 1
-        schedule = _extract_schedule(phase1_solver, state.lessons, names)
-        gaps = _find_teacher_gaps(schedule, data)
-        single_sessions = _find_single_period_sessions(schedule)
-        gap_count = sum(len(slot_list) for slot_list in gaps.values())
-        single_session_count = sum(len(rows) for rows in single_sessions.values())
-        penalty_count = gap_count + single_session_count
+        def _eval(sol):
+            sch = _extract_schedule(sol, state.lessons, names)
+            g = _find_teacher_gaps(sch, data)
+            ss = _find_single_period_sessions(sch)
+            return sch, g, ss, sum(len(v) for v in g.values()) + sum(len(v) for v in ss.values())
+
+        schedule, gaps, single_sessions, penalty_count = _eval(phase1_solver)
         lower_bound = 0
 
         # Bước 5: Giải Pha 2 nếu người dùng bật tối ưu giảm tiết trống xen kẽ và buổi 1 tiết
@@ -925,12 +926,7 @@ def solve_timetable(
                 log_callback=log_callback,
             )
             if optimizer is not None:
-                schedule = _extract_schedule(optimizer, state.lessons, names)
-                gaps = _find_teacher_gaps(schedule, data)
-                single_sessions = _find_single_period_sessions(schedule)
-                gap_count = sum(len(slot_list) for slot_list in gaps.values())
-                single_session_count = sum(len(rows) for rows in single_sessions.values())
-                penalty_count = gap_count + single_session_count
+                schedule, gaps, single_sessions, penalty_count = _eval(optimizer)
 
         # Bước 6: Tổng hợp thống kê và thông báo kết quả
         teacher_loads = _summarize_teacher_loads(schedule, data, names, gaps)

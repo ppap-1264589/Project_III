@@ -1,4 +1,4 @@
-import { escapeHtml, formatTeacherLabel } from "./helpers.js";
+import { compareByGradeAndName, compareByTeacherId, escapeHtml, formatTeacherLabel, hasId } from "./helpers.js";
 import { confirmDelete } from "./table-grid.js";
 
 let selectedPair = null;
@@ -33,16 +33,12 @@ export function unconfirmedTeacherSubjectLabel() {
   return activeSession?.isVisible() ? activeSession.unconfirmedLabel() : "";
 }
 
-const hasId = (value) => String(value || "").trim() !== "";
 const sameClassList = (a, b) => a.length === b.length && a.every((id, index) => id === b[index]);
 
 function prepareTeacherSubjectData(tables) {
-  const teachers = (tables.teachers || []).filter((t) => hasId(t.teacher_id))
-    .sort((a, b) => String(a.teacher_id).localeCompare(String(b.teacher_id), "vi", { numeric: true }));
+  const teachers = (tables.teachers || []).filter((t) => hasId(t.teacher_id)).sort(compareByTeacherId);
   const subjects = (tables.subjects || []).filter((s) => hasId(s.subject_id));
-  const classes = (tables.classes || []).filter((c) => hasId(c.class_id))
-    .sort((a, b) => (Number(a.grade) - Number(b.grade))
-      || String(a.name || a.class_id).localeCompare(String(b.name || b.class_id), "vi", { numeric: true }));
+  const classes = (tables.classes || []).filter((c) => hasId(c.class_id)).sort(compareByGradeAndName);
   const teacherById = new Map(teachers.map((t) => [t.teacher_id, t]));
   const nameOf = new Map(subjects.map((s) => [s.subject_id, s.name || s.subject_id]));
   const classIds = new Set(classes.map((c) => c.class_id));

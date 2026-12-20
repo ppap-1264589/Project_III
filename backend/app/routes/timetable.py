@@ -45,21 +45,27 @@ PARSED_SOLVER_LOG_PATH = LOGS_DIR / "parsed_log.txt"
 PARSE_LOG_SCRIPT = PROJECT_ROOT / "scripts" / "parse_solver_log.py"
 
 
+_parse_log_fn = None
+
+
 def _parse_solver_log(
     raw_path: Path = RAW_SOLVER_LOG_PATH,
     parsed_path: Path = PARSED_SOLVER_LOG_PATH,
 ) -> None:
     """Gọi `scripts/parse_solver_log.py` để dịch `raw_log.txt` sang `parsed_log.txt`."""
+    global _parse_log_fn
     if not PARSE_LOG_SCRIPT.is_file():
         return
     try:
-        spec = importlib.util.spec_from_file_location("parse_solver_log", PARSE_LOG_SCRIPT)
-        if spec is None or spec.loader is None:
-            return
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        module.parse_log_file(raw_path, parsed_path)
+        if _parse_log_fn is None:
+            spec = importlib.util.spec_from_file_location("parse_solver_log", PARSE_LOG_SCRIPT)
+            if spec is None or spec.loader is None:
+                return
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            spec.loader.exec_module(module)
+            _parse_log_fn = module.parse_log_file
+        _parse_log_fn(raw_path, parsed_path)
     except Exception:
         logger.warning("Không thể phân tích log bộ giải từ %s.", raw_path, exc_info=True)
 
@@ -88,11 +94,18 @@ class TeacherLoad(BaseModel):
     gaps: int = Field(default=0, ge=0)
 
 
+class SemesterInfo(BaseModel):
+    name: str
+    start_date: dt.date
+    end_date: dt.date
+    weeks: int = Field(ge=1)
+
+
 class SavedResult(BaseModel):
     status: Literal["optimal", "feasible"]
     message: str
     warnings: list[str]
-    semester: dict
+    semester: SemesterInfo
     weeks: list[dict] | None = None
     lessons: list[dict] | None = None
     schedule: list[dict] | None = None
@@ -128,14 +141,18 @@ def _unavailable_slot_ids_by_owner(
     return by_owner
 
 
+def _read_unavailable_coords(session) -> tuple[set, set, set]:
+    """Đọc tập tọa độ giờ bận `(mã, thứ, buổi, tiết)` của lớp, giáo viên và môn học."""
+    return (
+        {(r.class_id, r.weekday, r.session, r.period_number) for r in session.scalars(select(models.ClassUnavailableSlot))},
+        {(r.teacher_id, r.weekday, r.session, r.period_number) for r in session.scalars(select(models.TeacherUnavailableSlot))},
+        {(r.subject_id, r.weekday, r.session, r.period_number) for r in session.scalars(select(models.SubjectUnavailableSlot))},
+    )
+
+
 def _load_unavailable_maps(session, slots: list[dict]) -> dict[str, dict[str, list[str]]]:
     """Đọc các bảng giờ bận hiện tại từ DB (dùng bù cho lời giải đã lưu bản cũ)."""
-    class_busy = {(r.class_id, r.weekday, r.session, r.period_number)
-                  for r in session.scalars(select(models.ClassUnavailableSlot))}
-    teacher_busy = {(r.teacher_id, r.weekday, r.session, r.period_number)
-                    for r in session.scalars(select(models.TeacherUnavailableSlot))}
-    subject_busy = {(r.subject_id, r.weekday, r.session, r.period_number)
-                    for r in session.scalars(select(models.SubjectUnavailableSlot))}
+    class_busy, teacher_busy, subject_busy = _read_unavailable_coords(session)
     subject_names = {s.subject_id: s.name for s in session.scalars(select(models.Subject))}
     return {
         "class_unavailable": _unavailable_slot_ids_by_owner(slots, class_busy),
@@ -222,7 +239,7 @@ def load_saved_timetable() -> dict:
 def save_timetable(payload: SavedResult) -> dict:
     if payload.schedule is None and (not payload.weeks or payload.lessons is None):
         raise HTTPException(422, "Thiếu dữ liệu thời khóa biểu để lưu.")
-    compact = _compact_saved(payload.model_dump(exclude_none=True))
+    compact = _compact_saved(payload.model_dump(mode="json", exclude_none=True))
     statement = insert(models.SavedTimetable).values(id=models.SAVED_TIMETABLE_ID, result=compact)
     with write_session(SessionLocal) as session:
         session.execute(statement.on_conflict_do_update(index_elements=["id"], set_={"result": statement.excluded.result}))
@@ -232,6 +249,7 @@ def save_timetable(payload: SavedResult) -> dict:
 def load_solver_input(session) -> dict:
     """Đọc database và đổi thành dữ liệu thường để đưa cho solver."""
     teacher_subjects = list(session.scalars(select(models.TeacherSubject)))
+    class_busy, teacher_busy, subject_busy = _read_unavailable_coords(session)
     return {
         "demands": {(r.class_id, r.subject_id): r.periods_per_week
                     for r in session.scalars(select(models.ClassSubjectDemand))},
@@ -240,12 +258,9 @@ def load_solver_input(session) -> dict:
                                              for r in teacher_subjects if r.excluded_class_ids},
         "slots": [{"id": s.time_slot_id, "weekday": s.weekday, "session": s.session, "period": s.period_number}
                   for s in session.scalars(select(models.TimeSlot)) if s.slot_type == "Tiết học"],
-        "teacher_busy": {(r.teacher_id, r.weekday, r.session, r.period_number)
-                         for r in session.scalars(select(models.TeacherUnavailableSlot))},
-        "class_busy": {(r.class_id, r.weekday, r.session, r.period_number)
-                       for r in session.scalars(select(models.ClassUnavailableSlot))},
-        "subject_busy": {(r.subject_id, r.weekday, r.session, r.period_number)
-                         for r in session.scalars(select(models.SubjectUnavailableSlot))},
+        "teacher_busy": teacher_busy,
+        "class_busy": class_busy,
+        "subject_busy": subject_busy,
         "teacher_names": {t.teacher_id: t.display_name for t in session.scalars(select(models.Teacher))},
         "class_names": {c.class_id: c.name for c in session.scalars(select(models.SchoolClass))},
         "subject_names": {s.subject_id: s.name for s in session.scalars(select(models.Subject))},
@@ -407,8 +422,8 @@ def collect_solve_result(run_id: UUID, run: SolveRun) -> None:
         subscribers = list(run.subscribers)
         run.subscribers.clear()
     _notify_subscribers(subscribers)
-    logger.info("Đã kết thúc xếp lịch | run_id=%s | trạng thái=%s",
-                run_id.hex, result.get("status", f"HTTP {status_code}"))
+    status_label = result.get("status", f"HTTP {status_code}") if isinstance(result, dict) else f"HTTP {status_code}"
+    logger.info("Đã kết thúc xếp lịch | run_id=%s | trạng thái=%s", run_id.hex, status_label)
 
 
 def shutdown_solve_runs() -> None:
@@ -449,6 +464,9 @@ def solve(
     run_id: UUID | None = None,
 ) -> dict:
     if run_id is None:
+        with solve_runs_lock:
+            if _active_run_locked() is not None:
+                raise HTTPException(409, "Đang có một lượt xếp lịch khác đang chạy. Hãy chờ xong hoặc bấm Dừng bộ giải.")
         logger.info("Đã nhận yêu cầu xếp lịch | run_id=- | giới hạn=%ss", time_limit)
         return _solve_timetable_request(time_limit)
 

@@ -8,6 +8,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from .. import models
 from ..database import SessionLocal, read_session, write_session
+from ..helpers import is_valid_teacher_groups
 
 router = APIRouter(prefix="/api/timetable/constraints/lesson-blocks")
 PositiveSize = Annotated[int, Field(strict=True, ge=1)]
@@ -46,11 +47,8 @@ def _rule_values(choice):
     order = sorted(range(len(choice.sizes)), key=choice.sizes.__getitem__, reverse=True)
     sizes = [choice.sizes[index] for index in order]
     groups = choice.teacher_groups
-    if not groups or any(not group for group in groups):
+    if not is_valid_teacher_groups(len(order), groups):
         raise HTTPException(422, "Mọi cụm phải hợp lệ và nằm trong đúng một nhóm giáo viên (không có nhóm rỗng).")
-    members = [index for group in groups for index in group]
-    if len(members) != len(order) or set(members) != set(range(len(order))):
-        raise HTTPException(422, "Mọi cụm phải hợp lệ và nằm trong đúng một nhóm giáo viên.")
     new_index = {old: new for new, old in enumerate(order)}
     normalized_groups = sorted(
         (sorted(new_index[index] for index in group) for group in groups),

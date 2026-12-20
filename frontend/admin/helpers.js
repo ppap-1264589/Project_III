@@ -2,6 +2,12 @@ export const byId = (id) => document.getElementById(id);
 export const saveSuccessMessage = "Đã kiểm tra và lưu thành công dữ liệu vào cơ sở dữ liệu.";
 export const formatTeacherLabel = (id, name) =>
   name && name !== id ? `${name} (${id})` : String(id ?? "");
+export const hasId = (value) => String(value || "").trim() !== "";
+export const compareByGradeAndName = (a, b) =>
+  (Number(a.grade) - Number(b.grade))
+  || String(a.name || a.class_id).localeCompare(String(b.name || b.class_id), "vi", { numeric: true });
+export const compareByTeacherId = (a, b) =>
+  String(a.teacher_id).localeCompare(String(b.teacher_id), "vi", { numeric: true });
 export const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
 }[char]));

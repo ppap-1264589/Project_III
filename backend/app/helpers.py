@@ -47,3 +47,11 @@ def natural_sort_key(value) -> tuple:
     """Sắp xếp tự nhiên theo chữ và số: 'TCH-2' đứng trước 'TCH-10'."""
     parts = re.split(r"(\d+)", str(value or ""))
     return tuple((0, int(part)) if part.isdigit() else (1, fold(part)) for part in parts)
+
+
+def is_valid_teacher_groups(size_count: int, groups) -> bool:
+    """Mọi cụm 0..size_count-1 phải nằm trong đúng một nhóm giáo viên không rỗng."""
+    if not groups or any(not group for group in groups):
+        return False
+    members = [index for group in groups for index in group]
+    return len(members) == size_count and set(members) == set(range(size_count))

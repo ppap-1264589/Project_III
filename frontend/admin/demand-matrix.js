@@ -1,4 +1,4 @@
-import { escapeHtml } from "./helpers.js";
+import { compareByGradeAndName, escapeHtml, hasId } from "./helpers.js";
 
 function parsePeriods(value) {
   const text = value.trim();
@@ -144,9 +144,7 @@ function bindDemandSelection(wrap, classes) {
 
 // Bỏ các dòng class_subject_demands trỏ tới lớp/môn không còn trong bảng cha.
 export function renderDemandMatrix(wrap, tables, onChange) {
-  const hasId = (value) => String(value || "").trim() !== "";
-  const classes = (tables.classes || []).filter((c) => hasId(c.class_id)).sort((a, b) =>
-    (Number(a.grade) - Number(b.grade)) || String(a.name).localeCompare(String(b.name), "vi", { numeric: true }));
+  const classes = (tables.classes || []).filter((c) => hasId(c.class_id)).sort(compareByGradeAndName);
   const subjects = (tables.subjects || []).filter((s) => hasId(s.subject_id));
   const unsaved = (tables.classes || []).length - classes.length + (tables.subjects || []).length - subjects.length;
 
@@ -154,12 +152,12 @@ export function renderDemandMatrix(wrap, tables, onChange) {
   const periods = new Map(demands.map((r) => [r.class_id + "|" + r.subject_id, String(r.periods_per_week)]));
   const visibleClasses = new Set(classes.map((c) => c.class_id));
   const visibleSubjects = new Set(subjects.map((subject) => subject.subject_id));
-  const classTotal = (classId) => demands.filter((r) => r.class_id === classId && visibleSubjects.has(r.subject_id))
+  const sumDemands = (keep) => demands
+    .filter((r) => visibleClasses.has(r.class_id) && visibleSubjects.has(r.subject_id) && keep(r))
     .reduce((sum, r) => sum + (parsePeriods(String(r.periods_per_week)) || 0), 0);
-  const subjectTotal = (subjectId) => demands.filter((r) => r.subject_id === subjectId && visibleClasses.has(r.class_id))
-    .reduce((sum, r) => sum + (parsePeriods(String(r.periods_per_week)) || 0), 0);
-  const grandTotal = () => demands.filter((r) => visibleClasses.has(r.class_id) && visibleSubjects.has(r.subject_id))
-    .reduce((sum, r) => sum + (parsePeriods(String(r.periods_per_week)) || 0), 0);
+  const classTotal = (classId) => sumDemands((r) => r.class_id === classId);
+  const subjectTotal = (subjectId) => sumDemands((r) => r.subject_id === subjectId);
+  const grandTotal = () => sumDemands(() => true);
 
   let html = unsaved
     ? '<p class="muted empty-grid">Có ' + unsaved + ' lớp/môn mới chưa có mã nên chưa hiện ở đây. Hãy bấm “Kiểm tra và lưu” trước.</p>'

@@ -1,5 +1,25 @@
 import { escapeHtml, formatTeacherLabel } from "./admin/helpers.js";
 
+function warnPill(value, { nullable = false } = {}) {
+  if (nullable && (value === null || value === undefined)) return '<span class="muted">—</span>';
+  const count = Number(value ?? 0);
+  return count > 0 ? '<span class="stat-pill is-warn">' + count + "</span>" : String(count);
+}
+
+export function teacherDailyTotalSingle(daily) {
+  if (!daily) return null;
+  return daily.total_single_sessions !== null && daily.total_single_sessions !== undefined
+    ? Number(daily.total_single_sessions)
+    : (daily.rows || []).reduce((sum, row) => sum + Number(row.single_period_sessions ?? 0), 0);
+}
+
+export function teacherDailyNoteText(daily) {
+  const total = teacherDailyTotalSingle(daily);
+  return total !== null
+    ? `S: Sáng · C: Chiều (rê chuột vào từng ô để xem tiết cụ thể). Toàn trường có ${total} buổi giáo viên chỉ dạy lẻ 1 tiết.`
+    : "";
+}
+
 export function teacherStatsTableHtml(teachers, hasTimetable) {
   if (!teachers || !teachers.length) {
     return '<p class="muted empty-grid">Chưa có giáo viên trong cơ sở dữ liệu.</p>';
@@ -16,12 +36,7 @@ export function teacherStatsTableHtml(teachers, hasTimetable) {
       );
       subjectCell = '<div class="subject-chips">' + chips.join("") + "</div>";
     }
-    const gaps = teacher.gaps;
-    const gapHtml = gaps === null || gaps === undefined
-      ? '<span class="muted">—</span>'
-      : gaps > 0
-        ? '<span class="stat-pill is-warn">' + gaps + "</span>"
-        : String(gaps);
+    const gapHtml = warnPill(teacher.gaps, { nullable: true });
     const classCount = teacher.class_count ?? 0;
     const classList = Array.isArray(teacher.classes) && teacher.classes.length
       ? teacher.classes.join(", ")
@@ -51,11 +66,7 @@ export function teacherStatsTableHtml(teachers, hasTimetable) {
 
   let foot = "";
   if (hasTimetable) {
-    const totalGapHtml = !hasGapData
-      ? '<span class="muted">—</span>'
-      : totalGaps > 0
-        ? '<span class="stat-pill is-warn">' + totalGaps + "</span>"
-        : "0";
+    const totalGapHtml = hasGapData ? warnPill(totalGaps) : '<span class="muted">—</span>';
     foot = "<tfoot><tr>" +
       '<th scope="row" class="teacher-name-col">Tổng cộng</th>' +
       '<td class="num total-col">' + totalPeriods + "</td>" +
@@ -148,9 +159,7 @@ export function teacherDailyDistributionHtml(dist) {
       : row.min_per_day === row.max_per_day
         ? String(row.min_per_day)
         : row.min_per_day + "–" + row.max_per_day;
-    const singleHtml = row.single_period_sessions > 0
-      ? '<span class="stat-pill is-warn">' + row.single_period_sessions + "</span>"
-      : String(row.single_period_sessions ?? 0);
+    const singleHtml = warnPill(row.single_period_sessions);
 
     return '<tr><th scope="row" class="teacher-name-col">' + escapeHtml(formatTeacherLabel(row.id, row.name)) + "</th>" +
       cells +
@@ -176,10 +185,7 @@ export function teacherDailyDistributionHtml(dist) {
       "</td>";
   }).join("");
 
-  const totalSingleSessions = Number(dist.total_single_sessions ?? 0);
-  const totalSingleHtml = totalSingleSessions > 0
-    ? '<span class="stat-pill is-warn">' + totalSingleSessions + "</span>"
-    : "0";
+  const totalSingleHtml = warnPill(teacherDailyTotalSingle(dist));
 
   const foot = '<tfoot><tr><th scope="row" class="teacher-name-col">Tổng cộng</th>' +
     footerDayCells +

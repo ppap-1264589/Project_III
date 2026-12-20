@@ -55,14 +55,12 @@ PAGES = {
 }
 
 
-def make_page(filename: str):
-    def page():
-        return FileResponse(STATIC_DIR / filename, headers={"Cache-Control": "no-cache"})
-    return page
-
-
 for url, filename in PAGES.items():
-    app.add_api_route(url, make_page(filename), include_in_schema=False)
+    app.add_api_route(
+        url,
+        lambda f=filename: FileResponse(STATIC_DIR / f, headers={"Cache-Control": "no-cache"}),
+        include_in_schema=False,
+    )
 
 
 @app.get("/bundles/{entry}", include_in_schema=False)

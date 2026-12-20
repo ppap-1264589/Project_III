@@ -1,6 +1,7 @@
 import { byId, errorText, escapeHtml, fetchJsonWithRetry, vnDate } from "./admin/helpers.js";
 import {
-  classSubjectMatrixHtml, teacherDailyDistributionHtml, teacherStatsTableHtml,
+  classSubjectMatrixHtml, teacherDailyDistributionHtml, teacherDailyNoteText,
+  teacherDailyTotalSingle, teacherStatsTableHtml,
 } from "./teacher-subject-loads.js";
 
 const countLabels = {
@@ -58,11 +59,7 @@ async function refreshData() {
     }
   }
   const daily = stats.teacher_daily_distribution;
-  const totalSingleSessions = hasSaved && daily
-    ? (daily.total_single_sessions !== null && daily.total_single_sessions !== undefined
-      ? Number(daily.total_single_sessions)
-      : (daily.rows || []).reduce((sum, row) => sum + Number(row.single_period_sessions ?? 0), 0))
-    : null;
+  const totalSingleSessions = hasSaved ? teacherDailyTotalSingle(daily) : null;
 
   const metrics = [
     ...counts.map(([name, count]) => ({
@@ -103,9 +100,7 @@ async function refreshData() {
   teacherDailySection.hidden = !hasSaved;
   if (hasSaved) {
     byId("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix);
-    byId("teacherDailyNote").textContent = daily
-      ? `S: Sáng · C: Chiều (rê chuột vào từng ô để xem tiết cụ thể). Toàn trường có ${daily.total_single_sessions} buổi giáo viên chỉ dạy lẻ 1 tiết.`
-      : "";
+    byId("teacherDailyNote").textContent = teacherDailyNoteText(daily);
     byId("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily);
   } else {
     byId("classSubjectStats").innerHTML = "";

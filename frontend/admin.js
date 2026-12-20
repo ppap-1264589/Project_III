@@ -132,14 +132,6 @@ function writeAdminDrafts(drafts) {
   }
 }
 
-function clearAdminDrafts() {
-  try {
-    sessionStorage.removeItem(adminDraftsKey);
-  } catch {
-    // Bỏ qua nếu không truy cập được sessionStorage.
-  }
-}
-
 function persistAdminDrafts() {
   if (!Object.keys(savedTables).length) return;
   const previous = readAdminDrafts();
@@ -205,7 +197,7 @@ async function loadData(successMessage = reloadMessage, discardDrafts = false) {
     tableColumns = data.columns;
     let restoredDrafts = null;
     if (discardDrafts) {
-      clearAdminDrafts();
+      writeAdminDrafts({ tables: {}, teachingLoad: null, objective: null });
       discardBlockDrafts();
       resetTeacherSubjectsState();
       loadSettingsRequested = false;
@@ -312,7 +304,11 @@ async function loadTeachingLimits() {
     if (!loadSettings.hidden) saveButton.disabled = false;
     settingMessage.textContent = "";
     updateSaveAllBadge();
-    if (activeTable === busyOption) renderGrid();
+    if (activeTable === busyOption && !gridWrap.querySelector(".busy-inspector:not([hidden])")) {
+      const scrollY = window.scrollY;
+      renderGrid();
+      window.scrollTo({ top: scrollY, behavior: "instant" });
+    }
   } catch (error) {
     loadSettingsRequested = false;
     settingMessage.classList.add("bad");
@@ -345,6 +341,13 @@ async function saveTeachingLimits() {
   const changes = Object.fromEntries(inputs.map((input) => [
     input.id, input.value === "" ? null : input.valueAsNumber,
   ]));
+  const [minInput, maxInput] = inputs;
+  if (minInput && maxInput && changes[minInput.id] !== null && changes[maxInput.id] !== null
+    && changes[minInput.id] > changes[maxInput.id]) {
+    settingMessage.classList.add("bad");
+    settingMessage.textContent = "Số tiết tối thiểu không được lớn hơn số tiết tối đa.";
+    return;
+  }
   if (Object.entries(changes).every(([key, value]) => savedTeachingLimits[key] === value)) {
     showSaveSuccess();
     return;
@@ -722,12 +725,13 @@ function applyGridSaveResult(names, result, { deferBlockInvalidate = false } = {
   return { blockDataChanged, removed, outdatedBlockRules, shouldInvalidateBlocks };
 }
 
-async function saveGridBatch(names, issues, report) {
-  const tables = Object.fromEntries(names.map((name) => [name, dataSet[name]]));
-  const response = await fetch(adminDataUrl, {
-    method: "PATCH",
+const invalidDemandMessage = "Hãy sửa các ô viền đỏ trong bảng Nhu cầu tiết học. Số tiết phải là số nguyên từ 0 đến 40.";
+
+async function sendAdminSave(url, method, payload, issues, report) {
+  const response = await fetch(url, {
+    method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tables }),
+    body: JSON.stringify(payload),
   });
   const result = await readResponse(response);
   if (!response.ok) {
@@ -739,7 +743,13 @@ async function saveGridBatch(names, issues, report) {
     }
     throw new Error(typeof detail === "string" ? detail : "Không thể lưu dữ liệu.");
   }
-  return applyGridSaveResult(names, result);
+  return result;
+}
+
+async function saveGridBatch(names, issues, report) {
+  const tables = Object.fromEntries(names.map((name) => [name, dataSet[name]]));
+  const result = await sendAdminSave(adminDataUrl, "PATCH", { tables }, issues, report);
+  return result ? applyGridSaveResult(names, result) : null;
 }
 
 function reportGridSaveSuccess(report, summary) {
@@ -811,7 +821,7 @@ async function saveGridData() {
     return;
   }
   if (hasInvalidDemandValues(names)) {
-    report("Hãy sửa các ô viền đỏ trong bảng Nhu cầu tiết học. Số tiết phải là số nguyên từ 0 đến 40.", "bad");
+    report(invalidDemandMessage, "bad");
     return;
   }
   report("Đang kiểm tra và lưu bảng hiện tại...");
@@ -853,7 +863,7 @@ async function saveAllChanges() {
     return;
   }
   if (hasInvalidDemandValues(gridNames)) {
-    report("Hãy sửa các ô viền đỏ trong bảng Nhu cầu tiết học. Số tiết phải là số nguyên từ 0 đến 40.", "bad");
+    report(invalidDemandMessage, "bad");
     return;
   }
   let teachingLoadChanges = null;
@@ -892,21 +902,8 @@ async function saveAllChanges() {
         return false;
       }
 
-      const response = await fetch(adminSaveAllUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = await readResponse(response);
-      if (!response.ok) {
-        const detail = result.detail || {};
-        if (detail.errors) {
-          report(detail.message || "Có lỗi dữ liệu. Chưa lưu thay đổi.", "bad");
-          renderValidationIssues(issues, detail.errors);
-          return false;
-        }
-        throw new Error(typeof detail === "string" ? detail : "Không thể lưu dữ liệu.");
-      }
+      const result = await sendAdminSave(adminSaveAllUrl, "POST", payload, issues, report);
+      if (!result) return false;
 
       if (result.grid) {
         gridSummary = applyGridSaveResult(gridNames, result.grid, { deferBlockInvalidate: true });

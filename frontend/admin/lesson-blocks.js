@@ -1,16 +1,12 @@
 import { errorText, escapeHtml, fetchJsonWithRetry, sendJson } from "./helpers.js";
 import { confirmDelete } from "./table-grid.js";
 import { bindGroupInteractions, normalizeTeacherGroups, renderGroupCardHtml } from "./lesson-block-groups.js";
-import { createBlockMatrix, teacherSummary } from "./lesson-block-matrix.js";
+import { createBlockMatrix, defaultDistribution, normalizeDistribution, teacherSummary } from "./lesson-block-matrix.js";
 
-const defaultDistribution = "different_sessions";
 const distributions = [
   ["different_sessions", "Cho phép cùng ngày, khác buổi (mặc định)"],
   ["different_days", "Mỗi cụm một ngày khác nhau"],
 ];
-const normalizeDistribution = (value) => (
-  distributions.some(([key]) => key === value) ? value : defaultDistribution
-);
 const endpoint = "/api/timetable/constraints/lesson-blocks";
 const stateKey = "admin.lesson-blocks.v1";
 
@@ -405,7 +401,7 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
   const matrix = createBlockMatrix(panel.querySelector(".block-matrix"), {
     data, state, getRow: (classId, subjectId) => pairs.get(keyOf(classId, subjectId)),
     openScope: setView, showMessage, validSplit,
-    rememberSelection: persistState,
+    rememberSelection: () => persistEditorState(state),
     edit(row) {
       rows = [row];
       row.selected = true;
@@ -451,12 +447,8 @@ export async function renderLessonBlocks(wrap, saveSplit, clearScope, showSaveSu
         teacherGroups: row.teacherGroups, distribution: row.distribution,
       };
     }
-    persistState();
-    onChange?.();
-  }
-
-  function persistState() {
     persistEditorState(state);
+    onChange?.();
   }
 
   function setView(nextView, selectedId) {

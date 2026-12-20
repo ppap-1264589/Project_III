@@ -141,7 +141,9 @@ def validate_tables(tables: dict[str, list[dict]]) -> dict[str, Any]:
         if brk is None or not 0 <= brk <= 720:
             errors.append(_error("INVALID_TIME_SLOT", "Thời gian nghỉ phải từ 0 đến 720 phút.", "time_slots", i, "break_after_minutes"))
         if weekday and session and kind in (LESSON, "Hoạt động") and period and period >= 1:
-            slot_key = (weekday, session, kind, period)
+            day_key = weekday_index(weekday)
+            day_bucket = day_key if day_key is not None else weekday
+            slot_key = (day_bucket, session, kind, period)
             if slot_key in seen_slots:
                 errors.append(_error("DUPLICATE_TIME_SLOT", f"Trùng khung {weekday} · {session} · Tiết {period}.", "time_slots", i, "period_number"))
             seen_slots.add(slot_key)
@@ -149,9 +151,11 @@ def validate_tables(tables: dict[str, list[dict]]) -> dict[str, Any]:
                 lesson_slots.add((weekday, session, period))
         if weekday and match and dur and dur >= 1:
             start = int(match.group(1)) * 60 + int(match.group(2))
-            if any(start < prev_end and prev_start < start + dur for prev_start, prev_end in day_spans[weekday]):
+            day_key = weekday_index(weekday)
+            day_bucket = day_key if day_key is not None else weekday
+            if any(start < prev_end and prev_start < start + dur for prev_start, prev_end in day_spans[day_bucket]):
                 errors.append(_error("OVERLAPPING_TIME_SLOT", f"Khung giờ {weekday} bị chồng lấn thời gian.", "time_slots", i, "start_time"))
-            day_spans[weekday].append((start, start + dur))
+            day_spans[day_bucket].append((start, start + dur))
 
     for table, col, ids, code, label in (
         ("teacher_unavailable_slots", "teacher_id", teacher_ids, "UNKNOWN_TEACHER", "giáo viên"),

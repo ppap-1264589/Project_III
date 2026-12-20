@@ -2,7 +2,7 @@
 import "./number-wheel.js";
 import { byId as $, escapeHtml as esc, formatTeacherLabel, readResponse, vnDate, wait } from "./admin/helpers.js";
 import {
-  classSubjectMatrixHtml, teacherDailyDistributionHtml, teacherStatsTableHtml,
+  classSubjectMatrixHtml, teacherDailyDistributionHtml, teacherDailyNoteText, teacherStatsTableHtml,
 } from "./teacher-subject-loads.js";
 
 const listHtml = (items) => (items && items.length ? "<ul>" + items.map((i) => `<li>${esc(i)}</li>`).join("") + "</ul>" : "");
@@ -240,9 +240,7 @@ function renderSchedule(data, message) {
   $("teacherStats").innerHTML = teacherStatsTableHtml(stats.teachers, true);
   $("classSubjectStats").innerHTML = classSubjectMatrixHtml(stats.class_subject_matrix);
   const daily = stats.teacher_daily_distribution;
-  $("teacherDailyNote").textContent = daily
-    ? `S: Sáng · C: Chiều (rê chuột vào từng ô để xem tiết cụ thể). Toàn trường có ${daily.total_single_sessions} buổi giáo viên chỉ dạy lẻ 1 tiết.`
-    : "";
+  $("teacherDailyNote").textContent = teacherDailyNoteText(daily);
   $("teacherDailyStats").innerHTML = teacherDailyDistributionHtml(daily);
 
   schedule = data;
@@ -490,7 +488,7 @@ Promise.all([
     .catch(() => null),
 ]).then(([, active]) => {
   if (active?.active && active.run_id) {
-    $("solveTimeLimit").value = active.time_limit;
+    if (Number.isFinite(active.time_limit)) $("solveTimeLimit").value = active.time_limit;
     return waitForRun(
       active.run_id,
       active.time_limit,

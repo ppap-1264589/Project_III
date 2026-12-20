@@ -258,8 +258,7 @@ def _apply_admin_tables_in_session(
 @router.patch(ADMIN_DATA_PATH)
 def save_admin_changes(payload: AdminDataPatch) -> dict:
     """Kiểm tra và lưu một hoặc nhiều bảng dữ liệu/giờ bận trong cùng một giao dịch."""
-    raw_changes = payload.tables if isinstance(payload, AdminDataPatch) else payload.get("tables")
-    changes = _normalize_table_changes(raw_changes)
+    changes = _normalize_table_changes(payload.tables)
     try:
         with write_session(SessionLocal) as session:
             return _apply_admin_tables_in_session(session, changes)

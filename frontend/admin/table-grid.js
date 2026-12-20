@@ -102,7 +102,11 @@ export function renderTableGrid(wrap, table, tableColumns, rows, onChange) {
       if (!input || !calendar) return;
       const row = rows[Number(input.dataset.row)];
       calendar.value = readGridValue(input, input.dataset.baseDate ?? row[input.dataset.column]);
-      calendar.showPicker();
+      try {
+        calendar.showPicker?.();
+      } catch {
+        calendar.focus();
+      }
       return;
     }
     const deleteBtn = event.target.closest("[data-delete-row]");

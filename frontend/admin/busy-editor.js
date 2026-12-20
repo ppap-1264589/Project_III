@@ -1,4 +1,4 @@
-import { escapeHtml, formatTeacherLabel } from "./helpers.js";
+import { compareByGradeAndName, compareByTeacherId, escapeHtml, formatTeacherLabel } from "./helpers.js";
 import { bindBusyClear, bindBusyCopy } from "./busy-copy.js";
 import { applyBusyImpact } from "./busy-impact.js";
 import { LESSON, PPM, blockFromRow, busySlotKey, timeRange, timeTop } from "./time-slot-data.js";
@@ -18,7 +18,7 @@ const BUSY_CONFIG = {
     note: BUSY_NOTE,
     entities: (tables) => (tables.teachers || [])
       .filter((row) => row.teacher_id)
-      .sort((a, b) => String(a.teacher_id).localeCompare(String(b.teacher_id), "vi", { numeric: true }))
+      .sort(compareByTeacherId)
       .map((row) => ({ id: row.teacher_id, name: formatTeacherLabel(row.teacher_id, row.display_name) })),
     makeRow: (id, slot) => ({ teacher_id: id, weekday: slot.weekday, session: slot.session, period_number: Number(slot.period_number) }),
   },
@@ -33,8 +33,7 @@ const BUSY_CONFIG = {
     note: BUSY_NOTE,
     entities: (tables) => (tables.classes || [])
       .filter((row) => row.class_id)
-      .sort((a, b) => (Number(a.grade) - Number(b.grade))
-        || String(a.name || a.class_id).localeCompare(String(b.name || b.class_id), "vi", { numeric: true }))
+      .sort(compareByGradeAndName)
       .map((row) => ({
         id: row.class_id,
         name: row.name || row.class_id,

@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from typing import NamedTuple
 
-from .helpers import slot_sort_key
+from .helpers import is_valid_teacher_groups, slot_sort_key
 
 
 class BlockRule(NamedTuple):
@@ -226,9 +226,7 @@ def _check_missing_data(data, block_rules, names):
                 f"cụm {' + '.join(map(str, rule.sizes))}, nhu cầu {demand} tiết/tuần.",
                 "Hãy cập nhật ràng buộc Tiết liền nhau theo môn cho khớp nhu cầu.",
             ))
-        has_empty_group = not rule.teacher_groups or any(not group for group in rule.teacher_groups)
-        members = [index for group in rule.teacher_groups for index in group]
-        if has_empty_group or len(members) != len(rule.sizes) or set(members) != set(range(len(rule.sizes))):
+        if not is_valid_teacher_groups(len(rule.sizes), rule.teacher_groups):
             issues.append(Diagnostic(
                 "LESSON_BLOCK_INVALID_GROUPS",
                 f"Lớp {names.class_(class_id)} · {names.subject(subject_id)}: "
@@ -335,10 +333,12 @@ def _describe_teacher_limit(kind, teacher_id, details, limits, names):
             "CONFLICT_WEEKLY_MINIMUM", f"{teacher} cần ít nhất {limits.min_week} tiết/tuần.",
             "Kiểm tra môn có thể dạy, giờ bận hoặc giảm mức tối thiểu tuần.",
         )
-    return Diagnostic(
-        "CONFLICT_WEEKLY_MAXIMUM", f"{teacher} chỉ được dạy tối đa {limits.max_week} tiết/tuần.",
-        "Cân nhắc tăng mức tối đa hoặc bổ sung người có thể dạy.",
-    )
+    if kind == "weekly_max":
+        return Diagnostic(
+            "CONFLICT_WEEKLY_MAXIMUM", f"{teacher} chỉ được dạy tối đa {limits.max_week} tiết/tuần.",
+            "Cân nhắc tăng mức tối đa hoặc bổ sung người có thể dạy.",
+        )
+    raise ValueError(f"Unknown teacher limit kind: {kind!r}")
 
 
 def _describe_conflict(conflict, data, block_rules, limits, names):
